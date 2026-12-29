@@ -91,6 +91,17 @@ fun ScheduleReminderSettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            SettingsCard(title = "团餐配送提醒") {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val alerts = remember(context) { com.campuseats.delivery.DeliveryAlertPreferences(context) }
+                var enabled by remember(alerts) { mutableStateOf(alerts.twoStage) }
+                PreferenceToggleRow(
+                    description = "将到和送达各提醒一次。关闭时仅在明确送达我的取餐点时提醒。",
+                    checked = enabled,
+                    onToggle = { enabled = it; alerts.twoStage = it },
+                    switchTag = "delivery_two_stage_switch",
+                )
+            }
             ExpirySummaryCard(
                 enabled = expirySummaryEnabled,
                 hour = expirySummaryHour,

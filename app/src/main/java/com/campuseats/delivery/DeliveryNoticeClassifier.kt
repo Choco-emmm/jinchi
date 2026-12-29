@@ -32,7 +32,7 @@ object DeliveryNoticeClassifier {
 
     /** 已到 / 放到点位信号。 */
     private val arrivedSignals = listOf(
-        "已到了", "已送到", "送到了", "已送达", "送达了", "放在", "已放", "放好",
+        "送达", "已到了", "已送到", "送到了", "已送达", "送达了", "放在", "已放", "放好",
         "取餐了", "来取餐", "拿餐", "已存柜", "存柜", "已到", "到了",
     )
 
@@ -43,7 +43,12 @@ object DeliveryNoticeClassifier {
         target: DeliveryTarget,
         convention: DeliveryConvention,
     ): DeliveryClassification {
-        val rawBody = notice.body.trim()
+        val rawBody = notice.body.trim().let { body ->
+            val sender = notice.senderName
+            if (sender != null && (body.startsWith("$sender:") || body.startsWith("$sender："))) {
+                body.drop(sender.length + 1).trim()
+            } else body
+        }
         val hasImage = TriggerAttachmentKind.IMAGE in notice.attachments ||
             imageMarkers.any { rawBody.contains(it, ignoreCase = true) }
         val plainText = stripImageMarkers(rawBody)
@@ -81,7 +86,7 @@ object DeliveryNoticeClassifier {
                     evidenceKind = evidenceKind,
                     remindUser = false,
                     preserveOriginal = true,
-                    reason = "非指定送餐员「$courier」，保留原通知",
+                    reason = "非指定送餐员 $courier，保留原通知",
                 )
             }
         }
@@ -124,6 +129,7 @@ object DeliveryNoticeClassifier {
                 DeliveryStage.ARRIVED -> "已到本人点位，仅记录到餐提醒，不自动取餐"
                 DeliveryStage.NEAR -> "即将到本人点位"
                 DeliveryStage.EN_ROUTE -> "已出发，仅记录配送进展"
+                DeliveryStage.DELAYED, DeliveryStage.CANCELLED, DeliveryStage.PENDING -> stage.displayName
                 DeliveryStage.UNKNOWN -> "本人点位未匹配到明确阶段语义"
             }
             DeliveryPointMatch.OTHER_POINT -> "先送到其他点位，仅记录进展，不提醒本人"
@@ -143,7 +149,12 @@ object DeliveryNoticeClassifier {
         )
     }
 
-    private fun detectStage(text: String): DeliveryStage {
+    internal fun detectStage(text: String): DeliveryStage {
+        if (Regex("没到|未到|还没|没送|未送|不取消|不退款|[吗？?]").containsMatchIn(text)) return DeliveryStage.UNKNOWN
+        if (Regex("取消配送|取消订单|取消本场|本场取消|临时取消|取消送餐|不配送|不送了|退款|退钱|停送|取消团餐").containsMatchIn(text)) {
+            return DeliveryStage.CANCELLED
+        }
+        if (Regex("延迟|延误|推迟|延后|晚到|晚[0-9]+分钟").containsMatchIn(text)) return DeliveryStage.DELAYED
         // 先判「将到」，避免其被更宽泛的「到了」「已到」子串提前归入「已到」。
         if (nearSignals.any { text.contains(it, ignoreCase = true) }) return DeliveryStage.NEAR
         if (arrivedSignals.any { text.contains(it, ignoreCase = true) }) return DeliveryStage.ARRIVED

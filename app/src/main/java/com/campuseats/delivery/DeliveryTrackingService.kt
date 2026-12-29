@@ -1,5 +1,7 @@
 package com.campuseats.delivery
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.campuseats.reminder.GroupBuyReminderMessage
 import com.campuseats.reminder.GroupBuyReminderPort
 import com.campuseats.storage.BoundSourceMatch
@@ -37,9 +39,9 @@ class DeliveryTrackingService(
     private val pickupPoints: PickupPointRepository,
     private val aiAssist: DeliveryAiAssistPort = NoOpDeliveryAiAssistPort,
     private val permissionResolver: DeliveryAiPermissionResolver? = null,
+    private val twoStage: () -> Boolean = { false },
 ) {
-    /** 进程内已提醒过的活动；持久化记录兜底覆盖进程重启后的重复提醒。 */
-    private val remindedActivityIds = mutableSetOf<String>()
+    private val recording = Mutex()
 
     private data class Resolved(
         val source: WatchSource,
@@ -61,7 +63,7 @@ class DeliveryTrackingService(
             notice = DeliveryNotice(
                 body = body,
                 senderName = com.campuseats.parser.SourceTriggerPolicy.senderFromBody(body),
-                attachments = emptySet(),
+                attachments = com.campuseats.parser.SourceTriggerPolicy.detectAttachments(body),
                 epochMillis = time,
             ),
             reminderPort = reminders,
@@ -73,39 +75,35 @@ class DeliveryTrackingService(
         e.message?.trim()?.take(120)?.takeIf { it.isNotEmpty() } ?: "存储或解析异常"
     }
 
-    suspend fun evaluate(sourceId: String?, notice: DeliveryNotice): DeliveryEvaluation? {
-        val resolved = resolve(sourceId, notice) ?: return null
-        val classification = classifyResolved(resolved, sourceId, notice)
-        recordEvent(resolved.activity.id, classification, sourceId, notice)
-        return DeliveryEvaluation(activityId = resolved.activity.id, classification = classification)
-    }
+    suspend fun evaluate(sourceId: String?, notice: DeliveryNotice): DeliveryEvaluation? =
+        process(sourceId, notice, null)
 
-    /**
-     * 评估、落库，并在命中本人点位的将到 / 已到证据时经提醒端口即时通知本人。
-     * 其他点位、纯图片、歧义与未跟团均不提醒；原通知是否保留由分类结果决定，调用方不得收起。
-     *
-     * @param reminderPort 提醒接缝；未注入时只落库不打扰。
-     */
     suspend fun handleDeliveryNotice(
         sourceKey: String?,
         notice: DeliveryNotice,
         reminderPort: GroupBuyReminderPort,
-    ): DeliveryEvaluation? {
-        val resolved = resolve(sourceKey, notice) ?: return null
-        val classification = classifyResolved(resolved, sourceKey, notice)
-        val evaluation = DeliveryEvaluation(activityId = resolved.activity.id, classification = classification)
+    ): DeliveryEvaluation? = process(sourceKey, notice, reminderPort)
 
-        // 提醒去重先于落库判定：本场尚未提醒过才打扰；进程内集合兜底，持久化记录用于重启后还原。
-        val priorReminded = alreadyReminded(resolved.activity.id, classification.matchedPointId)
-        recordEvent(resolved.activity.id, classification, sourceKey, notice)
-
-        if (classification.remindUser) {
-            remindedActivityIds.add(resolved.activity.id)
-            if (!priorReminded) {
-                reminderPort.notifyNow(buildReminderMessage(resolved.activity.id, classification))
-            }
+    private suspend fun process(
+        sourceKey: String?, notice: DeliveryNotice, reminders: GroupBuyReminderPort?,
+    ): DeliveryEvaluation? = recording.withLock {
+        val resolved = resolve(sourceKey, notice) ?: return@withLock null
+        val id = resolved.activity.id
+        val raw = classifyResolved(resolved, sourceKey, notice)
+        val prior = activities.listDeliveryEvents(id)
+        val cancelled = prior.any { it.stage == DeliveryStage.CANCELLED }
+        val own = resolved.target.ownPoint
+        val notify = own != null && !cancelled && when (raw.stage) {
+            DeliveryStage.CANCELLED -> true
+            DeliveryStage.NEAR, DeliveryStage.ARRIVED -> raw.remindUser &&
+                (raw.stage == DeliveryStage.ARRIVED || twoStage()) &&
+                prior.none { it.pointId == own.id && (it.stage == raw.stage || it.stage == DeliveryStage.ARRIVED) }
+            else -> false
         }
-        return evaluation
+        val result = raw.copy(remindUser = notify, preserveOriginal = !notify)
+        recordEvent(id, result, sourceKey, notice)
+        if (notify) reminders?.notifyNow(buildReminderMessage(id, result))
+        DeliveryEvaluation(id, result)
     }
 
     private suspend fun resolve(sourceId: String?, notice: DeliveryNotice): Resolved? {
@@ -114,11 +112,21 @@ class DeliveryTrackingService(
             is BoundSourceMatch.Bound -> match.source
             else -> return null
         }
-        val activity = activities.findActiveJoinedCampusActivity(source.merchantId) ?: return null
+        val candidates = activities.deliveryCandidates(source.merchantId, notice.epochMillis)
+        if (candidates.size > 1) {
+            val pending = DeliveryClassification(
+                DeliveryStage.PENDING, DeliveryPointMatch.UNMATCHED, null, null,
+                DeliveryEvidenceKind.AMBIGUOUS, false, true, "待确认归属",
+            )
+            for (candidate in candidates) recordEvent(candidate.id, pending, key, notice)
+            return null
+        }
+        val activity = candidates.singleOrNull() ?: return null
 
         val pointsById = pickupPoints.listAll().associateBy { it.id }
         val offered = activity.offeredPickupPointIds.mapNotNull { pointsById[it] }
-        val ownPoint: PickupPoint? = offered.firstOrNull { it.id == activity.actualPickupPointId }
+        val ownPoint: PickupPoint? = pointsById[activity.actualPickupPointId]
+            ?.takeIf { (activity.offeredPickupPointIds.isEmpty() || it in offered) && it.name != "暂不确定" }
         val otherPoints = offered.filterNot { it.id == ownPoint?.id }
         val target = DeliveryTarget(joined = true, ownPoint = ownPoint, otherPoints = otherPoints)
         return Resolved(source = source, activity = activity, target = target)
@@ -138,7 +146,8 @@ class DeliveryTrackingService(
         // 本地已得到本人点位到餐结论时无需 AI 介入；纯图片内容不交给模型猜测地点。
         // 其余不确定情形仅在授权放行时由模型归一文本，再交本地规则二次分类。
         // AI 失败 / 撤权 / 切换模型均沿用本地结果，不丢已收到的消息。
-        val needsAssist = !classification.isConfidentOwnArrival &&
+        val needsAssist = classification.stage == DeliveryStage.UNKNOWN &&
+            resolved.target.ownPoint != null &&
             classification.evidenceKind != DeliveryEvidenceKind.IMAGE_ONLY
         if (needsAssist) {
             classification = tryAssist(notice, sourceId, resolved, classification)
@@ -157,13 +166,14 @@ class DeliveryTrackingService(
             classification = classification,
             sourceKey = sourceKey,
             senderName = notice.senderName,
-            detail = notice.body,
+            detail = when {
+                classification.evidenceKind == DeliveryEvidenceKind.IMAGE_ONLY -> "送餐图片线索，请进群查看"
+                classification.stage == DeliveryStage.PENDING -> "待确认归属 · ${notice.body}"
+                else -> notice.body
+            },
+            recordedAtEpochMillis = notice.epochMillis,
         )
     }
-
-    private suspend fun alreadyReminded(activityId: String, pointId: String?): Boolean =
-        remindedActivityIds.contains(activityId) ||
-            activities.hasOwnReminderEvent(activityId, pointId)
 
     private suspend fun tryAssist(
         notice: DeliveryNotice,
@@ -215,7 +225,7 @@ class DeliveryTrackingService(
         }
         return GroupBuyReminderMessage(
             id = "delivery:$activityId:${classification.stage.name}:${classification.matchedPointId.orEmpty()}",
-            title = "配送提醒",
+            title = if (classification.stage == DeliveryStage.CANCELLED) "今吃 · 配送取消或退款，请进群核实" else "配送提醒",
             body = body,
             activityIds = listOf(activityId),
             payload = mapOf(
