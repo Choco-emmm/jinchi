@@ -1,0 +1,113 @@
+package com.campuseats.delivery
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.campuseats.parser.TriggerAttachmentKind
+import com.campuseats.storage.CampusMealSlot
+import com.campuseats.storage.DeliveryEvent
+import com.campuseats.storage.GroupBuyActivity
+import com.campuseats.storage.GroupBuyStatus
+import com.campuseats.storage.GroupBuyType
+import com.campuseats.storage.PickupPoint
+import com.google.common.truth.Truth.assertThat
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.LocalDate
+import java.time.ZoneId
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class DeliveryReliabilityS626Test {
+
+    private val zone = ZoneId.of("Asia/Shanghai")
+    private val day = LocalDate.of(2026, 12, 29)
+
+    private fun at(hour: Int, minute: Int): Long =
+        day.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+
+    private fun activity(
+        id: String = "a1",
+        mealSlot: CampusMealSlot = CampusMealSlot.LUNCH,
+        pickupAt: Long? = at(12, 0),
+    ) = GroupBuyActivity(
+        id = id,
+        merchantId = "m1",
+        type = GroupBuyType.CAMPUS_GROUP_MEAL,
+        title = "午餐团",
+        status = GroupBuyStatus.OPEN,
+        mealDateEpochDay = day.toEpochDay(),
+        mealSlot = mealSlot,
+        pickupAtEpochMillis = pickupAt,
+        createdAtEpochMillis = at(9, 0),
+        updatedAtEpochMillis = at(9, 0),
+    )
+
+    @Test
+    fun deliveryWindowStopsTwoHoursAfterEtaAndExtendsOnDelay() {
+        val lunch = activity(pickupAt = at(12, 0))
+        val base = lunch.deliveryWindow(emptyList(), zone)!!
+        assertThat(at(13, 59) in base).isTrue()
+        assertThat(at(14, 0) in base).isFalse()
+
+        val delayEvent = DeliveryEvent(
+            id = "e1",
+            activityId = lunch.id,
+            stage = DeliveryStage.DELAYED,
+            detail = "配送延迟30分钟",
+            recordedAtEpochMillis = at(11, 50),
+        )
+        val extended = lunch.deliveryWindow(listOf(delayEvent), zone)!!
+        assertThat(extended.eta).isEqualTo(at(12, 30))
+        assertThat(at(14, 29) in extended).isTrue()
+        assertThat(at(14, 30) in extended).isFalse()
+    }
+
+    @Test
+    fun deliveryWindowFallsBackToMealSlotWhenEtaUnknown() {
+        val lunchNoEta = activity(mealSlot = CampusMealSlot.LUNCH, pickupAt = null)
+        val window = lunchNoEta.deliveryWindow(emptyList(), zone)!!
+        assertThat(at(12, 59) in window).isTrue()
+        assertThat(at(13, 0) in window).isFalse()
+    }
+
+    @Test
+    fun classifierDetectsDelayCancelAndImageOnlyClue() {
+        val own = PickupPoint(id = "p1", merchantId = "m1", name = "三饭楼下", aliases = emptyList())
+        val target = DeliveryTarget(joined = true, ownPoint = own, otherPoints = emptyList())
+        val convention = DeliveryConvention(mode = DeliveryMessageMode.CONFIRMED_CONVENTION)
+
+        val delayed = DeliveryNoticeClassifier.classify(
+            DeliveryNotice("三饭楼下延迟20分钟到", null, emptySet(), at(11, 45)),
+            target,
+            convention,
+        )
+        assertThat(delayed.stage).isEqualTo(DeliveryStage.DELAYED)
+
+        val cancelled = DeliveryNoticeClassifier.classify(
+            DeliveryNotice("本场取消团餐，稍后退款", null, emptySet(), at(11, 46)),
+            target,
+            convention,
+        )
+        assertThat(cancelled.stage).isEqualTo(DeliveryStage.CANCELLED)
+
+        val imageOnly = DeliveryNoticeClassifier.classify(
+            DeliveryNotice("[图片]", null, setOf(TriggerAttachmentKind.IMAGE), at(12, 5)),
+            target,
+            convention,
+        )
+        assertThat(imageOnly.evidenceKind).isEqualTo(DeliveryEvidenceKind.IMAGE_ONLY)
+        assertThat(imageOnly.remindUser).isFalse()
+        assertThat(imageOnly.preserveOriginal).isTrue()
+    }
+
+    @Test
+    fun alertPreferencesDefaultToSingleStageAndPersistToggle() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = DeliveryAlertPreferences(context)
+        assertThat(prefs.twoStage).isFalse()
+        prefs.twoStage = true
+        assertThat(DeliveryAlertPreferences(context).twoStage).isTrue()
+    }
+}
