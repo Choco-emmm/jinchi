@@ -133,6 +133,12 @@ class CampusListsVisualProofTest {
         }
     }
 
+    private fun awaitDiscoveryCard() {
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("campus_guide_card_work-1").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test
     fun workDetailLight360() {
         lateinit var view: View
@@ -155,9 +161,7 @@ class CampusListsVisualProofTest {
                 }
             }
         }
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("campus_guide_card_work-1").fetchSemanticsNodes().isNotEmpty()
-        }
+        awaitDiscoveryCard()
         composeRule.onNodeWithTag("campus_guide_card_work-1").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("campus_detail_back").fetchSemanticsNodes().isNotEmpty()
@@ -193,6 +197,7 @@ class CampusListsVisualProofTest {
                 }
             }
         }
+        awaitDiscoveryCard()
         capture(view, "discovery-light-360")
         composeRule.runOnIdle { dark = true }
         capture(view, "discovery-dark-360")
@@ -227,6 +232,7 @@ class CampusListsVisualProofTest {
                 }
             }
         }
+        awaitDiscoveryCard()
         capture(view, "discovery-light-320")
         composeRule.runOnIdle { dark = true }
         capture(view, "discovery-dark-320")
