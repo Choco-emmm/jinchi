@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,6 +73,7 @@ import com.campuseats.storage.GroupBuyOrderDraft
 import com.campuseats.storage.GroupBuyOrderItem
 import com.campuseats.storage.MAX_ORDER_IMAGES
 import com.campuseats.storage.OrderQuantityHistory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -175,6 +177,7 @@ fun GroupBuyOrderEditorDialog(
     var showRawOcr by remember { mutableStateOf(false) }
     var showVisionGuide by remember { mutableStateOf(false) }
     var scanBusy by remember { mutableStateOf(false) }
+    var scanStatusHint by remember { mutableStateOf<String?>(null) }
     var imageHint by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -198,26 +201,44 @@ fun GroupBuyOrderEditorDialog(
         if (uri == null || photoPort == null || recognition == null) return@rememberLauncherForActivityResult
         scope.launch {
             scanBusy = true
-            val saved = photoPort.importCompressed(uri.toString())
-            scanBusy = false
-            if (saved == null) {
-                imageHint = "这张截图读取失败，换一张试试"
-                return@launch
-            }
-            if (imagePaths.size < MAX_ORDER_IMAGES) imagePaths.add(saved)
-            val result = recognition.recognize(saved)
-                .getOrElse {
-                    imageHint = when (it) {
-                        is VisionEntryDisabledException ->
-                            "AI 识图当前不可用，请去 AI 设置配置或手动填写"
-                        else -> it.message ?: "识别失败"
-                    }
+            imageHint = null
+            scanStatusHint = null
+            try {
+                val saved = photoPort.importCompressed(uri.toString())
+                if (saved == null) {
+                    imageHint = "这张截图读取失败，换一张试试"
                     return@launch
                 }
-            rawOcrText = result.rawText
-            result.fallbackHint?.let { imageHint = it }
-            applyPrefill(result.aiPrefill ?: result.offline)
-            if (result.aiPrefill == null && result.rawText.isNotBlank()) showRawOcr = true
+                if (imagePaths.size < MAX_ORDER_IMAGES) imagePaths.add(saved)
+                val result = recognition.recognize(saved)
+                    .getOrElse {
+                        if (it is CancellationException) throw it
+                        imageHint = when (it) {
+                            is VisionEntryDisabledException ->
+                                "AI 识图当前不可用，请去 AI 设置配置或手动填写"
+                            else -> it.message ?: "识别失败"
+                        }
+                        return@launch
+                    }
+                rawOcrText = result.rawText
+                val prefill = result.aiPrefill ?: result.offline
+                val hasFields = prefill.items.isNotEmpty() ||
+                    prefill.totalPaidCents != null ||
+                    prefill.shipDateEpochDay != null ||
+                    prefill.courier != null ||
+                    !prefill.origin.isNullOrBlank()
+                applyPrefill(prefill)
+                if (hasFields) {
+                    scanStatusHint = result.fallbackHint ?: "已识别并填充订单信息，请核对"
+                } else {
+                    imageHint = result.fallbackHint ?: "未识别到订单字段，请手动补充"
+                }
+                if (result.aiPrefill == null && result.rawText.isNotBlank()) showRawOcr = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } finally {
+                scanBusy = false
+            }
         }
     }
 
@@ -297,12 +318,43 @@ fun GroupBuyOrderEditorDialog(
                             .fillMaxWidth()
                             .testTag("order_scan_screenshot"),
                     ) {
+                        if (scanBusy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        }
                         Text(
                             when {
                                 scanBusy -> "识别中…"
                                 entryDisabled -> "识图暂不可用，点击查看配置"
                                 else -> "从截图识别订单"
                             }
+                        )
+                    }
+                    if (scanBusy) {
+                        Text(
+                            "正在识别订单截图，请稍候…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("order_scan_busy_hint"),
+                        )
+                    }
+                    scanStatusHint?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("order_scan_status"),
+                        )
+                    }
+                    imageHint?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.testTag("order_scan_error"),
                         )
                     }
                     when (visionDecision) {
@@ -355,8 +407,10 @@ fun GroupBuyOrderEditorDialog(
                             }
                         }
                     }
-                    imageHint?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    if (recognition == null || photoPort == null || visionDecision is VisionDecision.EntryHidden) {
+                        imageHint?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
 

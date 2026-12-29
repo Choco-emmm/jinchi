@@ -386,6 +386,9 @@ private fun CampusEatsContent(
         val notificationHealth by remember {
             container.preferencesRepository.observeNotificationHealth()
         }.collectAsState(initial = NotificationHealthStatus.EMPTY)
+        val aiCredentialsConfigured = preferences.l2BaseUrl.isNotBlank() &&
+            preferences.l2ModelName.isNotBlank() &&
+            !container.l2SecretStore.read().isNullOrBlank()
         val visionDecision by produceState<VisionDecision?>(initialValue = null,
             preferences.aiVisionEnabled,
             preferences.aiTextParseEnabled,
@@ -393,6 +396,7 @@ private fun CampusEatsContent(
             preferences.aiVisionEntryDismissed,
             preferences.l2BaseUrl,
             preferences.l2ModelName,
+            aiCredentialsConfigured,
         ) {
             value = runCatching { container.visionEnvironmentResolver.current() }
                 .map { VisionRecognitionPolicy.decideEntry(it) }
@@ -401,9 +405,6 @@ private fun CampusEatsContent(
         val watchSources by remember {
             container.watchSourceRepository.observeAll()
         }.collectAsState(initial = emptyList())
-        val aiCredentialsConfigured = preferences.l2BaseUrl.isNotBlank() &&
-            preferences.l2ModelName.isNotBlank() &&
-            !container.l2SecretStore.read().isNullOrBlank()
         val upgrades = rememberSourceUpgrades(
             container, watchSources, groupBuyActivities, aiCredentialsConfigured, ::showMessage,
         )

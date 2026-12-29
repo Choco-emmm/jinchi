@@ -1,13 +1,27 @@
 package com.campuseats.ui
 
+import android.net.Uri
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.core.app.ActivityOptionsCompat
+import com.campuseats.parser.L2ParserClient
+import com.campuseats.parser.ParseInput
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import com.campuseats.capture.MealPhotoPort
 import com.campuseats.core.VisionDecision
 import com.campuseats.core.VisionEntryDisabledReason
@@ -160,5 +174,118 @@ class OrderEditorImagesUiTest {
         composeRule.onNodeWithTag("vision_guide_open_settings").assertIsDisplayed().performClick()
 
         assertThat(opened).isTrue()
+    }
+
+    private fun fakeRegistryOwner(pickedUri: Uri) = object : ActivityResultRegistryOwner {
+        override val activityResultRegistry: ActivityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(
+                requestCode: Int,
+                contract: ActivityResultContract<I, O>,
+                input: I,
+                options: ActivityOptionsCompat?,
+            ) {
+                @Suppress("UNCHECKED_CAST")
+                dispatchResult(requestCode, pickedUri as O)
+            }
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun scanShowsBusyIndicatorDuringAiRecognitionThenShowsSuccessStatus() {
+        val deferred = CompletableDeferred<Result<String>>()
+        val delayedClient = object : L2ParserClient {
+            override suspend fun parse(input: ParseInput): Result<String> = deferred.await()
+        }
+        val service = OrderRecognitionService(
+            l2Client = delayedClient,
+            clock = FakeClock(now),
+            resolveVision = {
+                VisionEnvironment(
+                    visionEnabled = true,
+                    configured = true,
+                    support = VisionSupport.SUPPORTED,
+                    isOnline = true,
+                    visionPrivacyAcknowledged = true,
+                )
+            },
+            imageDataUrlProvider = { "data:image/jpeg;base64,AAAA" },
+            imageDispatcher = UnconfinedTestDispatcher(),
+        )
+        composeRule.setThemedContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides fakeRegistryOwner(Uri.parse("content://test/order.jpg"))) {
+                GroupBuyOrderEditorDialog(
+                    activityId = "a-1",
+                    existing = null,
+                    zoneId = zone,
+                    nowEpochMillis = now,
+                    photoPort = photoPort(),
+                    recognition = service,
+                    aiConfigured = true,
+                    visionDecision = VisionDecision.DirectUpload,
+                    onDismiss = {},
+                    onSave = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("order_scan_screenshot").performClick()
+        composeRule.waitForIdle()
+
+        // AI 请求尚未返回时，按钮保持禁用且显示识别中提示。
+        composeRule.onNodeWithTag("order_scan_screenshot").assertIsNotEnabled()
+        composeRule.onNodeWithTag("order_scan_busy_hint").assertIsDisplayed()
+
+        deferred.complete(Result.success("""{"items":[{"name":"核桃吐司","quantity":1,"unitPriceCents":2200}],"totalPaidCents":2200}"""))
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("order_scan_screenshot").assertIsEnabled()
+        composeRule.onAllNodesWithTag("order_scan_busy_hint").assertCountEquals(0)
+        composeRule.onNodeWithTag("order_scan_status").assertIsDisplayed().assertTextContains("已识别并填充订单信息", substring = true)
+        composeRule.onNodeWithTag("order_item_name_0").assertTextContains("核桃吐司")
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun scanFailureClearsBusyAndShowsErrorBelowScanButton() {
+        val failingClient = FakeL2ParserClient(Result.failure(RuntimeException("服务超时")))
+        val service = OrderRecognitionService(
+            l2Client = failingClient,
+            clock = FakeClock(now),
+            resolveVision = {
+                VisionEnvironment(
+                    visionEnabled = true,
+                    configured = true,
+                    support = VisionSupport.SUPPORTED,
+                    isOnline = true,
+                    visionPrivacyAcknowledged = true,
+                )
+            },
+            imageDataUrlProvider = { "data:image/jpeg;base64,AAAA" },
+            imageDispatcher = UnconfinedTestDispatcher(),
+        )
+        composeRule.setThemedContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides fakeRegistryOwner(Uri.parse("content://test/order-fail.jpg"))) {
+                GroupBuyOrderEditorDialog(
+                    activityId = "a-1",
+                    existing = null,
+                    zoneId = zone,
+                    nowEpochMillis = now,
+                    photoPort = photoPort(),
+                    recognition = service,
+                    aiConfigured = true,
+                    visionDecision = VisionDecision.DirectUpload,
+                    onDismiss = {},
+                    onSave = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("order_scan_screenshot").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("order_scan_screenshot").assertIsEnabled()
+        composeRule.onAllNodesWithTag("order_scan_busy_hint").assertCountEquals(0)
+        composeRule.onNodeWithTag("order_scan_error").assertIsDisplayed().assertTextContains("服务超时", substring = true)
     }
 }
