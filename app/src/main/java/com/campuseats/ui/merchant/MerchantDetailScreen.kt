@@ -502,7 +502,7 @@ fun MerchantDetailScreen(
                             }
                         }
                         Spacer(Modifier.width(8.dp))
-                        MerchantArt(profile, 96.dp, artHistory, editable = true)
+                        MerchantArt(profile, 84.dp, artHistory, editable = true)
                     }
                     if (profile.merchant.schedule == MerchantSchedule.TEMPORARY) {
                         val onSiteState = profile.merchant.onSiteState(todayEpochDay)
