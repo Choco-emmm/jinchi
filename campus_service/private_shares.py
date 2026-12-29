@@ -10,6 +10,10 @@ import publication
 from publication import ApiError, check
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS share_endings (
+    code TEXT PRIMARY KEY, reason TEXT NOT NULL, until_time INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS share_ending_age ON share_endings(until_time);
 CREATE TABLE IF NOT EXISTS share_contact_checks (
     field TEXT NOT NULL, ref TEXT NOT NULL, receipt TEXT NOT NULL UNIQUE,
     PRIMARY KEY(field, ref)
@@ -45,6 +49,9 @@ def digest(value):
 
 
 def cleanup(db, now):
+    db.execute("DELETE FROM share_endings WHERE until_time<=?", (now,))
+    db.execute("INSERT OR IGNORE INTO share_endings SELECT code,'expired',expires+2592000 "
+               "FROM private_shares WHERE expires<=? AND expires>?", (now, now - 2592000))
     db.execute("DELETE FROM private_confirmations WHERE expires<=?", (now,))
     db.execute("DELETE FROM private_shares WHERE expires<=?", (now,))
     db.execute("DELETE FROM private_issues WHERE created<=?", (now - 60,))
@@ -196,7 +203,11 @@ def issue(db, data, now):
         snapshot["entries"] = entries
         # Validate the sender even when every entry references an existing work.
         _private_shop(dict(name="食单", supplyMode="ON_SITE"), data, disabled)
-        _batch(db, snapshot, disabled, range(len(entries)))
+        validated = _batch(db, snapshot, disabled, range(len(entries)))
+        # Pin the browser edition only. App delivery still checks current confirmation versions.
+        for item, resolved in zip(entries, validated["entries"]):
+            if "original" in item:
+                item["webVersion"] = resolved["origin"]["version"]
         code = "B" + secrets.token_urlsafe(16)
     else:
         snapshot["merchant"] = _private_shop(data["merchant"], data, disabled)
@@ -220,7 +231,21 @@ def forward(db, route, data, now):
     if route == "shares/public":
         original = catalog.public_shop_code(db, request)
     elif route == "shares/selection":
-        original = catalog.public_selection_code(db, request, now)
+        try:
+            original = catalog.public_selection_code(db, request, now)
+        except ApiError as error:
+            # Legacy catalog selection rejects works without merchant IDs.
+            if error.status != 404 or not request["whole"]:
+                raise
+            row = db.execute("SELECT * FROM published WHERE work_id=?", (request["id"],)).fetchone()
+            if not row or json.loads(row["entries"]) or not catalog.snapshot(row).get("recommendations"):
+                raise
+            if row["version"] != request["contentVersion"]:
+                raise ApiError(409, "share_version_changed")
+            db.execute("INSERT OR IGNORE INTO public_selection_codes VALUES (?,?,?,?)",
+                       ("M" + secrets.token_urlsafe(16), request["id"], "[]", now))
+            original = db.execute("SELECT code FROM public_selection_codes WHERE work_id=? AND selection='[]'",
+                                  (request["id"],)).fetchone()
     else:
         original = catalog.opinion_code(db, request)
     code = original["code"][0] + secrets.token_urlsafe(16)
@@ -265,6 +290,7 @@ def handle(db, route, data, now):
         if not secrets.compare_digest(digest(data["management"]), row["management"]):
             raise ApiError(403, "not_owner")
         db.execute("DELETE FROM public_forwards WHERE code=?", (code,))
+        db.execute("INSERT INTO share_endings VALUES (?, 'revoked', ?)", (code, now + 2592000))
         return {"revoked": True}
     check(isinstance(code, str) and re.fullmatch(r"[SBIA][A-Za-z0-9_-]{22}", code))
     row = db.execute("SELECT * FROM private_shares WHERE code=? AND expires>?", (code, now)).fetchone()
@@ -275,6 +301,7 @@ def handle(db, route, data, now):
         if not secrets.compare_digest(digest(data["management"]), row["management"]):
             raise ApiError(403, "not_owner")
         db.execute("DELETE FROM private_shares WHERE code=?", (code,))
+        db.execute("INSERT INTO share_endings VALUES (?, 'revoked', ?)", (code, now + 2592000))
         return {"revoked": True}
     catalog.check_share_access(db, code)
     result = json.loads(row["content"])

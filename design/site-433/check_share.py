@@ -10,6 +10,12 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).parent
 CODE = "S" + "a" * 22
 PUBLIC = "P" + "b" * 22
+MIXED = "M" + "c" * 22
+ACTIVITY = "A" + "g" * 22
+OFFLINE = "S" + "h" * 22
+ERRORS = {"S" + "d" * 22: ("expired", "这份分享已过期"),
+          "S" + "e" * 22: ("revoked", "朋友已撤销分享"),
+          "M" + "f" * 22: ("removed", "这份分享已下架")}
 
 
 def handle(route):
@@ -23,6 +29,18 @@ def handle(route):
         body = json.loads(request.post_data)
         assert set(body) == {"code"}
         code = body["code"]
+        if code == OFFLINE:
+            return route.abort()
+        if code == ACTIVITY:
+            now = int(time.time())
+            return route.fulfill(json=dict(private=True, expires=now + 3600, entries=[
+                dict(name="早餐铺", kind="activity", sharedAt=now - 100, deadline=(now - 1) * 1000, bookable=True)]))
+        if code in ERRORS:
+            return route.fulfill(status=404 if code.startswith("M") else 410, json=dict(error=ERRORS[code][0]))
+        if code == MIXED:
+            return route.fulfill(json=dict(private=False, sections=["午餐", "点心"], removedCount=2, entries=[
+                dict(name="米粉店", section="午餐", dish="炒粉", location="西门", reason="锅气足"),
+                dict(name="蛋挞", section="点心", merchant="烘焙房", reason="a" * 160)]))
         if code == CODE:
             return route.fulfill(json=dict(private=True, expires=int(time.time()) + 3600,
                                            entries=[dict(name="面包房", location="北门")]))
@@ -59,6 +77,40 @@ with sync_playwright() as pw:
         expect(page.locator("body")).not_to_contain_text("泰岛蛋")
         expect(page.locator("#actions")).to_be_hidden()
         assert page.locator("#open").get_attribute("href") is None
+        page.evaluate("code => location.hash = code", MIXED)
+        expect(page.locator("#removed")).to_contain_text("2 条推荐已失效")
+        cards = page.locator("#cards article")
+        expect(cards).to_have_count(2)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        for word in ("米粉店", "炒粉", "西门", "锅气足"):
+            page.locator("#search").fill(word)
+            expect(cards).to_have_count(1)
+            expect(cards).to_contain_text("米粉店")
+        page.locator("#sections").get_by_text("点心", exact=True).click()
+        expect(page.locator("#draw")).to_be_disabled()
+        page.locator("#search").fill("")
+        expect(cards).to_have_count(1)
+        page.locator("#draw").click()
+        expect(page.locator("#pick")).to_contain_text("蛋挞")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.locator("#sections").get_by_text("全部", exact=True).click()
+        expect(cards).to_have_count(2)
+        expect(page.locator("#pick")).to_be_empty()
+        page.evaluate("code => location.hash = code", ACTIVITY)
+        expect(page.locator("#cards")).to_contain_text("分享于")
+        expect(page.locator("#cards")).to_contain_text("已截单")
+        expect(page.locator("#sections")).to_be_hidden()
+        page.evaluate("code => location.hash = code", OFFLINE)
+        expect(page.locator("#retry")).to_be_visible()
+        expect(page.locator("#note")).to_contain_text("网络")
+        with page.expect_request("**/v1/shares/overview"):
+            page.locator("#retry").click()
+        for code, (_, title) in ERRORS.items():
+            page.evaluate("code => location.hash = code", code)
+            expect(page.locator("h1")).to_have_text(title)
+            expect(page.locator("#reader")).to_be_hidden()
+            expect(page.locator("#cards")).to_be_empty()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.close()
     browser.close()
 print("OK: 360px light/dark, private, public, unavailable, links and stale content")

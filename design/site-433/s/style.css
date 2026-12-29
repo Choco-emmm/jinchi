@@ -23,6 +23,16 @@ footer { margin-top:26px }
 footer p { margin:16px 0 }
 footer span { display:block; margin-top:8px }
 [hidden] { display:none!important }
+.tools,#sections { display:flex; gap:8px; margin:14px 0 }
+#search { flex:1; min-width:0; border:1px solid var(--muted); background:var(--card); color:var(--ink); border-radius:14px; font:inherit; padding:10px }
+#search::placeholder { color:var(--muted); font-size:14px }
+#draw,#sections [aria-pressed=true] { background:var(--gold); color:#382410 }
+#draw:disabled { opacity:.55; cursor:default }
+#sections { flex-wrap:wrap }
+#sections button { max-width:100%; overflow-wrap:anywhere; font-size:14px; padding:9px 14px; border-width:1px; border-radius:24px }
+#removed,#pick h2 { color:var(--accent); font-weight:700 }
+#pick article { border:2px dashed var(--accent) }
+#count { border-bottom:1px dashed var(--muted); padding-bottom:6px }
 
 #report { grid-column: 1/-1; margin-top: .75rem; font-size: .9rem; }
 #report summary { cursor: pointer; }

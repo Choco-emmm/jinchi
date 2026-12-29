@@ -19,6 +19,16 @@
       <p id="stamp">今吃食单</p>
       <h1 id="title">正在查看分享…</h1>
       <p id="note"></p>
+      <div hidden id="reader">
+        <p hidden id="removed"></p>
+        <div class="tools">
+          <input type="search" id="search" aria-label="搜索食单" placeholder="搜店名、菜品、位置或理由" autocomplete="off">
+          <button id="draw">翻一张</button>
+        </div>
+        <nav hidden id="sections" aria-label="按章节筛选"></nav>
+        <div id="pick" role="status"></div>
+        <p id="count"></p>
+      </div>
       <div id="cards"></div>
     </section>
     <button hidden id="retry">重新查看</button>
