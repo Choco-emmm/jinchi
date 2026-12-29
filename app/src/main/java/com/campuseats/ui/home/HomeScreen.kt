@@ -145,6 +145,8 @@ data class HomeScreenSlots(
     val pickedUpOrders: List<TakeoutOrder> = emptyList(),
     val onConfirmTarget: ((String, Long, MealSlot) -> Unit)? = null,
     val clock: com.campuseats.core.Clock? = null,
+    val dismissedAdvice: Set<String>? = null,
+    val onDismissAdvice: (String) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -335,6 +337,23 @@ fun HomeScreen(
     val online = if (MealHomeSection.ONLINE_GROUP_BUYS !in sections) emptyList() else
         onlineGroupBuyActivities.filter { now == 0L || HomeGroupSummary.isHomeOnlineOverview(it, now, zoneId) }
             .sortedBy { it.cutoffAtEpochMillis ?: Long.MAX_VALUE }
+    var shownAdvice by rememberSaveable { mutableStateOf<String?>(null) }
+    val advice = slots.dismissedAdvice?.takeIf { selectedTab == HomeTab.TODAY }?.let { dismissed ->
+        com.campuseats.recommend.jubaoProactiveAdvice(
+            stock = if (pantry) pantryStock else emptyList(),
+            activities = bookable + online,
+            favorites = merchants.filter { it.merchant.stance == MerchantStance.FAVORITE }
+                .mapTo(mutableSetOf()) { it.merchant.id },
+            merchantNames = merchants.filter { it.merchant.stance != MerchantStance.AVOID }
+                .associate { it.merchant.id to it.merchant.name },
+            pickups = recent.mapNotNull { it.activity },
+            pointName = pickupPointName,
+            now = now, zone = zoneId, today = today, dismissed = dismissed,
+        )?.takeIf { shownAdvice == null || shownAdvice == it.id }
+    }
+    if (advice != null && shownAdvice == null) {
+        androidx.compose.runtime.SideEffect { shownAdvice = advice.id }
+    }
     val dailyMerchants = merchants.filter {
         it.merchant.supplyMode.feedsDailyRecommendation &&
             it.merchant.isEligibleForDailyPool(target.day.toInt())
@@ -431,6 +450,7 @@ fun HomeScreen(
             when (selectedTab) {
                 HomeTab.TODAY -> TodayActionHomeBody(
                     merchants = dailyMerchants,
+                    advice = advice,
                     slots = slots.copy(
                         keepAliveHint = slots.keepAliveHint.takeIf { groups },
                         firstCaptureFeedback = slots.firstCaptureFeedback.takeIf { groups },
@@ -619,6 +639,7 @@ private fun TodayActionHomeBody(
     onLaunchPreferred: (MerchantProfile) -> Unit,
     onEditMerchant: (String) -> Unit,
     pantryUrgent: List<PantryItem>,
+    advice: com.campuseats.recommend.JubaoAdvice?,
     pantryStock: List<PantryItem>,
     pantryMerchantNames: Map<String, String>,
     todayEpochDay: Int,
@@ -718,6 +739,9 @@ private fun TodayActionHomeBody(
                 )
                 slots.urgentBanner?.invoke()
             }
+        }
+        if (advice != null) item(key = "jubao_advice") {
+            JubaoAdviceCard(advice) { slots.onDismissAdvice(advice.id) }
         }
         if (showLogMeal) slots.quickAdd.onRecordMeal?.let { log ->
             item(key = "log_pickup") {

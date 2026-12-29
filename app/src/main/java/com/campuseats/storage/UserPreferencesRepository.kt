@@ -484,6 +484,15 @@ class UserPreferencesRepository(
     }
 
     /** 未选择过布局时展示食品架，保留用户明确选择的单列列表。 */
+    private val dismissedAdvice = stringSetPreferencesKey("jubao_dismissed_advice_ids")
+
+    fun observeDismissedAdvice(): Flow<Set<String>> =
+        dataStore.data.map { it[dismissedAdvice].orEmpty() }.distinctUntilChanged()
+
+    suspend fun dismissAdvice(id: String) {
+        dataStore.edit { it[dismissedAdvice] = it[dismissedAdvice].orEmpty() + id }
+    }
+
     fun observePantryGrid(): Flow<Boolean> = dataStore.data.map { it[KEY_PANTRY_GRID] ?: true }
 
     suspend fun setPantryGrid(enabled: Boolean) {

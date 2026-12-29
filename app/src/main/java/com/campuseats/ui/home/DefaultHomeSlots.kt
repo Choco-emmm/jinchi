@@ -417,7 +417,12 @@ internal fun rememberDefaultHomeSlots(
     }
     var seenChanges by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     val unread = changes.filter { it.evidenceSource == ChangeEvidenceSource.CAPTURED && it.id !in seenChanges }
+    val dismissedAdvice by remember(container) {
+        container.preferencesRepository.observeDismissedAdvice()
+    }.collectAsStateWithLifecycle(initialValue = null)
     return HomeScreenSlots(
+        dismissedAdvice = dismissedAdvice,
+        onDismissAdvice = { id -> scope.launch { container.preferencesRepository.dismissAdvice(id) } },
         clock = container.clock,
         pickupEvidence = PickupEvidence(
             changes = changes,
