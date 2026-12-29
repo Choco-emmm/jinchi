@@ -190,9 +190,8 @@ class B17GroupListUiTest {
 
         rule.onNodeWithText("待取餐").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("待收货").performScrollTo().assertIsDisplayed()
-        // 校园待取餐主操作为「取餐完成」。
-        rule.onNodeWithTag("card_pickup_done_pickup").performScrollTo().assertIsDisplayed()
-        // 线上待收货保留查看订单入口。
+        // 已跟团卡片主操作统一展示「已跟团」入口。
+        rule.onNodeWithTag("card_main_joined_pickup").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("card_main_joined_receipt").performScrollTo().assertIsDisplayed()
     }
 
@@ -246,20 +245,49 @@ class B17GroupListUiTest {
             initialSegment = com.campuseats.storage.ActivityListSegment.PENDING_VERIFICATION,
         )
 
-        // 新消息收件箱默认折叠为一行摘要（进入待核实不自动展开），手动展开后才露出线索卡片。
-        rule.onNodeWithText("新消息 2 条").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
-        rule.onNodeWithText("新消息").performScrollTo().assertIsDisplayed()
+        // 待核实页面直接上下浏览消息卡片，通过「多选」切换勾选与批量忽略。
+        rule.onNodeWithText("待核实消息").assertIsDisplayed()
         rule.onNodeWithText("待补资料").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("待核实活动").performScrollTo().assertIsDisplayed()
 
-        // 勾选两条线索后出现批量操作条。
+        rule.onNodeWithTag("lead_multi").performScrollTo().performClick()
         rule.onNodeWithTag("lead_select_0").performScrollTo().performClick()
         rule.onNodeWithTag("lead_select_1").performScrollTo().performClick()
         rule.onNodeWithTag("lead_batch_bar").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("lead_batch_discard").performScrollTo().performClick()
 
         assertThat(discardedLeadIds).containsExactly("lead-1", "lead-2")
+    }
+
+    @Test
+    fun bookableSegment_showsTodayCutoffSection_fromFullFilteredActivities() {
+        val bookable = activity(
+            "open-1", GroupBuyActivityMode.CAMPUS_GROUP_MEAL, GroupBuyDisposition.PENDING,
+            BookingState.ACCEPTING, openAt = now - 7_200_000L, cutoffAt = now + 3_600_000L,
+            mealDateEpochDay = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toEpochDay(),
+            mealSlot = CampusMealSlot.DINNER,
+            summary = "晚餐可订",
+        )
+        val cutoffToday = activity(
+            "cut-1", GroupBuyActivityMode.CAMPUS_GROUP_MEAL, GroupBuyDisposition.PENDING,
+            BookingState.CLOSED, openAt = now - 7_200_000L, cutoffAt = now - 600_000L,
+            mealDateEpochDay = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toEpochDay(),
+            mealSlot = CampusMealSlot.LUNCH,
+            summary = "午餐已截单",
+        ).copy(cutoffIsEstimated = true)
+
+        mount(
+            activities = listOf(bookable, cutoffToday),
+            merchants = listOf(
+                merchantProfile("open-1", "晚餐馆", SupplyMode.CAMPUS_GROUP_MEAL),
+                merchantProfile("cut-1", "米里食堂", SupplyMode.CAMPUS_GROUP_MEAL),
+            ),
+        )
+
+        rule.onNodeWithTag("groupbuy_today_cutoff_section").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("今日已截单 1 场").assertIsDisplayed()
+        rule.onNodeWithTag("groupbuy_today_cutoff_toggle").performClick()
+        rule.onNodeWithTag("groupbuy_edit_rule_cut-1").assertIsDisplayed()
     }
 
     @Test

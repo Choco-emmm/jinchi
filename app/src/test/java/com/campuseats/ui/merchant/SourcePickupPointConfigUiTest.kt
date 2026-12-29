@@ -129,6 +129,7 @@ class SourcePickupPointConfigUiTest {
             )
         }
 
+        composeRule.scrollAndClickTag("merchant_detail_tab_notes")
         composeRule.scrollAndClickTag("detail_source_card_0")
         composeRule.onNodeWithText("未单独指定时继承商家默认（2 个）").assertIsDisplayed()
 
@@ -244,5 +245,6 @@ class SourcePickupPointConfigUiTest {
                 onAddPickupPoint = onAddPoint,
             )
         }
+        composeRule.scrollAndClickTag("merchant_detail_tab_notes")
     }
 }

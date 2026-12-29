@@ -70,6 +70,8 @@ class WatchSourceEditDialog236UiTest {
             )
         }
 
+        composeRule.scrollAndClickTag("merchant_detail_tab_notes")
+
         // AC1: Standalone 「信号即开团」 switch is removed.
         composeRule.onNodeWithTag("detail_source_signal_0").assertDoesNotExist()
         composeRule.onNodeWithText("信号即开团").assertDoesNotExist()

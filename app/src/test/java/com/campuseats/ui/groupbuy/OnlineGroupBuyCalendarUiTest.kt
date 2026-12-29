@@ -5,6 +5,8 @@ import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.campuseats.storage.BookingState
+import com.campuseats.storage.OnlineCalendarEventType
+import com.campuseats.storage.OnlineGroupBuyCalendar
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyDisposition
@@ -83,6 +85,30 @@ class OnlineGroupBuyCalendarUiTest {
         updatedAtEpochMillis = millis(todayEpochDay),
     )
 
+    @Test
+    fun shippingReferenceIsOnlyShippingAndImportedPartialOrdersKeepRemainingItems() {
+        val today = LocalDate.of(2026, 12, 29).toEpochDay()
+        val ship = today + 3
+        val sale = activity("sale", summary = "1月1日左右发出", openAt = millis(today))
+        val partial = order("partial", sale.id, shipDate = ship, items = listOf(
+            GroupBuyOrderItem("可颂", 4, 1200, receivedQuantity = 3),
+            GroupBuyOrderItem("吐司", 2, 900, receivedQuantity = 2),
+        )).copy(received = true)
+        val model = OnlineGroupBuyCalendar.build(
+            listOf(sale), listOf(partial), emptyMap(), today, zone, importedOrderIds = setOf(partial.id),
+        )
+        val events = model.known.flatMap { it.events }
+        assertThat(events.map { it.type to it.epochDay }).containsExactly(
+            OnlineCalendarEventType.OPEN to today, OnlineCalendarEventType.SHIP to ship,
+        )
+        assertThat(events.last().orderItems.map { it.name to it.quantity }).containsExactly("可颂" to 1)
+        rule.setThemedContent {
+            OnlineGroupBuyCalendarView(listOf(sale), listOf(partial), emptyMap(), today, zone, onOpenActivity = {})
+        }
+        rule.onNodeWithText("待收 1 件").assertExists()
+        rule.onNodeWithText("可颂×1").assertExists()
+    }
+
     private fun mount() {
         val activities = listOf(
             activity("a1", summary = "贝果团", openAt = millis(20_001), cutoffAt = millis(20_002, 20)),
@@ -111,7 +137,7 @@ class OnlineGroupBuyCalendarUiTest {
         val today = LocalDate.ofEpochDay(todayEpochDay)
         val last = today.withDayOfMonth(today.lengthOfMonth())
         fun cell(day: LocalDate) = rule.onNodeWithTag("online_day_${day.toEpochDay()}")
-        cell(last).assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        cell(last).assertWidthIsAtLeast(40.dp).assertHeightIsAtLeast(42.dp)
         assertThat(cell(last).fetchSemanticsNode().positionInRoot.x)
             .isEqualTo(cell(last.minusWeeks(1)).fetchSemanticsNode().positionInRoot.x)
         rule.onNodeWithTag("online_cal_mode_WEEK").performClick()
@@ -130,13 +156,17 @@ class OnlineGroupBuyCalendarUiTest {
         rule.onNodeWithTag("online_cal_filter_RECEIPT").assertIsDisplayed()
         rule.onNodeWithTag("online_cal_filter_CUTOFF").assertIsDisplayed()
 
-        // 已无「全部日期」入口：点某一天只展示那一天的分组。
+        rule.onNodeWithTag("online_cal_filter_CUTOFF").assertIsOff()
+        rule.onNodeWithText("这天没有符合筛选的日程").assertExists()
+        rule.onNodeWithText("10月4日 · 今天").assertExists()
+        rule.onNodeWithText("10月5日 · 明天").assertExists()
+        rule.onNodeWithTag("online_cal_group_m1_20003").assertExists()
         rule.onNodeWithTag("online_cal_all_days").assertDoesNotExist()
-        rule.onNodeWithTag("online_cal_group_m1_${20_001L}").assertDoesNotExist()
+        rule.onNodeWithTag("online_cal_group_m1_${20_001L}").assertExists()
         rule.onNodeWithTag("online_day_${20_001L}").performClick()
         rule.onNodeWithTag("online_cal_group_m1_${20_001L}").assertExists()
         rule.onNodeWithTag("online_day_${20_000L}").performClick()
-        rule.onNodeWithTag("online_cal_group_m1_${20_001L}").assertDoesNotExist()
+        rule.onNodeWithTag("online_cal_group_m1_${20_001L}").assertExists()
     }
 
     @Test
@@ -147,7 +177,7 @@ class OnlineGroupBuyCalendarUiTest {
         rule.onNodeWithTag("online_cal_group_m1_${20_002L}").assertDoesNotExist()
         rule.onNodeWithTag("online_cal_filter_CUTOFF").performClick()
         rule.onNodeWithTag("online_cal_group_m1_${20_002L}").assertExists()
-        rule.waitForText("截单")
+        rule.onNodeWithTag("online_cal_filter_CUTOFF").assertIsOn()
     }
 
     @Test

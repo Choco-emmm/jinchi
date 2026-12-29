@@ -170,11 +170,14 @@ internal fun SavedItemsRows(
 internal fun FavoriteTargets(
     container: AppContainer, item: FavoriteMenuItem, owner: String?, onMessage: (String) -> Unit,
     onDismiss: () -> Unit, onLibraryChanged: () -> Unit = {},
+    selection: List<FavoriteMenuItem> = listOf(item),
+    initialReason: String? = null,
 ) {
     var drafts by remember(container, owner) { mutableStateOf<List<CampusListDraft>?>(null) }
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var reason by remember(initialReason) { mutableStateOf(initialReason.orEmpty()) }
     val scope = rememberCoroutineScope()
     val store = container.campusListDraftStore
     LaunchedEffect(container, owner) {
@@ -188,8 +191,25 @@ internal fun FavoriteTargets(
         scope.launch {
             try {
                 check(container.authorAccount.author.value?.id == owner)
-                val added = store.addFavoriteToDraft(item, id, name, owner, container.clock.nowEpochMillis())
-                onMessage(if (added) "已加入食单" else "已在食单中")
+                val now = container.clock.nowEpochMillis()
+                val target = if (id == null) store.createPrivate(name, now, owner)
+                    else store.list().first { it.id == id && (it.owner == null || it.owner == owner) }
+                if (initialReason != null) {
+                    val snapshot = item.privateListRecommendation()
+                    val existing = target.recommendations.firstOrNull { it.id == snapshot.id }
+                    val updated = (existing ?: snapshot).copy(reason = reason.trim())
+                    if (existing == null) {
+                        checkNotNull(store.addManualRecommendation(target.id, updated, now))
+                    } else {
+                        store.save(target.copy(recommendations = target.recommendations.map {
+                            if (it.id == updated.id) updated else it
+                        }, updatedAtEpochMillis = now))
+                    }
+                    onMessage("已写入食单草稿")
+                } else {
+                    val count = selection.count { store.addFavoriteToDraft(it, target.id, name, owner, now) }
+                    onMessage(if (count > 0) "已加入食单" else "已在食单中")
+                }
                 onLibraryChanged()
                 onDismiss()
             } catch (e: CancellationException) {
@@ -210,28 +230,33 @@ internal fun FavoriteTargets(
                 IconButton({ if (creating) creating = false else onDismiss() }, Modifier.align(Alignment.CenterStart), enabled = !busy) {
                     Icon(Icons.Default.Close, "关闭")
                 }
-                Text(if (creating) "新建食单" else "加入食单", Modifier.align(Alignment.Center), style = MaterialTheme.typography.titleMedium)
+                Text(if (creating) "新建食单" else if (initialReason != null) "用作食单推荐语" else "加入食单", Modifier.align(Alignment.Center), style = MaterialTheme.typography.titleMedium)
                 if (!creating) TextButton({ creating = true }, Modifier.align(Alignment.CenterEnd).testTag("favorite_create_new"), enabled = !busy) {
                     Text("＋ 新建")
                 }
             }
             Text(
-                item.name, style = MaterialTheme.typography.bodySmall,
+            if (selection.size > 1) "已选 ${selection.size} 家" else item.name, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
             )
-            if (creating) {
-                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("favorite_new_list"),
-                    singleLine = true, enabled = !busy, label = { Text("食单名称") })
-                Button({ add(null) }, Modifier.fillMaxWidth().testTag("favorite_add_confirm"), enabled = !busy && name.isNotBlank()) {
-                    Text("新建并加入")
-                }
-            } else {
+        if (initialReason != null) {
+            OutlinedTextField(reason, { reason = it }, Modifier.fillMaxWidth(), enabled = !busy,
+                label = { Text("推荐语（仅修改草稿）") })
+        }
+        val ready = !busy && (initialReason == null || reason.isNotBlank())
+        if (creating) {
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("favorite_new_list"),
+                singleLine = true, enabled = !busy, label = { Text("食单名称") })
+            Button({ add(null) }, Modifier.fillMaxWidth().testTag("favorite_add_confirm"), enabled = ready && name.isNotBlank()) {
+                Text("新建并加入")
+            }
+        } else {
                 if (targets.isEmpty()) Text("还没有食单，点右上角新建一份")
                 targets.forEach { draft ->
-                    val included = draft.containsFavorite(item)
+                val included = initialReason == null && selection.all { draft.containsFavorite(it) }
                     TextButton(
-                        onClick = { add(draft.id) }, enabled = !busy && !included,
+                        onClick = { add(draft.id) }, enabled = ready && !included,
                         modifier = Modifier.fillMaxWidth().testTag("target_${draft.id}"),
                     ) {
                         FoodArtImage(FoodArtInput(item = draft.displayTitle()), Modifier.size(48.dp))

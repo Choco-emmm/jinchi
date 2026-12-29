@@ -1,5 +1,29 @@
 package com.campuseats.ui.merchant
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CropFree
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
+import com.campuseats.ui.theme.WarmPaperPalette
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -117,6 +141,9 @@ fun MerchantEditorScreen(
     storefronts: List<Place> = emptyList(),
     /** #560 当前商家已挂靠的档口场所；编辑时回显，复用已有档口时复用其 ID。 */
     linkedPlace: Place? = null,
+    initialSection: String? = null,
+    aiNotes: Boolean = true,
+    onAiNotes: (Boolean) -> Unit = {},
 ) {
     // 统一提升已有商家与 ID，避免在超大表单函数里反复产生可空安全调用与智能转换变量。
     val existingMerchant = existingProfile?.merchant
@@ -140,7 +167,7 @@ fun MerchantEditorScreen(
         mutableStateOf(existingMerchant?.noteUrl ?: "")
     }
     var notes by remember(existingMerchantId) {
-        mutableStateOf(existingMerchant?.notes ?: "")
+        mutableStateOf(combinedNotes(existingMerchant?.notes, existingMerchant?.personalReview))
     }
     var menuText by remember(existingMerchantId) {
         mutableStateOf(existingMerchant?.menuText ?: prefill.menuText ?: "")
@@ -176,9 +203,6 @@ fun MerchantEditorScreen(
     }
     var ruleNote by remember(existingMerchantId) {
         mutableStateOf(existingMerchant?.ruleNote ?: "")
-    }
-    var personalReview by remember(existingMerchantId) {
-        mutableStateOf(existingMerchant?.personalReview ?: "")
     }
     var publicIntro by remember(existingMerchantId) {
         mutableStateOf(existingMerchant?.publicIntro ?: "")
@@ -287,6 +311,7 @@ fun MerchantEditorScreen(
     }
     val showDuplicateWarning = duplicateCandidates.isNotEmpty() && duplicateAcknowledgedSignature != duplicateSignature
 
+    val groupMode = supplyMode == SupplyMode.CAMPUS_GROUP_MEAL || supplyMode == SupplyMode.ONLINE_BAKERY
     val submitDraft: () -> Unit = {
         val trimmedName = name.trim()
         val validChannels = channelRows.filter { it.rawTarget.isNotBlank() }
@@ -307,7 +332,7 @@ fun MerchantEditorScreen(
                 stance = stance,
                 noteUrl = noteUrl.trim().takeIf { it.isNotEmpty() },
                 notes = notes.trim().takeIf { it.isNotEmpty() },
-                personalReview = personalReview.trim().takeIf { it.isNotEmpty() },
+                personalReview = null,
                 publicIntro = publicIntro.trim().takeIf { it.isNotEmpty() },
                 menuText = menuText.trim(),
                 ruleNote = ruleNote.trim().takeIf { it.isNotEmpty() },
@@ -342,7 +367,7 @@ fun MerchantEditorScreen(
                         label = row.label,
                         rawTarget = row.rawTarget,
                         isPreferred = row.isPreferred,
-                        bindAsWatchSource = row.bindAsSource,
+                        bindAsWatchSource = groupMode && row.bindAsSource,
                     )
                 },
             ),
@@ -424,11 +449,11 @@ fun MerchantEditorScreen(
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Paper.page,
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = Paper.page,
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -445,12 +470,18 @@ fun MerchantEditorScreen(
             )
         },
         bottomBar = {
-            Surface(tonalElevation = 1.dp) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Paper.page)
+                    .navigationBarsPadding()
+                    .imePadding(),
+            ) {
+                HorizontalDivider(color = Paper.edge)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .imePadding()
-                        .padding(16.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     validationError?.let { error ->
@@ -467,14 +498,7 @@ fun MerchantEditorScreen(
                             )
                         }
                     }
-                    Button(
-                        onClick = onSaveClicked,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("save_merchant_button"),
-                    ) {
-                        Text("保存", fontWeight = FontWeight.Bold)
-                    }
+                    PaperAction("保存", onSaveClicked, Modifier.testTag("save_merchant_button"))
                 }
             }
         },
@@ -487,17 +511,51 @@ fun MerchantEditorScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            EditorFormCard("商家资料（对外展示）") {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("商家主名 *") },
-                    placeholder = { Text("例如：甜品商家A") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("merchant_name_input"),
-                )
+            EditorFormCard(
+                title = "基本资料",
+                icon = Icons.Default.Storefront,
+                tint = Paper.mint,
+                iconTint = Paper.green,
+                initial = initialSection == null,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "商家主名 *",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Paper.ink,
+                    )
+                    BasicTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.titleMedium.copy(
+                            color = Paper.ink,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.End,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 12.dp)
+                            .testTag("merchant_name_input"),
+                        decorationBox = { inner ->
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                                if (name.isEmpty()) {
+                                    Text(
+                                        "例如：米里食堂",
+                                        color = Paper.muted,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                }
+                                inner()
+                            }
+                        },
+                    )
+                }
+                PaperDash()
                 prefill.sourceKind?.takeIf { it.isNotBlank() }?.let { source ->
                     Text(
                         text = source,
@@ -545,47 +603,82 @@ fun MerchantEditorScreen(
                         }
                     }
                 }
-
-            // 供给形态
-            SectionHeader("供给形态")
+                EditorPicker("商家类型", supplyMode.displayName, Icons.Default.Storefront) { close ->
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SupplyMode.all.forEach { mode ->
                     FilterChip(
                         selected = supplyMode == mode,
-                        onClick = { supplyMode = mode },
+                        onClick = { supplyMode = mode; close() },
                         label = { Text(mode.displayName) },
                         modifier = Modifier.testTag("supply_mode_${mode.code}"),
                     )
                 }
             }
-
-            // 到店场所类型由挂靠的档口 / 食堂场所表达，商家表单不再单独选旧「到店子类型」。
-            // 出摊节奏
-            SectionHeader("出摊节奏")
+                }
+                PaperDash()
+                EditorPicker("出摊节奏", schedule.displayName, Icons.Default.Schedule) { close ->
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MerchantSchedule.entries.forEach { option ->
                     FilterChip(
                         selected = schedule == option,
-                        onClick = { schedule = option },
+                        onClick = { schedule = option; close() },
                         label = { Text(option.displayName) },
                         modifier = Modifier.testTag("schedule_${option.code}"),
                     )
                 }
             }
-
+                }
+                PaperDash()
             // 商家印象
             SectionHeader("商家印象")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MerchantStance.entries.forEach { item ->
-                    FilterChip(
-                        selected = stance == item,
-                        onClick = { stance = item },
-                        label = { Text(item.displayName) },
-                        modifier = Modifier.testTag("stance_${item.name}"),
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MerchantStance.entries.forEach { item ->
+                        val selected = stance == item
+                        Surface(
+                            color = if (selected) Paper.mint else Paper.page,
+                            border = BorderStroke(
+                                if (selected) 1.5.dp else 1.dp,
+                                if (selected) Paper.green else Paper.edge,
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .selectable(selected = selected) { stance = item }
+                                .testTag("stance_${item.name}"),
+                        ) {
+                            Text(
+                                item.displayName,
+                                color = if (selected) Paper.green else Paper.ink,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
+                            )
+                        }
+                    }
+                }
+                var extras by remember { mutableStateOf(false) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { extras = !extras }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "别名与自定义分组",
+                        Modifier.weight(1f),
+                        color = Paper.green,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Icon(
+                        if (extras) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = Paper.green,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
-            }
-
+                if (extras) {
             // 别名列表
             SectionHeader("别名（用于跨平台或群名匹配）")
             Row(
@@ -670,64 +763,23 @@ fun MerchantEditorScreen(
                     }
                 }
             }
-
+                }
             }
-
-            EditorFormCard("私人备注（仅自己可见）") {
-                OutlinedTextField(
-                    value = notes,
-                    onValueChange = { notes = it },
-                    label = {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("商家备注（选填）")
-                            NoteVisibilityTag(NoteKind.MERCHANT_PRIVATE)
-                        }
-                    },
-                    placeholder = { Text("如：微辣就很辣 / 顺丰冷链满 88 包邮 / 周五不上新") },
-                    minLines = 2,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("merchant_notes"),
-                )
-
-                OutlinedTextField(
-                    value = personalReview,
-                    onValueChange = { personalReview = it },
-                    label = {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("本人评价（选填）")
-                            NoteVisibilityTag(NoteKind.MERCHANT_PRIVATE)
-                        }
-                    },
-                    placeholder = { Text("只记在本机：口味、份量、值不值；不进食单与分享") },
-                    minLines = 2,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("merchant_personal_review"),
-                )
-
-                // 发团规律说明（锁定规则：用于 AI 托管、AI 识图与智能配置，不被提炼结果改写）
-                OutlinedTextField(
-                    value = ruleNote,
-                    onValueChange = { ruleNote = it },
-                    label = { Text("发团规律说明（用于 AI 托管、AI 识图与智能配置，选填）") },
-                    placeholder = { Text("如：每天中午 12 点开团、周三不出摊、口令含“今天的团”") },
-                    minLines = 2,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("merchant_rule_note"),
-                )
-            }
-
-            if (supplyMode == SupplyMode.ON_SITE) {
+            EditorFormCard(
+                title = if (supplyMode == SupplyMode.ON_SITE) "渠道与位置" else "渠道入口",
+                icon = Icons.Default.LocationOn,
+                tint = Paper.yellow,
+                iconTint = Paper.ink,
+                initial = initialSection == "channels",
+            ) {
+                if (supplyMode == SupplyMode.ON_SITE) {
+                    EditorPicker(
+                        "位置 / 所属食堂",
+                        linkedPlace?.name ?: canteens.find { it.id == linkedCanteenId }?.name
+                            ?: storefronts.find { it.id == storefrontId }?.name ?: "选择",
+                        Icons.Default.LocationOn,
+                    ) { close ->
                 if (existingMerchant?.placeId == null) {
-                    EditorFormCard("门店类型") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(
                                 OnSiteKind.GENERIC to "未分类",
@@ -763,12 +815,10 @@ fun MerchantEditorScreen(
                                 }
                             }
                         }
-                    }
                 } else if (linkedPlace != null && !linkedPlace.isStall) {
                     Text("已关联 · " + linkedPlace.name)
                 }
                 if (venueKind == OnSiteKind.CANTEEN && existingMerchant?.placeId == null || linkedPlace?.isStall == true) {
-                    EditorFormCard("档口位置（选填）") {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("所属食堂", style = MaterialTheme.typography.labelMedium)
                             if (canteens.isEmpty()) {
@@ -833,156 +883,40 @@ fun MerchantEditorScreen(
                                 .testTag("merchant_linked_location_note"),
                         )
                     }
-                }
-            }
-
-            if (supplyMode != SupplyMode.ON_SITE) {
-            EditorFormCard("位置（选填）") {
-                OutlinedTextField(
-                    value = school,
-                    onValueChange = { school = it },
-                    label = { Text("学校") },
-                    placeholder = { Text("如：广东工业大学") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("merchant_school"),
-                )
-                OutlinedTextField(
-                    value = campus,
-                    onValueChange = { campus = it },
-                    label = { Text("校区") },
-                    placeholder = { Text("如：大学城校区") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("merchant_campus"),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(
-                        value = canteen,
-                        onValueChange = { canteen = it },
-                        label = { Text("食堂 / 园所") },
-                        placeholder = { Text("如：三饭") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("merchant_canteen"),
-                    )
-                    OutlinedTextField(
-                        value = floor,
-                        onValueChange = { floor = it },
-                        label = { Text("楼层") },
-                        placeholder = { Text("如：二楼") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("merchant_floor"),
-                    )
-                }
-                OutlinedTextField(
-                    value = stall,
-                    onValueChange = { stall = it },
-                    label = { Text("具名档口（不要求编号）") },
-                    placeholder = { Text("如：泰岛蛋") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("merchant_stall"),
-                )
-            }
-            }
-
-            EditorFormCard("菜单与渠道（对外展示）") {
-                // 轻量本期菜单：手动粘贴 / 截图 AI 提取菜名与参考价；本地只兜底文字识别。
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "本期菜单（选填）",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    if (onRecognizeMenuImage != null && visionDecision !is com.campuseats.core.VisionDecision.EntryHidden) OutlinedButton(
-                        onClick = {
-                            if (menuEntryDisabled || visionDecision == null) showVisionGuide = true
-                            else pickMenuScreenshot.launch("image/*")
-                        },
-                        enabled = !menuRecognizing,
-                        modifier = Modifier.testTag("merchant_menu_recognize"),
-                    ) {
-                        Text(
-                            when {
-                                menuRecognizing -> "识别中…"
-                                menuEntryDisabled -> "识图暂不可用"
-                                else -> "截图识别菜单"
-                            }
-                        )
+                        TextButton(onClick = close) { Text("完成") }
                     }
                 }
-                OutlinedTextField(
-                    value = menuText,
-                    onValueChange = {
-                        menuText = it
-                        menuNotice = null
-                    },
-                    label = { Text("菜名与参考价，每行一道") },
-                    placeholder = { Text("如：香辣鸡腿堡 ¥18\n杨枝甘露 中杯 ¥12") },
-                    supportingText = { menuNotice?.let { Text(it) } },
-                    minLines = 3,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("merchant_menu"),
-                )
-
-                OutlinedTextField(
-                    value = publicIntro,
-                    onValueChange = { publicIntro = it },
-                    label = { Text("可分享的商家介绍（选填）") },
-                    placeholder = { Text("对外展示：主打口味、适合人群；私人备注与本人评价不进分享") },
-                    minLines = 2,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("merchant_public_intro"),
-                )
-
-                // 攻略 / 菜单链接
-                OutlinedTextField(
-                    value = noteUrl,
-                    onValueChange = { noteUrl = it },
-                    label = { Text("攻略 / 菜单链接（选填）") },
-                    placeholder = { Text("菜单、攻略或评价链接") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
             // 0..N 个渠道入口
+            val channelEdge = Paper.edge
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SectionHeader("渠道入口（可选，指定首选）")
-                TextButton(
-                    onClick = {
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .drawBehind {
+                        drawRoundRect(
+                            channelEdge,
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                1.dp.toPx(),
+                                pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 7f)),
+                            ),
+                        )
+                    }
+                    .clickable {
                         channelRows.add(
                             EditableChannelRow(
                                 platform = ChannelPlatform.MEITUAN,
                                 isPreferred = false,
-                            )
+                            ),
                         )
-                    },
-                    modifier = Modifier.testTag("add_channel_button"),
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("添加入口")
-                }
+                    }
+                    .padding(vertical = 12.dp)
+                    .testTag("add_channel_button"),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, tint = Paper.green, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("添加渠道入口", color = Paper.green, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
             }
 
             channelRows.forEachIndexed { index, row ->
@@ -1072,7 +1006,7 @@ fun MerchantEditorScreen(
                                 .testTag("channel_${index}_target_input"),
                         )
 
-                        if (row.platform == ChannelPlatform.MINI_PROGRAM) {
+                        if (groupMode && row.platform == ChannelPlatform.MINI_PROGRAM) {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1097,7 +1031,7 @@ fun MerchantEditorScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
 
-                        if (row.platform == ChannelPlatform.WECHAT_GROUP) {
+                        if (groupMode && row.platform == ChannelPlatform.WECHAT_GROUP) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(
                                     checked = row.bindAsSource,
@@ -1114,7 +1048,128 @@ fun MerchantEditorScreen(
                 }
             }
             }
+            EditorFormCard(
+                title = "菜单与对外介绍",
+                icon = Icons.Default.Menu,
+                tint = Paper.peach,
+                iconTint = Paper.hot,
+                initial = initialSection == "menu",
+            ) {
+                // 轻量本期菜单：手动粘贴 / 截图 AI 提取菜名与参考价；本地只兜底文字识别。
+                if (onRecognizeMenuImage != null && visionDecision !is com.campuseats.core.VisionDecision.EntryHidden) {
+                    val menuEdge = Paper.edge
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .drawBehind {
+                                drawRoundRect(
+                                    menuEdge,
+                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                        1.dp.toPx(),
+                                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 7f)),
+                                    ),
+                                )
+                            }
+                            .clickable(enabled = !menuRecognizing) {
+                                if (menuEntryDisabled || visionDecision == null) showVisionGuide = true
+                                else pickMenuScreenshot.launch("image/*")
+                            }
+                            .padding(vertical = 12.dp)
+                            .testTag("merchant_menu_recognize"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Default.CropFree, contentDescription = null, tint = Paper.green, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            when {
+                                menuRecognizing -> "识别中…"
+                                menuEntryDisabled -> "识图暂不可用"
+                                else -> "截图识别菜单"
+                            },
+                            color = Paper.green,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = menuText,
+                    onValueChange = {
+                        menuText = it
+                        menuNotice = null
+                    },
+                    label = { Text("菜名与参考价，每行一道") },
+                    placeholder = { Text("如：香辣鸡腿堡 ¥18\n杨枝甘露 中杯 ¥12") },
+                    supportingText = { menuNotice?.let { Text(it) } },
+                    minLines = 3,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("merchant_menu"),
+                )
 
+                OutlinedTextField(
+                    value = publicIntro,
+                    onValueChange = { publicIntro = it },
+                    label = { Text("可分享的商家介绍（选填）") },
+                    placeholder = { Text("对外展示：主打口味、适合人群；私人备注不进分享") },
+                    minLines = 2,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("merchant_public_intro"),
+                )
+
+                // 攻略 / 菜单链接
+                OutlinedTextField(
+                    value = noteUrl,
+                    onValueChange = { noteUrl = it },
+                    label = { Text("攻略 / 菜单链接（选填）") },
+                    placeholder = { Text("菜单、攻略或评价链接") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            EditorFormCard(
+                title = if (groupMode) "备注与团购规律" else "备注",
+                icon = Icons.Default.EditNote,
+                tint = Paper.lavender,
+                iconTint = Paper.ink,
+                initial = initialSection == "notes",
+            ) {
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("商家备注（选填）")
+                            NoteVisibilityTag(NoteKind.MERCHANT_PRIVATE)
+                        }
+                    },
+                    placeholder = { Text("如：微辣就很辣 / 顺丰冷链满 88 包邮 / 周五不上新") },
+                    minLines = 2,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("merchant_notes"),
+                )
+                NotesPrivacy(aiNotes, onAiNotes)
+                if (groupMode) {
+                    Text("发团规律可同步到食单", color = Paper.green)
+                OutlinedTextField(
+                    value = ruleNote,
+                    onValueChange = { ruleNote = it },
+                    label = { Text("发团规律说明 / 截单规律") },
+                    placeholder = { Text("如：每天中午 12 点开团、周三不出摊、口令含“今天的团”") },
+                    minLines = 2,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("merchant_rule_note"),
+                )
+                }
+            }
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -1155,26 +1210,125 @@ fun MerchantEditorScreen(
     }
 }
 
+internal object Paper {
+    private val dark: Boolean @Composable get() = MaterialTheme.colorScheme.background.luminance() < .5f
+    val page: Color @Composable get() = if (dark) WarmPaperPalette.PaperDark else WarmPaperPalette.PaperLight
+    val card: Color @Composable get() = if (dark) WarmPaperPalette.CardDark else WarmPaperPalette.CardLight
+    val edge: Color @Composable get() = if (dark) WarmPaperPalette.LineDark else WarmPaperPalette.LineLight
+    val ink: Color @Composable get() = if (dark) WarmPaperPalette.InkDark else WarmPaperPalette.InkLight
+    val muted: Color @Composable get() = if (dark) WarmPaperPalette.MutedDark else WarmPaperPalette.MutedLight
+    val green: Color @Composable get() = if (dark) WarmPaperPalette.GreenDark else WarmPaperPalette.GreenLight
+    val hot: Color @Composable get() = if (dark) WarmPaperPalette.HotDark else WarmPaperPalette.HotLight
+    val yellow: Color @Composable get() = if (dark) WarmPaperPalette.PaleDark else WarmPaperPalette.PaleLight
+    val mint: Color @Composable get() = if (dark) WarmPaperPalette.MintDark else WarmPaperPalette.MintLight
+    val peach: Color @Composable get() = if (dark) WarmPaperPalette.PeachDark else WarmPaperPalette.PeachLight
+    val lavender: Color @Composable get() = if (dark) WarmPaperPalette.LavenderDark else WarmPaperPalette.LavenderLight
+    val blush: Color @Composable get() = if (dark) WarmPaperPalette.BlushDark else WarmPaperPalette.BlushLight
+}
+
 @Composable
-private fun EditorFormCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            content()
+internal fun PaperCard(content: @Composable ColumnScope.() -> Unit) {
+    Surface(Modifier.fillMaxWidth(), color = Paper.card, contentColor = Paper.ink,
+        border = BorderStroke(1.dp, Paper.edge), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    }
+}
+
+@Composable
+internal fun PaperDash() {
+    val edge = Paper.edge
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(1.dp)) {
+        drawLine(edge, androidx.compose.ui.geometry.Offset.Zero, androidx.compose.ui.geometry.Offset(size.width, 0f),
+            1.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())))
+    }
+}
+
+@Composable
+internal fun PaperAction(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val shape = RoundedCornerShape(14.dp)
+    val ink = WarmPaperPalette.InkLight
+    Button(onClick, enabled = enabled, shape = shape, border = BorderStroke(1.5.dp, ink),
+        modifier = modifier.fillMaxWidth().background(ink, shape).padding(bottom = 2.dp).height(48.dp),
+        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = WarmPaperPalette.ActionOrange, contentColor = ink)) {
+        Text(label, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+internal fun NotesPrivacy(enabled: Boolean, change: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("默认不分享", Modifier.weight(1f), color = Paper.muted)
+        TextButton(onClick = { change(!enabled) }) {
+            Text(if (enabled) "可用于 AI 推荐 ›" else "AI 不使用 ›", color = Paper.green)
         }
+    }
+}
+
+internal fun combinedNotes(notes: String?, review: String?) =
+    listOfNotNull(notes, review).map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n\n")
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun EditorPicker(
+    label: String,
+    value: String,
+    icon: ImageVector? = null,
+    content: @Composable (() -> Unit) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { open = true }
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = Paper.muted, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(label, Modifier.weight(1f), color = Paper.ink, style = MaterialTheme.typography.bodyMedium)
+        Text(value, color = Paper.green, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Paper.green, modifier = Modifier.size(18.dp))
+    }
+    if (open) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { open = false }, containerColor = Paper.card) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+            SectionHeader(label)
+            content { open = false }
+        }
+    }
+}
+
+@Composable
+private fun EditorFormCard(
+    title: String,
+    icon: ImageVector,
+    tint: Color,
+    iconTint: Color,
+    initial: Boolean,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(initial) }
+    PaperCard {
+        Row(
+            Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(34.dp).background(tint, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
+            }
+            Text(title, Modifier.weight(1f).padding(start = 10.dp), fontWeight = FontWeight.Bold, color = Paper.ink)
+            Icon(
+                if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                contentDescription = null,
+                tint = Paper.ink,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        if (expanded) content()
     }
 }
 

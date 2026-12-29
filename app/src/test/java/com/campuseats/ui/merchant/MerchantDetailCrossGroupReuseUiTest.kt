@@ -183,6 +183,7 @@ class MerchantDetailCrossGroupReuseUiTest {
             }
         }
 
+        composeRule.waitForTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.waitForTag("detail_reference_rules_card")
         composeRule.onNodeWithText("老张轻食一群").performScrollTo().assertIsDisplayed()
         // Other merchant's template must never appear on current merchant's detail screen.
@@ -206,6 +207,7 @@ class MerchantDetailCrossGroupReuseUiTest {
         // Re-entering MerchantDetailScreen resumes full card so user can continue.
         composeRule.runOnUiThread { visitVersion++ }
         composeRule.waitForIdle()
+        composeRule.waitForTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.onNodeWithText("老张轻食一群").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("detail_bind_manual_with_template").performScrollTo().assertIsDisplayed()
     }
@@ -245,6 +247,7 @@ class MerchantDetailCrossGroupReuseUiTest {
             )
         }
 
+        composeRule.waitForTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.waitForTag("detail_bind_manual_with_template")
         composeRule.onNodeWithTag("detail_bind_manual_with_template").performScrollTo().performClick()
         composeRule.waitForTag("detail_source_name_input")
@@ -338,6 +341,7 @@ class MerchantDetailCrossGroupReuseUiTest {
             )
         }
 
+        composeRule.waitForTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.waitForTag("detail_apply_template_existing")
         composeRule.onNodeWithTag("detail_apply_template_existing").performScrollTo().performClick()
         composeRule.waitForTag("apply_template_dialog")

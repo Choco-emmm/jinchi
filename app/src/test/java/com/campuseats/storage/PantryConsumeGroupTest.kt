@@ -212,11 +212,10 @@ class PantryConsumeGroupTest {
     }
 
     @Test
-    fun `adjust rejects non-positive and stale draft without partial stock change`() = runTest {
+    fun `adjust allows zero rejects negative and stale draft without partial stock change`() = runTest {
         val mid = merchant()
         val item = pantry.upsert(draft(mid, "牛奶", "m", quantity = 4, expiresOn = null))
 
-        assertThat(runCatching { pantry.adjustQuantity(item, 0, PantryConsumeReason.ADJUSTED) }.isFailure).isTrue()
         assertThat(runCatching { pantry.adjustQuantity(item, -1, PantryConsumeReason.ADJUSTED) }.isFailure).isTrue()
 
         // 先扣减一份：再传入扣减前的旧快照属于陈旧草稿，事务内应拒绝且不改动现货。
@@ -226,6 +225,12 @@ class PantryConsumeGroupTest {
         val current = stock("m")
         assertThat(current.quantity).isEqualTo(3)
         assertThat(current.consumedQuantity).isEqualTo(1L)
+
+        // #672 允许将余量直接校准到 0 并标记耗尽。
+        val depleted = pantry.adjustQuantity(current, 0, PantryConsumeReason.ADJUSTED)
+        assertThat(depleted.quantity).isEqualTo(0)
+        assertThat(depleted.consumedQuantity).isEqualTo(4L)
+        assertThat(depleted.depletedAtEpochMillis).isNotNull()
     }
 
     @Test

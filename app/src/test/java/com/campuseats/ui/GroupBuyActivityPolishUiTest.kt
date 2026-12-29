@@ -8,7 +8,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -128,7 +129,7 @@ class GroupBuyActivityPolishUiTest {
         )
 
     @Test
-    fun onlineFulfillmentLabel_dependsOnCourierAndPickupEvidence() {
+    fun onlineCardsKeepModeLabelAcrossFulfillmentTypes() {
         val merchant = profile("m-online", "线上吐司", SupplyMode.ONLINE_BAKERY)
         val delivery = onlineActivity("a-delivery", merchant.merchant.id, cutoffAt = now + 3_600_000L)
         val pickup = onlineActivity("a-pickup", merchant.merchant.id, cutoffAt = now + 3_600_000L, pickupAt = now + 7_200_000L)
@@ -156,12 +157,14 @@ class GroupBuyActivityPolishUiTest {
             }
         }
 
-        // 无时刻的线上团购归待核实，落在「全部」分区；切过去再核对履约文案。
-        composeRule.onNodeWithTag("segment_ALL").performScrollTo().performClick()
-
-        composeRule.waitForText("线上团购·快递派送").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("线上团购·自提").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("线上团购·其他").performScrollTo().assertIsDisplayed()
+        fun assertOnlineLabel(id: String) {
+            composeRule.onNodeWithTag("activity_pickup_label_$id", useUnmergedTree = true)
+                .performScrollTo().assertIsDisplayed().assert(hasText("线上团购"))
+        }
+        assertOnlineLabel(delivery.id)
+        assertOnlineLabel(pickup.id)
+        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performScrollTo().performClick()
+        assertOnlineLabel(other.id)
     }
 
     @Test
@@ -187,8 +190,7 @@ class GroupBuyActivityPolishUiTest {
             }
         }
 
-        // 无时刻活动归待核实，落在「全部」分区；切过去再核对缺截单的兜底文案。
-        composeRule.onNodeWithTag("segment_ALL").performScrollTo().performClick()
+        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performScrollTo().performClick()
 
         composeRule.waitForText("截单以群通知为准").performScrollTo().assertIsDisplayed()
     }
@@ -223,7 +225,7 @@ class GroupBuyActivityPolishUiTest {
     }
 
     @Test
-    fun sectionHeaderKeepsSingleRecordActionAndNoDuplicateCreateButton() {
+    fun sectionHeaderOffersQuickRecordAndMoreMenu() {
         val merchant = profile("m-a", "甜品商家A")
         composeRule.setContent {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -244,7 +246,8 @@ class GroupBuyActivityPolishUiTest {
         }
 
         composeRule.onNodeWithTag("quick_record_order").assertIsDisplayed()
-        composeRule.onNodeWithTag("create_group_activity_button").assertIsNotDisplayed()
+        composeRule.onNodeWithTag("group_more_menu").performClick()
+        composeRule.onNodeWithTag("group_more_settings").assertIsDisplayed()
     }
 
     @Test

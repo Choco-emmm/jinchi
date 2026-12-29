@@ -56,6 +56,8 @@ data class ReplenishmentEntry(
      * 命中在途后不再作为采购候选重复推荐；订单取消 / 撤销后随现货与在途快照自动恢复。
      */
     val inTransit: Boolean = false,
+    val stockQuantity: Int = 0,
+    val hasInTransitCandidate: Boolean = false,
 )
 
 /** 清单项入选原因：无现货的常回购，或想买。 */

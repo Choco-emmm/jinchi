@@ -148,6 +148,7 @@ class TrackedPantryStapleUiTest {
 
         composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.onNodeWithTag("pantry_partition_history").performClick()
+        composeRule.waitForTag("pantry_card_$PANTRY_ID").performClick()
         composeRule.waitForTag("pantry_staple_$PANTRY_ID").performClick()
 
         // 等待转常回购写库落地：轮询仓储直到该囤货单品进入常回购标记。

@@ -214,27 +214,14 @@ class PantryTrackedHost internal constructor(
         }
     }
 
-    /**
-     * 想买清单上的关联切换：已有关联则取消；未关联时按同商家 + 同品名在当前在途快照里确认一笔订单。
-     * 若存在多笔同名候选，先关联第一笔，用户可随时在清单上取消关联，避免歧义被固化。
-     */
+    /** 新关联由订单选择面板确认，已有的关联可直接解除。 */
     fun toggleTrackedLink(entry: ReplenishmentEntry) {
         val current = entry.tracked.linkedOrderId
         if (current != null) {
             setTrackedLinkedOrder(entry.tracked.id, null)
             return
         }
-        val candidates = spaceSnapshot.inflightOrders + spaceSnapshot.receivedOrders +
-            spaceSnapshot.pendingShipmentOrders
-        val match = candidates.firstOrNull { order ->
-            order.merchantId == entry.tracked.merchantId &&
-                order.itemNames.any { it.trim() == entry.tracked.itemName.trim() }
-        }
-        if (match == null) {
-            onMessage("当前没有匹配的在途订单，先下单后再关联")
-            return
-        }
-        setTrackedLinkedOrder(entry.tracked.id, match.orderId)
+        onMessage("请在想买中选择要关联的订单")
     }
 
     fun staplePantryAsStaple(item: PantryItem) {
@@ -308,7 +295,7 @@ fun rememberPantryTrackedHost(
         .collectAsState(initial = emptySet())
     val snapshotFlow = remember(container) { container.pantrySpaceInflightService.observeSnapshot() }
     val replenishmentState = remember(container, snapshotFlow) {
-        container.replenishmentListProvider.observeReplenishmentList(snapshotFlow)
+        container.replenishmentListProvider.observeReplenishmentList(snapshotFlow, includeAll = true)
     }.collectAsState(initial = emptyList())
     val spaceSnapshotState = remember(snapshotFlow) { snapshotFlow }
         .collectAsState(initial = PantrySpaceSnapshot(zones = emptyList(), inflightOrders = emptyList()))

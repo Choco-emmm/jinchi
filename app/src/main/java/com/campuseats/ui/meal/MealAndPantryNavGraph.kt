@@ -333,6 +333,7 @@ internal fun NavGraphBuilder.mealDestinations(
 
         profile?.let { merchantProfile ->
             MealRecordEditorScreen(
+            history = currentMealRecords(),
                 merchant = merchantProfile,
                 existing = null,
                 nowEpochMillis = container.clock.nowEpochMillis(),
@@ -371,6 +372,7 @@ internal fun NavGraphBuilder.mealDestinations(
             onDispose { mealPrefill = null }
         }
         MealRecordEditorScreen(
+            history = currentMealRecords(),
             merchant = null,
             existing = null,
             nowEpochMillis = container.clock.nowEpochMillis(),
@@ -436,6 +438,7 @@ internal fun NavGraphBuilder.mealDestinations(
 
         if (record != null && (boundMerchantId == null || profile != null)) {
             MealRecordEditorScreen(
+            history = currentMealRecords(),
                 merchant = profile,
                 existing = record,
                 onUndoConsumption = { ids ->

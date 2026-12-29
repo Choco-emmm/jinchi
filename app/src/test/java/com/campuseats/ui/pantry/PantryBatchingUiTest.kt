@@ -14,7 +14,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import com.campuseats.storage.GroupBuyOrder
+import com.campuseats.storage.GroupBuyOrderItem
+import com.campuseats.storage.InflightLine
 import com.campuseats.storage.InflightOrderEntry
+import com.campuseats.testutil.waitForText
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PantryItem
 import com.campuseats.storage.PantrySpaceSnapshot
@@ -93,20 +97,40 @@ class PantryBatchingUiTest {
                 merchantName = "待入库吐司社", itemNames = listOf("吐司"), totalItemCount = 1,
                 shipLabel = null, awaitingImport = true,
                 state = com.campuseats.storage.OrderFulfillmentState.AWAITING_IMPORT,
+                order = GroupBuyOrder(
+                    id = "o-2", activityId = "a-2", items = listOf(GroupBuyOrderItem("吐司", 1, 800)),
+                    totalPaidCents = null, totalManuallyOverridden = false,
+                    shipDateEpochDay = null, courier = null, origin = null,
+                    createdAtEpochMillis = 100L, updatedAtEpochMillis = 200L, received = true,
+                ),
+                lines = listOf(InflightLine("吐司", quantity = 1, received = 1, imported = 0)),
             ),
         ),
     )
 
     @Test
     fun partitionsSwitchBetweenPantryInflightWantHistory() {
-        mount()
+        var openedActivity: String? = null
+        mount { openedActivity = it }
 
         composeRule.onNodeWithTag("pantry_partition_inflight").performClick()
+        composeRule.onNodeWithText("收到的先入柜").assertIsDisplayed()
+        composeRule.onNodeWithText("全部入库").assertIsDisplayed()
+        composeRule.onNodeWithText("其他 1 单").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_inflight_card_o-1").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_inflight_card_o-2").assertIsDisplayed()
 
+        composeRule.onNodeWithText("全部入库").performClick()
+        composeRule.waitForText("待入库吐司社 · 确认收货入库").assertIsDisplayed()
+        composeRule.onNodeWithText("吐司 · 已收 1/1").assertIsDisplayed()
+        composeRule.onNodeWithText("确认入库 1 件").assertIsDisplayed()
+        composeRule.onNodeWithText("查看原订单 ›").performClick()
+        composeRule.waitForIdle()
+        assertThat(openedActivity).isEqualTo("a-2")
+
         composeRule.onNodeWithTag("pantry_partition_want").performClick()
-        composeRule.onNodeWithTag("replenishment_header").assertIsDisplayed()
+        composeRule.onNodeWithText("想尝试").assertIsDisplayed()
+        composeRule.onNodeWithText("  1 样").assertIsDisplayed()
         composeRule.onNodeWithText("想尝鲜奶").assertIsDisplayed()
 
         composeRule.onNodeWithTag("pantry_partition_history").performClick()
@@ -118,14 +142,16 @@ class PantryBatchingUiTest {
         mount()
 
         composeRule.onNodeWithTag("pantry_group_a").assertIsDisplayed()
-        // 组头部汇总文案为单一节点，避免与批次卡片上的到期日文案重复命中。
-        composeRule.onNodeWithText("共 5 袋 · 2 批 · 5 天后到期", substring = true).assertIsDisplayed()
+        // 货架卡片分别展示总余量、批次数角标与最近到期日。
+        composeRule.onNodeWithTag("pantry_adjust_a").assert(hasText("5 袋"))
+        composeRule.onNodeWithText("5 天后到期 · 2 批 ›").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_card_a").assertDoesNotExist()
-        composeRule.onNodeWithTag("pantry_group_expand_a").performClick()
+        composeRule.onNodeWithText("原味贝果").performClick()
         composeRule.waitForCondition("批次面板展开") {
             composeRule.onNodeWithTag("pantry_batch_sheet").isDisplayed()
         }
         composeRule.onNodeWithTag("pantry_batch_sheet").assertIsDisplayed()
+        composeRule.onNodeWithText("共 5 袋 · 2 批", substring = true).assertIsDisplayed()
         // 展开后逐批数量 / 日期 / 价格可查。
         composeRule.onNodeWithTag("pantry_card_a").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_card_b").assertIsDisplayed()
@@ -183,7 +209,7 @@ class PantryBatchingUiTest {
         assertThat(layout.hasVisualOverflow).isFalse()
     }
 
-    private fun mount() {
+    private fun mount(onOpenActivity: (String) -> Unit = {}) {
         composeRule.setThemedContent {
             PantryTabContent(
                 stock = stock,
@@ -199,7 +225,7 @@ class PantryBatchingUiTest {
                 onEditStock = { _, _ -> },
                 onAdjustStock = { _, _, _ -> },
                 onOpenMerchant = {},
-                onOpenActivity = {},
+                onOpenActivity = onOpenActivity,
                 onLogMeal = {},
                 onLaunchReplenishment = {},
                 onStapleFromPantry = {},

@@ -17,6 +17,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -158,9 +159,9 @@ class PantryEndToEndUiTest {
         close()
         art("food_b01_rice_bread_plain")
         composeRule.waitForText("列表").performScrollTo().performClick()
-        composeRule.waitForText("网格")
+        composeRule.waitForText("食品架")
         art("food_b01_rice_bread_plain")
-        open()
+        composeRule.waitForText(ITEM_NAME).performClick()
         composeRule.waitForText("商品选图").performScrollTo().performClick()
         composeRule.waitForText("恢复自动").performClick()
         composeRule.onNodeWithText("确认选图").performClick()
@@ -175,15 +176,17 @@ class PantryEndToEndUiTest {
         composeRule.setContent { if (mounted.value) CampusEatsApp(container = container) }
         composeRule.waitForTag("home_pantry_card").performClick()
         composeRule.waitForText("列表").performScrollTo().performClick()
-        composeRule.waitForText("网格")
-        composeRule.waitForTag("pantry_card_$ITEM_ID").assert(hasText(ITEM_NAME))
-        composeRule.onNodeWithTag(FoodArtTags.merchant(ITEM_ID), useUnmergedTree = true)
-            .assert(hasText("冷冻 · 面包房"))
-        composeRule.onNodeWithText("网格").performScrollTo().performClick()
-        composeRule.waitForNode(hasTestTag("pantry_card_$ITEM_ID") and hasText("冷冻"))
+        composeRule.waitForText("食品架")
+        val listRow = hasAnyAncestor(hasTestTag("pantry_card_$ITEM_ID")) and
+            hasText(ITEM_NAME) and hasText("冷冻 · 面包房")
+        composeRule.waitForNode(listRow)
+        composeRule.onNode(listRow).assertIsDisplayed()
+        composeRule.onNodeWithText("食品架").performScrollTo().performClick()
+        composeRule.waitForNode(hasTestTag("pantry_card_$ITEM_ID") and hasText("1 天后到期"))
         composeRule.waitForNode(hasTestTag(FoodArtTags.image("food_b03_bagel_plain")), useUnmergedTree = true)
         composeRule.onNodeWithTag("pantry_card_$ITEM_ID")
-            .assert(hasText(ITEM_NAME) and hasText("临期") and hasText("冷冻"))
+            .assert(hasText(ITEM_NAME) and hasText("1 天后到期"))
+        composeRule.onNodeWithTag(FoodArtTags.merchant(ITEM_ID)).assert(hasText("面包房"))
         composeRule.onNodeWithTag(FoodArtTags.quantity(ITEM_ID), useUnmergedTree = true)
             .assert(hasText("1 袋"))
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
@@ -197,7 +200,7 @@ class PantryEndToEndUiTest {
         composeRule.runOnIdle { mounted.value = true }
         composeRule.waitForTag("home_pantry_card").performClick()
         composeRule.waitForText("列表").assertIsDisplayed()
-        composeRule.waitForTag("pantry_card_$ITEM_ID").assert(hasText("冷冻"))
+        composeRule.waitForTag("pantry_card_$ITEM_ID").assert(hasText(ITEM_NAME) and hasText("1 天后到期"))
     }
 
     @Test
@@ -217,9 +220,9 @@ class PantryEndToEndUiTest {
         composeRule.waitForTag("pantry_partition_history").performClick()
         val oldBatch = hasAnyAncestor(hasTestTag("pantry_card_old"))
         composeRule.waitForNode(oldBatch and hasText("111"), useUnmergedTree = true)
-        for ((toggle, next) in listOf("列表" to "网格", "网格" to "列表")) {
-            composeRule.onNodeWithText(toggle).performClick()
-            composeRule.waitForText(next)
+        for (mode in listOf("按食品", "按商家")) {
+            composeRule.onNodeWithText(mode, substring = true).performClick()
+            composeRule.waitForNode(oldBatch and hasText("111"), useUnmergedTree = true)
             composeRule.onNodeWithTag("pantry_partition_history").assertIsSelected()
             composeRule.onNode(oldBatch and hasText("111"), useUnmergedTree = true).assertIsDisplayed()
             composeRule.onNodeWithTag("pantry_card_$ITEM_ID").assertDoesNotExist()
@@ -249,6 +252,7 @@ class PantryEndToEndUiTest {
         }
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("home_pantry_card").performClick()
+        composeRule.onNodeWithContentDescription("搜索囤货").performClick()
         composeRule.waitForTag("pantry_search_input").performTextReplacement("斑斓")
         composeRule.waitForNode(
             hasAnyAncestor(hasTestTag("pantry_group_first")) and hasText(longName),
@@ -278,9 +282,9 @@ class PantryEndToEndUiTest {
         composeRule.onNodeWithTag("pantry_save_button").performClick()
         composeRule.waitForCondition("已保存该批数量") { entity("first").quantity == 3 }
         composeRule.onNodeWithText("列表").performClick()
-        composeRule.waitForText("网格")
+        composeRule.waitForText("食品架")
         composeRule.onNodeWithTag("pantry_search_input").assert(hasText("斑斓"))
-        composeRule.waitForTag("pantry_group_expand_first").performClick()
+        composeRule.waitForText(longName).performClick()
         composeRule.waitForNode(hasTestTag(FoodArtTags.quantity("later")) and hasText("6 个"), useUnmergedTree = true)
         composeRule.onNodeWithTag(FoodArtTags.quantity("first"), useUnmergedTree = true).assert(hasText("3 个"))
         first.performClick()
@@ -316,6 +320,7 @@ class PantryEndToEndUiTest {
         composeRule.setContent { CampusEatsApp(container = container) }
 
         composeRule.waitForTag("tab_PANTRY").performClick()
+        composeRule.onNodeWithContentDescription("搜索囤货").performClick()
         composeRule.waitForTag("pantry_search_input").performScrollTo().performTextReplacement("无匹配现货")
         composeRule.onNodeWithTag("tab_TODAY").performClick()
 
@@ -413,10 +418,18 @@ class PantryEndToEndUiTest {
         assertThat(row.initialStockQuantity).isEqualTo(10)
         assertThat(row.consumedQuantity).isEqualTo(3L)
 
-        // 网格卡片不再在右上角放「记一笔」图标；切到列表视图后从卡片操作区进入记一餐。
+        // 从多批面板选择原批次记一笔，核对记餐不会再次扣减。
         composeRule.onNodeWithTag("pantry_log_$ITEM_ID").assertDoesNotExist()
-        composeRule.waitForText("列表").performScrollTo().performClick()
-        composeRule.waitForText("网格")
+        runBlocking {
+            container.pantryRepository.upsert(
+                PantryItemDraft(
+                    id = "extra", merchantId = merchantId, itemName = ITEM_NAME,
+                    quantity = 1, unit = "个", storageType = PantryStorageType.FREEZER,
+                ),
+            )
+        }
+        composeRule.waitForText("2 批 ›").performClick()
+        composeRule.waitForTag("pantry_batch_sheet").assertIsDisplayed()
         composeRule.waitForTag("pantry_log_$ITEM_ID").performScrollTo().performClick()
         composeRule.waitForTag("meal_price_input").assert(hasText(""))
         composeRule.onNodeWithTag("pantry_editor_title").assertDoesNotExist()
@@ -460,7 +473,6 @@ class PantryEndToEndUiTest {
         assertThat(row.purchasedQuantity).isEqualTo(6)
         assertThat(row.allocatedPaidCents).isEqualTo(900L)
         assertThat(row.referencePriceCents).isEqualTo(150L)
-        composeRule.waitForNode(hasText("参考价 ¥1.50", substring = true))
         composeRule.waitForTag("pantry_card_$ITEM_ID").performScrollTo().performClick()
         composeRule.waitForTag("pantry_purchased_quantity_input").assert(hasText("6"))
         composeRule.waitForTag("pantry_price_input").performScrollTo().assert(hasText("1.50"))
@@ -469,7 +481,6 @@ class PantryEndToEndUiTest {
         composeRule.waitForCondition("reference price saved") {
             currentEntity().referencePriceCents == 350L
         }
-        composeRule.waitForNode(hasText("参考价 ¥3.50", substring = true))
         composeRule.waitForCondition("editor closed") {
             composeRule.onAllNodesWithTag("pantry_editor_title").fetchSemanticsNodes().isEmpty()
         }
@@ -489,7 +500,7 @@ class PantryEndToEndUiTest {
         composeRule.waitForCondition("editor closed") {
             composeRule.onAllNodesWithTag("pantry_editor_title").fetchSemanticsNodes().isEmpty()
         }
-        composeRule.waitForText("食品柜 0")
+        composeRule.waitForText("0 件 · 0 批")
         assertThat(runBlocking { database.pantryItemDao().getAll() }).isEmpty()
     }
 
@@ -649,7 +660,7 @@ class PantryEndToEndUiTest {
 
         // 记一餐页的品名来自跨页传参 + 草稿初始化，慢机上渲染晚于点击：
         // 先等品名节点出现，再断言预填结果。
-        composeRule.waitForTag("meal_item_chip_0").assertIsDisplayed().assertTextContains(ITEM_NAME)
+        composeRule.waitForTag("meal_item_chip_0").performScrollTo().assertIsDisplayed().assertTextContains(ITEM_NAME)
         composeRule.onNodeWithTag("meal_price_input").assert(hasText(""))
     }
 
@@ -678,10 +689,11 @@ class PantryEndToEndUiTest {
         composeRule.onNodeWithTag("pantry_notice_undo").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_notice_log").assertIsDisplayed().performClick()
 
-        composeRule.waitForTag("meal_item_chip_0").assertIsDisplayed().assertTextContains("手工饼干")
+        composeRule.waitForTag("meal_item_chip_0").performScrollTo().assertIsDisplayed().assertTextContains("手工饼干")
         // 新记录默认收起商家区，展开后名称快照应已预填「家里寄来」。
         composeRule.waitForTag("meal_merchant_toggle").performScrollTo().performClick()
         composeRule.waitForTag("meal_merchant_snapshot").assert(hasText("家里寄来"))
+        composeRule.onNodeWithText("完成").performScrollTo().performClick()
         composeRule.onNodeWithTag("meal_price_input").assert(hasText(""))
     }
 

@@ -27,13 +27,12 @@ class PantrySpaceInflightService(
 
     override fun observeSnapshot(): Flow<PantrySpaceSnapshot> {
         val core = combine(
-            pantry.observeStock(),
-            pantry.observeImportedOrderIds(),
+            pantry.observeAll(),
             orders.observeOrders(),
             activities.observeActivities(),
             merchants.observeMerchants(),
-        ) { stock, importedIds, orderList, activityList, profiles ->
-            Core(stock, importedIds, orderList, activityList, profiles)
+        ) { stock, orderList, activityList, profiles ->
+            Core(stock, stock.mapNotNull { it.sourceOrderId }.toSet(), orderList, activityList, profiles)
         }
         return combine(preferences.observePreferences(), core) { prefs, core ->
             aggregate(
@@ -76,40 +75,44 @@ class PantrySpaceInflightService(
 
         val activitiesById = activityList.associateBy { it.id }
         val namesByMerchant = profiles.associate { it.merchant.id to it.merchant.name }
-        val pendingOrders = orderList.filter { order ->
+        val online = orderList.filter { order ->
             val activity = activitiesById[order.activityId] ?: return@filter false
-            activity.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY &&
-                !order.isImported(importedOrderIds)
+            activity.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY
         }
-        fun entry(order: GroupBuyOrder, awaitingImport: Boolean): InflightOrderEntry {
+        fun entry(order: GroupBuyOrder): InflightOrderEntry {
             val activity = activitiesById[order.activityId]!!
-            val state = order.fulfillmentState(importedOrderIds)
+            val lines = order.inflightLines(stock)
+            val pending = lines.sumOf { it.awaitingImport }
+            val state = when {
+                pending > 0 && stock.any { it.sourceOrderId == order.id } -> OrderFulfillmentState.AWAITING_IMPORT
+                else -> order.fulfillmentState(importedOrderIds)
+            }
+            val awaitingImport = state == OrderFulfillmentState.AWAITING_IMPORT
             return InflightOrderEntry(
                 activityId = activity.id,
                 orderId = order.id,
                 merchantId = activity.merchantId,
                 merchantName = namesByMerchant[activity.merchantId],
                 itemNames = order.items.map { it.name },
-                totalItemCount = order.itemCount,
+                order = order,
+                lines = lines,
+                totalItemCount = if (awaitingImport) pending else if (state == OrderFulfillmentState.IMPORTED) {
+                    order.itemCount
+                } else order.remainingCount,
                 shipLabel = buildShipLabel(order),
                 awaitingImport = awaitingImport,
                 state = state,
                 notes = order.notes,
             )
         }
-        val grouped = pendingOrders.groupBy { it.fulfillmentState(importedOrderIds) }
-        val received = grouped[OrderFulfillmentState.AWAITING_IMPORT].orEmpty()
-            .map { entry(it, awaitingImport = true) }
-        val inflight = grouped[OrderFulfillmentState.IN_TRANSIT].orEmpty()
-            .map { entry(it, awaitingImport = false) }
-        val pendingShipment = grouped[OrderFulfillmentState.PENDING_SHIPMENT].orEmpty()
-            .map { entry(it, awaitingImport = false) }
+        val grouped = online.map(::entry).groupBy { it.state }
 
         return PantrySpaceSnapshot(
             zones = zones,
-            inflightOrders = inflight,
-            receivedOrders = received,
-            pendingShipmentOrders = pendingShipment,
+            inflightOrders = grouped[OrderFulfillmentState.IN_TRANSIT].orEmpty(),
+            receivedOrders = grouped[OrderFulfillmentState.AWAITING_IMPORT].orEmpty(),
+            pendingShipmentOrders = grouped[OrderFulfillmentState.PENDING_SHIPMENT].orEmpty(),
+            importedOrders = grouped[OrderFulfillmentState.IMPORTED].orEmpty(),
         )
     }
 

@@ -2,12 +2,15 @@ package com.campuseats.ui.merchant
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -75,16 +78,34 @@ fun MenuItemDetailScreen(
     shareAction: @Composable () -> Unit = {},
     availableDrafts: List<Pair<String, String>> = emptyList(),
     onWriteReasonToDraft: ((draftId: String, reason: String) -> Unit)? = null,
+    onLogMeal: (() -> Unit)? = null,
 ) {
     var showEdit by remember(entry.item.id) { mutableStateOf(false) }
     var copyingReason by remember { mutableStateOf<String?>(null) }
     val canWriteToDraft = availableDrafts.isNotEmpty() && onWriteReasonToDraft != null
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Paper.page,
+        bottomBar = {
+            if (onLogMeal != null) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Paper.page)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    PaperAction(
+                        label = "记一餐",
+                        onClick = onLogMeal,
+                        modifier = Modifier.testTag("menu_item_detail_log_meal"),
+                    )
+                }
+            }
+        },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = Paper.page,
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("menu_item_detail_back")) {

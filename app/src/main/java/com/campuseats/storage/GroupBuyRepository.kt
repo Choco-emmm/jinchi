@@ -46,6 +46,34 @@ class GroupBuyRepository(
     private val changeEventDao = database.activityChangeEventDao()
     private val deliveryEventDao = database.deliveryEventDao()
 
+    suspend fun recalculateInferredCutoffs(
+        merchantId: String,
+        rule: BookingWindowRule,
+        rules: List<BookingWindowRule> = listOf(rule),
+    ) = database.withTransaction {
+        val minute = requireNotNull(rule.cutoffMinuteOfDay)
+        require(minute in 0..1439)
+        val now = clock.nowEpochMillis()
+        val zone = clock.zoneId()
+        activityDao.listByMerchant(merchantId).forEach { row ->
+            if (!row.cutoffIsEstimated || row.isClosed || row.mealSlot != rule.slot) return@forEach
+            val date = java.time.LocalDate.ofEpochDay(row.mealDateEpochDay ?: return@forEach)
+            if (rules.firstOrNull { it.slot == row.mealSlot && it.appliesOn(date) }?.id != rule.id) return@forEach
+            fun at(offset: Int, minutes: Int) = date.minusDays(offset.toLong())
+                .atTime(minutes / 60, minutes % 60).atZone(zone).toInstant().toEpochMilli()
+            val cutoff = at(rule.cutoffDayOffset, minute)
+            val open = row.openAtEpochMillis ?: rule.openMinuteOfDay?.let { at(rule.openDayOffset, it) }
+            if (row.cutoffAtEpochMillis != cutoff || row.openAtEpochMillis != open) {
+                activityDao.updateActivity(row.copy(
+                    cutoffAtEpochMillis = cutoff,
+                    openAtEpochMillis = open,
+                    updatedAtEpochMillis = now,
+                ))
+            }
+        }
+    }
+
+
     /**
      * 存在即更新、否则插入：活动是跟团订单的级联父表，不能用 REPLACE 先删父行，
      * 否则会级联清空该活动下的跟团订单。

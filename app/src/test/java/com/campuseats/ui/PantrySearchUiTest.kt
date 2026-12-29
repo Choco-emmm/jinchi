@@ -3,6 +3,7 @@ package com.campuseats.ui
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -40,6 +41,7 @@ class PantrySearchUiTest {
     fun keywordFiltersBothListsAndSurvivesSwitchingBetweenThem() {
         setPantryContent()
 
+        composeRule.onNodeWithContentDescription("搜索囤货").performClick()
         composeRule.onNodeWithTag("pantry_search_input").performTextInput("麦香坊")
         composeRule.onNodeWithTag("pantry_card_current").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_card_other-current").assertDoesNotExist()
@@ -59,6 +61,7 @@ class PantrySearchUiTest {
     fun unmatchedSearchHasDistinctEmptyStateAndCanBeCleared() {
         setPantryContent()
 
+        composeRule.onNodeWithContentDescription("搜索囤货").performClick()
         composeRule.onNodeWithTag("pantry_search_input").performTextInput("找不到的商品")
         composeRule.onNodeWithText("没有匹配的囤货").assertIsDisplayed()
         composeRule.onNodeWithText("当前没有现货").assertDoesNotExist()
@@ -71,6 +74,7 @@ class PantrySearchUiTest {
         var consumed: PantryItem? = null
         setPantryContent(onConsume = { consumed = it; true })
 
+        composeRule.onNodeWithContentDescription("搜索囤货").performClick()
         composeRule.onNodeWithTag("pantry_search_input").performTextInput("麦香坊")
         composeRule.onNodeWithTag("pantry_consume_current").performClick()
 

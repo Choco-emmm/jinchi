@@ -23,7 +23,7 @@ internal fun JubaoAdviceCard(advice: JubaoAdvice, onDismiss: () -> Unit) {
     ) {
         Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "橘饱 · ${advice.message}",
+                advice.message,
                 Modifier.weight(1f).padding(vertical = 10.dp),
                 style = MaterialTheme.typography.bodyMedium,
             )

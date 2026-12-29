@@ -2,6 +2,10 @@ package com.campuseats.ui
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasText
+import com.campuseats.testutil.waitForNode
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertCountEquals
@@ -153,11 +157,15 @@ class OrderPantryImportUiTest {
 
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("segment_HISTORY").performScrollTo().performClick()
-        composeRule.onNodeWithText("已跟团 · 1 笔 2 件 ¥24.00 · 已入库", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.waitForTag("segment_HISTORY").performScrollTo().performClick()
+        val summary = hasText("已跟团 · 1 笔 2 件 ¥24.00 · 已入库", substring = true)
+        composeRule.waitForNode(summary)
+        composeRule.onNode(summary).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("order_summary_${activityId}_0").assertDoesNotExist()
         composeRule.onNodeWithTag("card_main_joined_$activityId").performScrollTo().performClick()
-        composeRule.waitForText("开团活动详情").assertIsDisplayed()
+        composeRule.waitForTag("activity_detail_title").assertIsDisplayed()
+        composeRule.waitForTag("detail_order_imported_badge_0").assertExists()
+        composeRule.waitForTag("detail_import_order_0").assertTextContains("已入库").assertIsNotEnabled()
         composeRule.onAllNodesWithText("已入库").assertCountEquals(2)
 
         val imported = allPantryItems().single { it.sourceOrderId == orderId }
@@ -248,7 +256,12 @@ class OrderPantryImportUiTest {
                 order, merchantId, "店", 20000, true, {}, { saved = it }, listOf(existing), zoneHistory = zoneHistory,
             )
         }
-        composeRule.onNodeWithText("已入库 2 份", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("已入库 2 份", substring = true).performScrollTo().assertIsDisplayed()
+        // 全部已入库时默认入库数量为 0，直接确认会被校验拦下避免重复入库。
+        composeRule.onNodeWithTag("import_order_confirm").performClick()
+        composeRule.waitForText("第 1 条入库数量需大于 0")
+        assertThat(saved).isEmpty()
+        composeRule.onNodeWithTag("pantry_import_plus_0").performScrollTo().performClick()
         composeRule.onNodeWithTag("import_order_confirm").performClick()
         composeRule.waitForIdle()
         assertThat(saved.single().sourceOrderId).isEqualTo(orderId)

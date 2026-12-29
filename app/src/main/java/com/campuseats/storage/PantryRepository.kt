@@ -148,23 +148,23 @@ class PantryRepository(
             }
 
             val existingByName = existing.groupBy { it.itemName.trim() }
-            val linesByName = orderLines.associateBy { it.name.trim() }
+            val available = orderLines.groupBy { it.name.trim() }.mapValues { (name, lines) ->
+                lines.sumOf { it.receivedQuantity.coerceIn(0, it.quantity.coerceAtLeast(1)) } -
+                    existingByName[name].orEmpty().sumOf { it.toDomain().importedQuantity }
+            }.toMutableMap()
             val toInsert = mutableListOf<PantryItemDraft>()
             val topUps = mutableListOf<Pair<String, Int>>()
             drafts.forEach { raw ->
                 val draft = validateAndNormalize(raw)
-                val line = linesByName[draft.itemName] ?: return@forEach
-                val ordered = line.quantity.coerceAtLeast(1)
-                val received = line.receivedQuantity.coerceIn(0, ordered)
-                val already = existingByName[draft.itemName]?.sumOf { it.quantity } ?: 0
-                val unimported = (received - already).coerceAtLeast(0)
+                val unimported = (available[draft.itemName] ?: 0).coerceAtLeast(0)
                 val qty = draft.quantity.coerceAtLeast(0).coerceAtMost(unimported)
                 if (qty <= 0) return@forEach
-                val existingBatch = existingByName[draft.itemName]?.firstOrNull()
+                available[draft.itemName] = unimported - qty
+                val existingBatch = existingByName[draft.itemName]?.firstOrNull { it.depletedAtEpochMillis == null }
                 if (existingBatch != null) {
                     topUps.add(existingBatch.id to qty)
                 } else {
-                    toInsert.add(draft.copy(quantity = qty, sourceOrderId = sourceOrderId))
+                    toInsert.add(draft.copy(quantity = qty, initialStockQuantity = qty, sourceOrderId = sourceOrderId))
                 }
             }
             val inserted = if (toInsert.isEmpty()) emptyList() else importPantryItems(toInsert)
@@ -180,7 +180,7 @@ class PantryRepository(
         dao.update(
             entity.copy(
                 quantity = entity.quantity + delta,
-                initialStockQuantity = (entity.initialStockQuantity ?: entity.quantity) + delta,
+                initialStockQuantity = (entity.toDomain().importedQuantity) + delta,
                 updatedAtEpochMillis = clock.nowEpochMillis(),
             ),
         )
@@ -371,6 +371,7 @@ class PantryRepository(
             val updated = existing.copy(
                 quantity = next,
                 consumedQuantity = existing.consumedQuantity + 1,
+                lastAdjustReason = if (next == 0) reason.name else existing.lastAdjustReason,
                 depletedAtEpochMillis = if (next == 0) now else null,
                 updatedAtEpochMillis = now,
             )
@@ -531,7 +532,7 @@ class PantryRepository(
         reason: PantryConsumeReason,
     ): PantryItem {
         require(original.id.isNotBlank() && !original.isDepleted) { "请选择当前现货" }
-        require(newQuantity > 0) { "剩余数量需大于 0" }
+        require(newQuantity >= 0) { "数量不能为负" }
         return database.withTransaction {
             val existing = dao.getById(original.id)
                 ?: throw IllegalStateException("这批现货已变动，请重新打开后再编辑")
@@ -540,7 +541,7 @@ class PantryRepository(
             val updated = existing.copy(
                 quantity = newQuantity,
                 consumedQuantity = existing.consumedQuantity + disposedDelta,
-                depletedAtEpochMillis = existing.depletedAtEpochMillis,
+                depletedAtEpochMillis = if (newQuantity == 0) clock.nowEpochMillis() else null,
                 lastAdjustReason = reason.name,
                 updatedAtEpochMillis = clock.nowEpochMillis(),
             )

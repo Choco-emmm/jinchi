@@ -496,4 +496,74 @@ class PantrySpaceInflightServiceTest {
     fun preferences_rejectsNonPositiveCap() = runTest {
         prefs.setPantrySoftItemCap(PantryStorageType.FREEZER, 0)
     }
+
+    @Test
+    fun partialReceipt_roundOneConsumeDoesNotOverImportInRoundTwo() = runTest {
+        val merchantId = createMerchant("甜橙手作")
+        val activity = activities.upsert(
+            GroupBuyActivityDraft(
+                merchantId = merchantId,
+                activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY,
+                disposition = GroupBuyDisposition.JOINED,
+            ),
+        )
+        val order = orders.upsert(
+            GroupBuyOrderDraft(
+                activityId = activity.id,
+                items = listOf(
+                    GroupBuyOrderItem("贝果", 3, 900),
+                    GroupBuyOrderItem("可颂", 2, 1100),
+                ),
+                shipDateEpochDay = 20_000L,
+            ),
+        )
+
+        val round1Entry = service.observeSnapshot().first().inflightOrders.single { it.orderId == order.id }
+        orders.receiveIntoPantry(round1Entry, listOf(2, 2), pantry)
+
+        // 部分收货后原订单仍留在在途，剩余 1 件。
+        val afterRound1 = service.observeSnapshot().first()
+        val remainingEntry = afterRound1.inflightOrders.single { it.orderId == order.id }
+        assertThat(remainingEntry.totalItemCount).isEqualTo(1)
+        assertThat(afterRound1.importedOrders.map { it.orderId }).doesNotContain(order.id)
+
+        // 第一轮收货后先消耗 1 个贝果，第二轮不能因此多入库。
+        val bagelBatch = pantry.itemsForOrder(order.id).single { it.itemName == "贝果" }
+        pantry.consumeOne(bagelBatch.id)
+
+        val round2Entry = service.observeSnapshot().first().inflightOrders.single { it.orderId == order.id }
+        orders.receiveIntoPantry(round2Entry, listOf(1, 0), pantry)
+
+        val afterRound2 = service.observeSnapshot().first()
+        assertThat(afterRound2.inflightOrders).isEmpty()
+        assertThat(afterRound2.importedOrders.map { it.orderId }).containsExactly(order.id)
+
+        val batches = pantry.itemsForOrder(order.id)
+        assertThat(batches.sumOf { it.importedQuantity }).isEqualTo(5)
+        assertThat(batches.single { it.itemName == "贝果" }.importedQuantity).isEqualTo(3)
+        assertThat(batches.single { it.itemName == "可颂" }.importedQuantity).isEqualTo(2)
+        assertThat(batches.single { it.itemName == "贝果" }.quantity).isEqualTo(2)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun receiveIntoPantry_rejectsStaleSnapshot() = runTest {
+        val merchantId = createMerchant("快照校验店")
+        val activity = activities.upsert(
+            GroupBuyActivityDraft(
+                merchantId = merchantId,
+                activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY,
+                disposition = GroupBuyDisposition.JOINED,
+            ),
+        )
+        val order = orders.upsert(
+            GroupBuyOrderDraft(
+                activityId = activity.id,
+                items = listOf(GroupBuyOrderItem("贝果", 2, 900)),
+                shipDateEpochDay = 20_000L,
+            ),
+        )
+        val staleEntry = service.observeSnapshot().first().inflightOrders.single { it.orderId == order.id }
+        orders.recordReceipt(order.id, listOf(1))
+        orders.receiveIntoPantry(staleEntry, listOf(1), pantry)
+    }
 }

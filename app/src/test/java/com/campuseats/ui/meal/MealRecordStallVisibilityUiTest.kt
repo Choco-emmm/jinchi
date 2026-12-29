@@ -135,7 +135,7 @@ class MealRecordStallVisibilityUiTest {
         mount(existing = existing, onSave = { saved = it })
 
         composeRule.onNodeWithTag("meal_stall_input").assertDoesNotExist()
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
         assertThat(requireNotNull(saved).stall).isEqualTo("南门小摊")
     }
 }

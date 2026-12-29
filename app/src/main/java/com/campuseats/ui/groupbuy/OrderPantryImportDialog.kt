@@ -1,5 +1,6 @@
 package com.campuseats.ui.groupbuy
 
+import com.campuseats.storage.inflightLines
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import com.campuseats.core.Money
@@ -31,20 +32,12 @@ fun OrderPantryImportDialog(
     val prices = order.purchasePrices()
     val shares = order.purchaseShares()
     // 已从本单入库的批次按品名汇总，供入库前核对；只读展示，不回写订单。
-    val stockedByName = existingItems
-        .filter { it.sourceOrderId == order.id }
-        .groupBy { it.itemName.trim() }
-        .mapValues { (_, linked) -> linked.sumOf { it.quantity } }
+    val lines = order.inflightLines(existingItems)
     val rows = order.items.mapIndexed { index, item ->
-        val name = item.name.trim()
-        val ordered = item.quantity.coerceAtLeast(1)
-        val already = stockedByName[name] ?: 0
-        // 已收货的行按「已实收 − 已入库」回填本次可入库余量；未收货的旧路径仍默认整单份数。
-        val unimported = if (item.receivedQuantity > 0) {
-            (item.receivedQuantity.coerceIn(0, ordered) - already).coerceAtLeast(0)
-        } else {
-            ordered
-        }
+        val line = lines[index]
+        val ordered = line.quantity
+        val already = line.imported
+        val unimported = if (order.receivedCount > 0) line.awaitingImport else ordered - already
         PantryImportRow(
             name = item.name,
             orderRowIndex = index,
@@ -58,7 +51,7 @@ fun OrderPantryImportDialog(
             alreadyStockedQuantity = already,
         )
     }
-    key(order.id, merchantId) {
+    key(order, merchantId, lines) {
         PantryScreenshotImportDialog(
             merchants = emptyList(),
             todayEpochDay = todayEpochDay,
