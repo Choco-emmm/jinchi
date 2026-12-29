@@ -166,34 +166,35 @@ class GroupBuyActivityDetailFlowUiTest {
     }
 
     @Test
-    fun campusNotJoined_showsJoinRecordAndHint_withoutPickupCompleteAction() {
+    fun campusNotJoined_showsFixedJoinDock_withoutPersistentDisclaimerOrCompleteAction() {
         mount(campusActivity(GroupBuyDisposition.PENDING))
 
-        composeRule.onNodeWithText("请先在群里或商家处下单；点击我已下单仅在今吃本地记录，不会替你下单。").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("activity_detail_campus_join").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("我已下单，记到今日").assertIsDisplayed()
-        composeRule.onNodeWithTag("activity_detail_log_meal").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("activity_detail_add_pantry").performScrollTo().assertIsDisplayed()
-        // 未跟团不出现取餐完成动作；记录跟团不替用户下单。
+        // 常驻免责说明已移除，未跟团仅保留底部固定「我已下单」操作栏。
+        composeRule.onNodeWithTag("activity_detail_join_hint").assertDoesNotExist()
+        composeRule.onNodeWithText("请先在群里或商家处下单；点击我已下单仅在今吃本地记录，不会替你下单。").assertDoesNotExist()
+        composeRule.onNodeWithTag("activity_detail_campus_join").assertIsDisplayed()
+        composeRule.onNodeWithText("我已下单").assertIsDisplayed()
         composeRule.onNodeWithTag("activity_detail_complete").assertDoesNotExist()
         composeRule.onNodeWithText("确认取餐").assertDoesNotExist()
     }
 
     @Test
-    fun campusJoined_showsPickupEditAndRecordMealActions() {
+    fun campusJoined_showsPickupTicket_moreMenuUndo_andCompleteAction() {
         mount(campusActivity(GroupBuyDisposition.JOINED))
 
-        composeRule.onNodeWithText("跟团状态：已跟团").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("已跟团").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("activity_detail_actual_point").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("activity_detail_pickup_note").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("activity_detail_log_meal").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("activity_detail_add_pantry").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("activity_detail_campus_join").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("修改取餐点 / 速记").assertIsDisplayed()
-        composeRule.onNodeWithTag("activity_detail_complete").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_detail_complete").assertIsDisplayed()
         composeRule.onNodeWithText("确认取餐").assertIsDisplayed()
-        // 已跟团不再提示「只记录跟团」。
         composeRule.onNodeWithTag("activity_detail_join_hint").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("activity_detail_more").performClick()
+        composeRule.onNodeWithText("撤销本地跟团记录").assertIsDisplayed()
+        composeRule.onNodeWithText("记一餐").assertIsDisplayed()
+        composeRule.onNodeWithText("记入囤货").assertIsDisplayed()
     }
 
     @Test
@@ -202,6 +203,7 @@ class GroupBuyActivityDetailFlowUiTest {
 
         composeRule.onNodeWithTag("activity_detail_campus_join").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("修改取餐点 / 速记").assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_detail_log_meal").assertIsDisplayed()
         composeRule.onNodeWithTag("activity_detail_complete").assertDoesNotExist()
         composeRule.onNodeWithText("确认取餐").assertDoesNotExist()
     }
@@ -219,7 +221,7 @@ class GroupBuyActivityDetailFlowUiTest {
             onJoinCampus = { pointId, note -> joined = pointId to note },
         )
 
-        composeRule.onNodeWithTag("activity_detail_campus_join").performScrollTo().performClick()
+        composeRule.onNodeWithTag("activity_detail_campus_join").performClick()
         // 对话框取消：不写入跟团信息。
         composeRule.onNodeWithText("取消").performClick()
         composeRule.waitForIdle()
@@ -239,7 +241,7 @@ class GroupBuyActivityDetailFlowUiTest {
             onJoinCampus = { pointId, note -> joined = pointId to note },
         )
 
-        composeRule.onNodeWithTag("activity_detail_campus_join").performScrollTo().performClick()
+        composeRule.onNodeWithTag("activity_detail_campus_join").performClick()
         composeRule.onNodeWithTag("campus_join_point_pp-1").performClick()
         composeRule.onNodeWithTag("campus_join_note").performTextInput("少辣")
         composeRule.onNodeWithTag("campus_join_save").performClick()
@@ -255,7 +257,7 @@ class GroupBuyActivityDetailFlowUiTest {
         var completions = 0
         mount(campusActivity(GroupBuyDisposition.JOINED), onCompleteCampus = { completions++ })
 
-        composeRule.onNodeWithTag("activity_detail_complete").performScrollTo().performClick()
+        composeRule.onNodeWithTag("activity_detail_complete").performClick()
         composeRule.waitForIdle()
         assertThat(completions).isEqualTo(1)
     }

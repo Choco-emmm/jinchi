@@ -121,15 +121,12 @@ class PendingVerificationSegmentUiTest {
             ),
         )
 
-        rule.onNodeWithTag("segment_BOOKABLE").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("segment_JOINED").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("segment_PENDING_VERIFICATION").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("segment_HISTORY").performScrollTo().assertIsDisplayed()
-        // 全部未归档活动与其他状态在同一行。
-        rule.onNodeWithTag("segment_ALL").performScrollTo().assertIsDisplayed()
-
-        // 待核实档数量后缀：uiautomator 可直接 dump 出「待核实 1」。
-        rule.onNodeWithText("待核实 1").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("segment_BOOKABLE").assertIsDisplayed()
+        rule.onNodeWithTag("segment_JOINED").assertIsDisplayed()
+        rule.onNodeWithTag("segment_PENDING_VERIFICATION").assertIsDisplayed()
+        rule.onNodeWithTag("segment_HISTORY").assertIsDisplayed()
+        rule.onNodeWithTag("segment_ALL").assertDoesNotExist()
+        rule.onNodeWithTag("pending_count").assertIsDisplayed()
     }
 
     @Test
@@ -141,7 +138,8 @@ class PendingVerificationSegmentUiTest {
             ),
         )
 
-        rule.onNodeWithTag("segment_PENDING_VERIFICATION").performScrollTo().performClick()
+        rule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        rule.onNodeWithText("待核实消息").assertIsDisplayed()
         rule.waitForText("AI 推测·待核实：缺时间团").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("可订贝果").assertDoesNotExist()
     }

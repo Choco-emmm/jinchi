@@ -1,5 +1,9 @@
 package com.campuseats.ui.groupbuy
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -141,6 +145,8 @@ fun GroupBuysAndLeadsSection(
     orderConfig: GroupBuyOrderAndPickupConfig,
     mealCandidateConfig: GroupBuyMealCandidateConfig,
     emptyStateConfig: GroupBuyEmptyStateConfig,
+    onOpenCalendar: ((preferOnline: Boolean) -> Unit)? = null,
+    onUpdateCutoff: ((GroupBuyActivity, Int) -> Unit)? = null,
 ) {
     var convertingLead by remember { mutableStateOf<CaptureLead?>(null) }
     var bindingLead by remember { mutableStateOf<CaptureLead?>(null) }
@@ -234,7 +240,9 @@ fun GroupBuysAndLeadsSection(
     }
 
     val segmentActivities = when (segment) {
-        ActivityListSegment.BOOKABLE -> bucket.bookable
+        ActivityListSegment.BOOKABLE -> bucket.bookable.filter {
+            (it.cutoffAtEpochMillis ?: Long.MAX_VALUE) > nowEpochMillis
+        }
         ActivityListSegment.JOINED -> bucket.joined
         ActivityListSegment.PENDING_VERIFICATION -> bucket.pending
         ActivityListSegment.ALL -> bucket.all
@@ -284,7 +292,25 @@ fun GroupBuysAndLeadsSection(
         ).apply(searchables).mapTo(hashSetOf()) { it.activity.id }
     }
 
-    val filteredActivities = segmentActivities.filter { it.id in matchingIds }
+    val today = Instant.ofEpochMilli(nowEpochMillis).atZone(zoneId).toLocalDate()
+    val todayCutoffActivities = activities.filter { act ->
+        val cut = act.cutoffAtEpochMillis ?: return@filter false
+        act.id in matchingIds && !act.isClosed && cut <= nowEpochMillis &&
+            Instant.ofEpochMilli(cut).atZone(zoneId).toLocalDate() == today
+    }
+    val filteredActivities = (if (segment == ActivityListSegment.ALL) activities else segmentActivities)
+        .filter { it.id in matchingIds }
+    var editRule by remember { mutableStateOf<GroupBuyActivity?>(null) }
+    editRule?.let { act ->
+        CutoffRuleSheet(act, zoneId, { editRule = null }) {
+            onUpdateCutoff?.invoke(act, it)
+            editRule = null
+        }
+    }
+    val paper = groupPaper()
+    val pending = segment == ActivityListSegment.PENDING_VERIFICATION
+    var multi by remember(pending) { mutableStateOf(false) }
+    var comparing by remember { mutableStateOf(false) }
     val filterSummary = listOfNotNull(
         selectedMode?.displayName,
         if (mealDay != null || mealSlot != null) mealFilterLabel(mealDay, mealSlot) else null,
@@ -300,13 +326,13 @@ fun GroupBuysAndLeadsSection(
     }
 
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().background(paper.paper).padding(horizontal = 8.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         var adjustingSuggestion by remember(activityActions.windowSuggestion?.dedupeKey) {
             mutableStateOf<BookingWindowSuggestion?>(null)
         }
-        if (activityActions.windowSuggestion != null) {
+        if (!pending && activityActions.windowSuggestion != null) {
             BookingWindowSuggestionBar(
                 suggestion = activityActions.windowSuggestion,
                 onApply = activityActions.onApplyWindowSuggestion,
@@ -329,9 +355,22 @@ fun GroupBuysAndLeadsSection(
                 },
             )
         }
-        // 新消息收件箱：仅在有线索时置顶展示，空时不再放占位收件箱。
-        if (leads.isNotEmpty()) {
+        if (pending) {
+            val back = {
+                selectedLeadIds = emptySet()
+                if (multi) multi = false else segment = ActivityListSegment.BOOKABLE
+            }
+            androidx.activity.compose.BackHandler(onBack = back)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = back) { Text("←", fontSize = 23.sp) }
+                Text("待核实消息", Modifier.weight(1f), color = paper.ink, style = MaterialTheme.typography.titleLarge)
+                TextButton(onClick = { multi = !multi; selectedLeadIds = emptySet() },
+                    modifier = Modifier.testTag("lead_multi")) { Text(if (multi) "完成" else "多选") }
+            }
+            Text("需要你看一眼 · ${leads.size + filteredActivities.size} 条", color = paper.muted,
+                modifier = Modifier.padding(vertical = 10.dp))
             LeadInboxSection(
+                multi = multi,
                 leads = leads,
                 activities = activities,
                 merchants = merchants,
@@ -373,42 +412,22 @@ fun GroupBuysAndLeadsSection(
             merchants.associate { it.merchant.id to it.merchant.name }
         }
         // ---- 开团活动时间线：计数与当前所见筛选一致 + 更多菜单 + 记跟团 ----
-        val headerSubtitle = if (view == GroupView.LIST && filteredActivities.size != activities.size) {
-            "显示 ${filteredActivities.size} / 共 ${activities.size} 场"
-        } else {
-            "共 ${activities.size} 场"
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = when {
-                        view != GroupView.LIST -> "开团日历"
-                        androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f -> "开团"
-                        else -> "开团活动时间线"
-                    },
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Text(
-                    text = if (view == GroupView.LIST) headerSubtitle else "",
-                    style = MaterialTheme.typography.labelSmall.tabularNumerals(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (!pending) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.Canvas(Modifier.size(32.dp)) {
+                    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx())
+                    drawArc(paper.green, 0f, 180f, true, topLeft = androidx.compose.ui.geometry.Offset(0f, -size.height * .18f),
+                        size = size)
+                    drawLine(paper.ink, androidx.compose.ui.geometry.Offset(0f, size.height * .32f),
+                        androidx.compose.ui.geometry.Offset(size.width, size.height * .32f), 2.dp.toPx())
+                    for (x in listOf(.34f,.66f)) drawCircle(paper.paper, 1.5.dp.toPx(),
+                        androidx.compose.ui.geometry.Offset(size.width*x, size.height*.49f))
+                    drawArc(paper.paper, 0f, 180f, false, androidx.compose.ui.geometry.Offset(size.width*.39f,size.height*.52f),
+                        size*.22f, style = stroke)
+                }
+                Text(if (view == GroupView.LIST) "开团" else "开团日历",
+                    Modifier.weight(1f).padding(start = 8.dp), color = paper.ink,
+                    fontWeight = FontWeight.Bold, fontSize = 23.sp)
                 var moreMenuOpen by remember { mutableStateOf(false) }
                 Box {
                     IconButton(
@@ -431,7 +450,7 @@ fun GroupBuysAndLeadsSection(
                         )
                     }
                 }
-                Button(
+                TextButton(
                     onClick = { quickChooserOpen = true },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                     modifier = Modifier.heightIn(min = 30.dp).testTag("quick_record_order"),
@@ -443,36 +462,36 @@ fun GroupBuysAndLeadsSection(
             }
         }
 
-        if (view == GroupView.LIST) {
+        if (view == GroupView.LIST && !pending) {
             SegmentTabRow(
                 segment = segment,
-                pendingCount = bucket.pending.count { it.id in matchingIds },
+                pendingCount = bucket.pending.size + leads.size,
                 onSegmentChange = { next ->
+                    if (next == ActivityListSegment.PENDING_VERIFICATION) resetFilters()
+                    if (segment == ActivityListSegment.ALL) keyword = ""
                     segment = next
                     cutoffExpanded = false
                 },
             )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                GroupBuyCompactSearchBar(keyword, { keyword = it }, Modifier.weight(1f))
-                if (showModeFilter || showMealFilter || availableTags.isNotEmpty() || filterSummary.isNotEmpty()) {
-                    TextButton(
-                        onClick = { filtersOpen = !filtersOpen },
-                        contentPadding = PaddingValues(horizontal = 4.dp),
-                        modifier = Modifier.testTag("group_filter_toggle"),
-                    ) { Text(if (filtersOpen) "收起" else "筛选") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { filtersOpen = !filtersOpen },
+                    modifier = Modifier.weight(1f).testTag("group_filter_toggle")) {
+                    Text("${selectedMode?.displayName ?: "全部类型"} ▾", color = paper.ink)
                 }
-                TextButton(
-                    onClick = {
-                        view = if (selectedMode == GroupBuyActivityMode.ONLINE_GROUP_BUY ||
-                            availableModes.singleOrNull() == GroupBuyActivityMode.ONLINE_GROUP_BUY
-                        ) GroupView.ONLINE else GroupView.CAMPUS
-                    },
-                    contentPadding = PaddingValues(horizontal = 4.dp),
-                    modifier = Modifier.testTag("group_calendar_open"),
-                ) { Text("日历") }
+                Text("|", color = paper.line)
+                TextButton(onClick = { mealSheetOpen = true }, modifier = Modifier.weight(1f).testTag("group_date")) {
+                    Text(if (mealDay == null && mealSlot == null) "全部日期 ▾" else mealFilterLabel(mealDay, mealSlot), color = paper.ink)
+                }
+                IconButton(onClick = {
+                    val online = (selectedMode ?: availableModes.singleOrNull()) == GroupBuyActivityMode.ONLINE_GROUP_BUY
+                    if (onOpenCalendar != null) onOpenCalendar(online)
+                    else view = if (online) GroupView.ONLINE else GroupView.CAMPUS
+                }, modifier = Modifier.testTag("group_calendar_open")) {
+                    Icon(Icons.Default.DateRange, "日历", tint = paper.green)
+                }
+            }
+            if (filtersOpen || segment == ActivityListSegment.ALL) {
+                GroupBuyCompactSearchBar(keyword, { keyword = it; segment = ActivityListSegment.ALL })
             }
             if (filterSummary.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -507,13 +526,6 @@ fun GroupBuysAndLeadsSection(
                             )
                         }
                     }
-                    if (showMealFilter) {
-                        MealFilterButton(
-                            label = if (mealDay == null && mealSlot == null) "日期与餐次" else mealFilterLabel(mealDay, mealSlot),
-                            onClick = { mealSheetOpen = true },
-                            modifier = Modifier.testTag("group_meal_filter"),
-                        )
-                    }
                 }
                 if (availableTags.isNotEmpty()) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -528,7 +540,7 @@ fun GroupBuysAndLeadsSection(
                     }
                 }
             }
-        } else {
+        } else if (!pending) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -655,19 +667,17 @@ fun GroupBuysAndLeadsSection(
                 filteredActivities
             }
         }
-        val urgentChalkboard = remember(activeFilteredActivities, nowEpochMillis, zoneId) {
-            findUrgentChalkboardActivities(activeFilteredActivities, nowEpochMillis, zoneId)
-        }
-        // Q14 开团黑板：仅在列表视图且存在临近截单活动时展示，无紧急活动直接读列表。
-        if (view == GroupView.LIST && (segment == ActivityListSegment.BOOKABLE || segment == ActivityListSegment.ALL) && urgentChalkboard.isNotEmpty()) {
-            GroupBuyChalkboard(
-                urgentActivities = urgentChalkboard,
-                merchantNames = calendarMerchantNames,
-                pickupPointName = orderConfig.pickupPointName,
-                zoneId = zoneId,
-                nowEpochMillis = nowEpochMillis,
-                onOpenActivity = activityActions.onOpenActivity,
-            )
+        if (view == GroupView.LIST && !pending && mealCandidateConfig.alternativeActivityIds.isNotEmpty()) {
+            val picks = activities.filter { it.id in mealCandidateConfig.alternativeActivityIds }
+            if (picks.isNotEmpty()) {
+                TextButton(onClick = { comparing = true },
+                    modifier = Modifier.fillMaxWidth().background(paper.mint, RoundedCornerShape(12.dp))) {
+                    Text("本餐备选 · ${picks.distinctBy { it.merchantId }.size} 家    去对比 ›", color = paper.green)
+                }
+                if (comparing) ModalBottomSheet(onDismissRequest = { comparing = false }, containerColor = paper.paper) {
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { timeline(picks) }
+                }
+            }
         }
         val dismissedSection: @Composable () -> Unit = {
             if (dismissedInView.isNotEmpty()) {
@@ -736,7 +746,7 @@ fun GroupBuysAndLeadsSection(
                 SectionHeader(title = "待核实活动", subtitle = "${pendingNew.size} 场 · 信息不全需核对")
                 timeline(pendingNew)
             }
-            if (bucket.pending.isEmpty()) {
+            if (bucket.pending.isEmpty() && leads.isEmpty()) {
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -783,7 +793,8 @@ fun GroupBuysAndLeadsSection(
                     )
                 }
             }
-        } else if (filteredActivities.isEmpty()) {
+        } else if (filteredActivities.isEmpty() &&
+            !(segment == ActivityListSegment.BOOKABLE && todayCutoffActivities.isNotEmpty())) {
             val hasActiveFilter = selectedMode != null ||
                 selectedTag != null ||
                 keyword.isNotBlank() ||
@@ -854,12 +865,6 @@ fun GroupBuysAndLeadsSection(
         } else when (segment) {
             ActivityListSegment.BOOKABLE -> {
                 if (activeFilteredActivities.isNotEmpty()) timeline(activeFilteredActivities)
-                val todayEpochDay = java.time.Instant.ofEpochMilli(nowEpochMillis).atZone(zoneId).toLocalDate().toEpochDay()
-                val todayCutoffActivities = filteredActivities.filter { act ->
-                    val cut = act.cutoffAtEpochMillis ?: return@filter false
-                    val cutDay = java.time.Instant.ofEpochMilli(cut).atZone(zoneId).toLocalDate().toEpochDay()
-                    !act.isClosed && cutDay == todayEpochDay && cut <= nowEpochMillis
-                }
                 if (todayCutoffActivities.isNotEmpty()) {
                     var todayCutoffExpanded by remember { mutableStateOf(false) }
                     Card(
@@ -914,11 +919,13 @@ fun GroupBuysAndLeadsSection(
                                                 )
                                             }
                                         }
+                                        val editable = act.cutoffIsEstimated && act.mealSlot != null &&
+                                            act.mealDateEpochDay != null && onUpdateCutoff != null
                                         TextButton(
-                                            onClick = { activityActions.onOpenActivity(act) },
+                                            onClick = { if (editable) editRule = act else activityActions.onOpenActivity(act) },
                                             modifier = Modifier.testTag("groupbuy_edit_rule_${act.id}"),
                                         ) {
-                                            Text("改截单规律")
+                                            Text(if (editable) "改截单规律" else "看本场")
                                         }
                                     }
                                 }
@@ -1005,9 +1012,35 @@ fun GroupBuysAndLeadsSection(
         )
     }
 
+    var advancedLeadId by remember(convertingLead?.id) { mutableStateOf<String?>(null) }
     val batchTarget = convertingLead
     if (batchTarget != null) {
-        LeadBatchConvertDialog(
+        val simple = batchTarget.merchantId != null && batchTarget.slots.size <= 1 &&
+            leadConfig.leadL2Outcomes[batchTarget.id] == null &&
+            merchants.firstOrNull { it.merchant.id == batchTarget.merchantId }?.merchant?.supplyMode?.supportsMealSlot != false
+        if (simple && advancedLeadId != batchTarget.id) {
+            val base = batchTarget.slots.singleOrNull() ?: LeadSlot(
+                Instant.ofEpochMilli(batchTarget.createdAtEpochMillis).atZone(zoneId).toLocalDate().toEpochDay())
+            var slot by remember(batchTarget.id) { mutableStateOf(base.mealSlot) }
+            ModalBottomSheet(onDismissRequest = { convertingLead = null }, containerColor = paper.paper) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("补餐段", style = MaterialTheme.typography.titleLarge)
+                    Text(LocalDate.ofEpochDay(base.dateEpochDay).format(DAY_HEADER_FORMATTER))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        listOf(CampusMealSlot.LUNCH, CampusMealSlot.DINNER).forEach { choice ->
+                            FilterChip(slot == choice, { slot = choice }, { Text(choice.displayName) })
+                        }
+                    }
+                    Text("只补这条消息，不会修改商家的开团规律。", color = paper.muted)
+                    Button(enabled = slot != null, onClick = {
+                        convertingLead = null
+                        leadConfig.onConvertLead(batchTarget, batchTarget.merchantId,
+                            listOf(LeadSlotSelection(base.copy(mealSlot = slot))), null, false, false)
+                    }) { Text("加入开团列表") }
+                    TextButton(onClick = { advancedLeadId = batchTarget.id }) { Text("修改日期与时间") }
+                }
+            }
+        } else LeadBatchConvertDialog(
             lead = batchTarget,
             merchants = merchants,
             zoneId = zoneId,
@@ -1028,23 +1061,7 @@ fun GroupBuysAndLeadsSection(
             selectedMerchantId = bindTarget.merchantId,
             onSelect = { merchantId ->
                 bindingLead = null
-                if (bindTarget.merchantId != null) {
-                    // 改绑只换归属商家，线索留在收件箱等用户再确认是否转为开团活动。
-                    leadConfig.onRebindLead(bindTarget, merchantId, rebindBindAsSource, rebindRememberAlias)
-                } else {
-                    val l2Draft = leadConfig.leadL2Outcomes[bindTarget.id]?.draft
-                    val baseSlots = normalizeLeadSlots(
-                        bindTarget.slots + l2Draft?.slots.orEmpty().map { it.toLeadSlot() },
-                    )
-                    val selections = if (l2Draft != null && l2Draft.slots.isNotEmpty()) {
-                        baseSlots.map { LeadSlotSelection(it, timeSource = TimeSource.AI) }
-                    } else if (baseSlots.isNotEmpty()) {
-                        LeadSlotSelection.single(baseSlots.first())
-                    } else {
-                        emptyList<LeadSlotSelection>()
-                    }
-                    leadConfig.onConvertLead(bindTarget, merchantId, selections, null, rebindBindAsSource, rebindRememberAlias)
-                }
+                leadConfig.onRebindLead(bindTarget, merchantId, rebindBindAsSource, rebindRememberAlias)
             },
             onDismiss = { bindingLead = null },
             quickCreate = leadConfig.onQuickCreateMerchant,
@@ -1061,18 +1078,25 @@ fun GroupBuysAndLeadsSection(
     val stopTarget = stopClosureLead
     if (stopTarget != null) {
         val stopCandidates = StopClosureLeadClassifier.candidates(stopTarget, activities, zoneId)
-        ActivityPickerSheet(
-            activities = activities,
-            merchants = merchants,
-            title = "确认停接归属 · 选择要关闭的场次",
-            filter = { activity -> stopCandidates.any { it.id == activity.id } },
-            emptyHint = "暂无匹配的未结束场次，可保留线索待回群核对",
-            onDismiss = { stopClosureLead = null },
-            onSelect = { activity ->
-                stopClosureLead = null
-                leadConfig.onConfirmStopClosure(stopTarget, activity)
-            },
-        )
+        var chosen by remember(stopTarget.id, stopCandidates) { mutableStateOf(stopCandidates.singleOrNull()) }
+        ModalBottomSheet(onDismissRequest = { stopClosureLead = null }, containerColor = paper.paper) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("核对停接", style = MaterialTheme.typography.titleLarge)
+                if (stopCandidates.isEmpty()) Text("暂无匹配的未结束场次，可保留消息待回群核对")
+                stopCandidates.forEach { match ->
+                    FilterChip(chosen == match, { chosen = match }, {
+                        Text("${merchants.firstOrNull { it.merchant.id == match.merchantId }?.merchant?.name.orEmpty()} · " +
+                            slotLabel(match.toCandidateSlot(zoneId), zoneId) + " " + match.summary)
+                    })
+                }
+                Text("保留已有跟团和取餐记录。", color = paper.muted)
+                Button(enabled = chosen != null, onClick = {
+                    chosen?.let { leadConfig.onConfirmStopClosure(stopTarget, it) }
+                    stopClosureLead = null
+                }) { Text("确认这场已停接") }
+            }
+        }
     }
 
     if (settingsDialogOpen) {
@@ -1260,7 +1284,6 @@ private fun SegmentTabRow(
     onSegmentChange: (ActivityListSegment) -> Unit,
 ) {
     val tabs = listOf(
-        ActivityListSegment.ALL,
         ActivityListSegment.BOOKABLE,
         ActivityListSegment.JOINED,
         ActivityListSegment.PENDING_VERIFICATION,
@@ -1282,14 +1305,9 @@ private fun SegmentTabRow(
                     .padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(
-                    text = if (candidate == ActivityListSegment.ALL) {
-                        "全部"
-                    } else if (candidate == ActivityListSegment.PENDING_VERIFICATION && pendingCount > 0) {
-                        "${candidate.displayName} $pendingCount"
-                    } else {
-                        candidate.displayName
-                    },
+                Row {
+                    Text(
+                    text = candidate.displayName,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                     color = if (selected) {
@@ -1299,7 +1317,12 @@ private fun SegmentTabRow(
                     },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
+                    )
+                    if (candidate == ActivityListSegment.PENDING_VERIFICATION && pendingCount > 0) {
+                        Text(pendingCount.toString(), color = groupPaper().hot, fontSize = 10.sp,
+                            lineHeight = 11.sp, modifier = Modifier.testTag("pending_count"))
+                    }
+                }
                 Spacer(Modifier.height(4.dp))
                 Box(
                     Modifier
@@ -1385,13 +1408,10 @@ private fun SectionHeader(title: String, subtitle: String, modifier: Modifier = 
     }
 }
 
-/**
- * 新消息收件箱：捕获线索两级分组中的「新消息」。默认折叠为一行摘要，支持手动展开 / 收起并记住选择；
- * 支持多选批量丢弃，单条核实 / 转化 / 改绑沿用既有线索卡片交互。
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LeadInboxSection(
+    multi: Boolean,
     leads: List<CaptureLead>,
     activities: List<GroupBuyActivity>,
     merchants: List<MerchantProfile>,
@@ -1416,42 +1436,6 @@ private fun LeadInboxSection(
     onOpenKeywordLexicon: () -> Unit,
 ) {
     if (leads.isEmpty()) return
-    // 默认折叠为一行摘要条，并记住用户手动展开 / 收起的选择；切换分段不会重置。
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("lead_inbox_bar"),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (expanded) {
-            SectionHeader(
-                title = "新消息",
-                subtitle = "${leads.size} 条",
-                modifier = Modifier.weight(1f),
-            )
-        } else {
-            Text(
-                text = "新消息 ${leads.size} 条",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        TextButton(
-            onClick = { expanded = !expanded },
-            contentPadding = PaddingValues(horizontal = 8.dp),
-            modifier = Modifier.testTag("lead_inbox_toggle"),
-        ) {
-            Text(if (expanded) "收起" else "展开查看")
-        }
-    }
-    if (!expanded) return
-
     if (selectedLeadIds.isNotEmpty()) {
         Card(
             shape = RoundedCornerShape(16.dp),
@@ -1475,7 +1459,7 @@ private fun LeadInboxSection(
                     Button(
                         onClick = { onDiscardLeads(selectedLeadIds.toList()) },
                         modifier = Modifier.testTag("lead_batch_discard"),
-                    ) { Text("批量丢弃") }
+                    ) { Text("批量忽略") }
                 }
             }
         }
@@ -1515,7 +1499,7 @@ private fun LeadInboxSection(
             onMuteGroup = { sourceName?.let(onMuteGroup) },
             onOpenKeywordLexicon = onOpenKeywordLexicon,
             selected = lead.id in selectedLeadIds,
-            onToggleSelect = { onToggleSelect(lead.id) },
+            onToggleSelect = if (multi) ({ onToggleSelect(lead.id) }) else null,
         )
     }
 }
@@ -1549,262 +1533,66 @@ private fun LeadCard(
     onToggleSelect: (() -> Unit)? = null,
 ) {
     val stopClosure = StopClosureLeadClassifier.isStopClosureLead(lead)
-    val stopKeyword = StopClosureLeadClassifier.hitStopKeyword(lead)
-    val stopReason = StopClosureLeadClassifier.locatability(lead, stopCandidates)
-    val stopBasis = buildList {
-        stopKeyword?.let { add("停接词“$it”") }
-        merchantName?.takeIf { it.isNotBlank() }?.let { add("归属商家：$it") }
-        lead.slots.firstOrNull()?.let { slot ->
-            if (supportsMealSlot) add(slotLabel(slot, zoneId))
-        }
-    }.joinToString("；")
-
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("lead_card_$index"),
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (onToggleSelect != null) {
-                        Checkbox(
-                            checked = selected,
-                            onCheckedChange = { onToggleSelect() },
-                            modifier = Modifier.testTag("lead_select_$index"),
-                        )
-                    }
-                    StatusPill(
-                        text = if (stopClosure) "停接线索" else lead.source.displayName,
-                    containerColor = if (stopClosure) {
-                        MaterialTheme.colorScheme.errorContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainer
-                    },
-                        contentColor = if (stopClosure) {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
+    val p = groupPaper()
+    Card(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, p.line),
+        colors = CardDefaults.cardColors(containerColor = p.card),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp).testTag("lead_card_$index")) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onToggleSelect != null) Checkbox(selected, { onToggleSelect() }, Modifier.testTag("lead_select_$index"))
+                com.campuseats.ui.components.FoodArtImage(
+                    input = com.campuseats.foodart.FoodArtInput(merchantId = lead.merchantId, item = "", dish = lead.rawText.orEmpty()),
+                    modifier = Modifier.size(40.dp))
+                Text(sourceName ?: lead.source.displayName, Modifier.weight(1f).padding(start = 8.dp),
+                    color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(compactTimeText(lead.createdAtEpochMillis, zoneId), color = p.muted, fontSize = 12.sp)
+            }
+            Text(when {
+                stopClosure -> "这场已经停接了吗？"
+                supportsMealSlot -> "这条消息是哪一餐？"
+                else -> "这条消息要加入开团列表吗？"
+            }, fontWeight = FontWeight.Bold, color = p.ink, fontSize = 18.sp)
+            Text(lead.rawText ?: lead.hitKeyword.orEmpty(),
+                Modifier.fillMaxWidth().background(p.yellow).drawBehind {
+                    drawRect(p.hot, size = size.copy(width = 3.dp.toPx()))
+                }.padding(10.dp), color = p.ink)
+            Text("${merchantName ?: "未匹配商家"} · 换商家 ›", color = p.green,
+                modifier = Modifier.clickable(onClick = onBindMerchant).padding(vertical = 6.dp).testTag("lead_rebind_$index"))
+            l2Outcome?.let { L2LeadDraftCard(index, it, zoneId) }
+            l2Error?.let { Text(it, color = p.hot) }
+            if (deNoiseHint) MuteSuggestionBar(index, onMuteGroup, onOpenKeywordLexicon)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onDiscard, modifier = Modifier.testTag("lead_discard_$index")) {
+                    Text("忽略这条", color = p.muted)
                 }
-                Text(
-                    text = when {
-                        stopClosure -> "${stopCandidates.size} 场候选活动"
-                        lead.slots.size > 1 -> "${lead.slots.size} 个候选场次"
-                        lead.slots.size == 1 -> "已识别 1 个场次"
-                        else -> "待补全"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            Text(
-                text = merchantName ?: "未匹配到商家",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-
-            lead.rawText?.let { raw ->
-                Text(
-                    text = raw.take(120),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            sourceName?.let { source ->
-                Text(
-                    text = "来源：$source",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            lead.hitExplanation?.let { explanation ->
-                Text(
-                    text = explanation,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("lead_hit_$index"),
-                )
-            }
-
-            if (stopClosure) {
-                Text(
-                    text = "触发依据：$stopBasis",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("lead_stop_basis_$index"),
-                )
-                Text(
-                    text = stopReason.confirmationHint,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("lead_stop_reason_$index"),
-                )
-            } else {
-                Text(
-                    text = lead.confirmationHint(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("lead_hint_$index"),
-                )
-            }
-
-            l2Outcome?.let { outcome ->
-                L2LeadDraftCard(index = index, outcome = outcome, zoneId = zoneId)
-            }
-
-            l2Error?.let { error ->
-                Text(
-                    text = error,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.testTag("lead_l2_error_$index"),
-                )
-            }
-
-            if (l2NeedsConfig) {
-                OutlinedButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.testTag("lead_l2_settings_$index"),
-                ) {
-                    Text("前往配置 AI 模型")
-                }
-            }
-
-            if (lead.slots.isNotEmpty()) {
-                if (stopClosure) {
-                    Text(
-                        text = "消息候选场次",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    lead.slots.forEach { slot ->
-                        SlotCandidatePill(slot = slot, zoneId = zoneId, showSlot = supportsMealSlot)
-                    }
-                }
-            }
-
-            if (stopClosure && stopCandidates.isNotEmpty()) {
-                Text(
-                    text = "在册候选活动",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    stopCandidates.forEach { activity ->
-                        SlotCandidatePill(slot = activity.toCandidateSlot(zoneId), zoneId = zoneId)
-                    }
-                }
-            }
-
-            if (deNoiseHint) {
-                MuteSuggestionBar(
-                    index = index,
-                    onMute = onMuteGroup,
-                    onOpenLexicon = onOpenKeywordLexicon,
-                )
-            }
-
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // 已有 AI 草稿的线索不再重复触发主按钮；尚未解析或解析失败的线索保留入口以便重跑。
-                if (l2Outcome == null) {
-                    FilledTonalButton(
-                        onClick = onAssist,
-                        modifier = Modifier.testTag("lead_l2_$index"),
-                    ) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("AI 辅助解析")
-                    }
-                }
-                if (stopClosure) {
-                    if (lead.merchantId == null) {
-                        Button(
-                            onClick = onBindMerchant,
-                            modifier = Modifier.testTag("lead_stop_confirm_$index"),
-                        ) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("绑定商家后确认停接")
+                var more by remember(lead.id) { mutableStateOf(false) }
+                Box {
+                    TextButton(onClick = { more = true }) { Text("···") }
+                    DropdownMenu(more, { more = false }) {
+                        DropdownMenuItem(text = { Text(if (l2NeedsConfig) "前往配置 AI 模型" else "AI 辅助解析") },
+                            onClick = { more = false; if (l2NeedsConfig) onOpenSettings() else onAssist() })
+                        onIgnoreSource?.let { ignore ->
+                            DropdownMenuItem(text = { Text("忽略此来源") }, onClick = { more = false; ignore() })
                         }
-                    } else {
-                        Button(
-                            onClick = onStopClosurePick,
-                            modifier = Modifier.testTag("lead_stop_confirm_$index"),
-                        ) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("确认停接归属")
-                        }
-                        OutlinedButton(
-                            onClick = onBindMerchant,
-                            modifier = Modifier.testTag("lead_rebind_$index"),
-                        ) {
-                            Text("改绑商家")
-                        }
-                    }
-                } else {
-                    Button(
-                        onClick = if (lead.merchantId == null) onBindMerchant else onConvert,
-                        modifier = Modifier.testTag("lead_convert_$index"),
-                    ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (lead.merchantId == null) "绑定商家" else "转为开团活动")
-                    }
-                    if (lead.merchantId != null) {
-                        OutlinedButton(
-                            onClick = onBindMerchant,
-                            modifier = Modifier.testTag("lead_rebind_$index"),
-                        ) {
-                            Text("改绑商家")
-                        }
-                    }
-                    if (lead.slots.size > 1) {
-                        OutlinedButton(
-                            onClick = onBatchConvert,
-                            modifier = Modifier.testTag("lead_batch_$index"),
-                        ) {
-                            Text("批量勾选")
-                        }
+                        if (sourceName != null) DropdownMenuItem(text = { Text("屏蔽此群") },
+                            onClick = { more = false; onMuteGroup() })
                     }
                 }
-                if (onIgnoreSource != null) {
-                    TextButton(
-                        onClick = onIgnoreSource,
-                        modifier = Modifier.testTag("lead_ignore_source_$index"),
-                    ) {
-                        Text("忽略此来源")
-                    }
-                }
-                TextButton(
-                    onClick = onMuteGroup,
-                    modifier = Modifier.testTag("lead_mute_group_$index"),
-                ) {
-                    Text("屏蔽此群（不再捕获）")
-                }
-                TextButton(
-                    onClick = onDiscard,
-                    modifier = Modifier.testTag("lead_discard_$index"),
-                ) {
-                    Text("丢弃")
+                Spacer(Modifier.weight(1f))
+                Button(onClick = when {
+                    lead.merchantId == null -> onBindMerchant
+                    stopClosure -> onStopClosurePick
+                    lead.hasMultipleSlots -> onBatchConvert
+                    else -> onConvert
+                }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = androidx.compose.ui.graphics.Color(0xFF1E4938),
+                    contentColor = androidx.compose.ui.graphics.Color.White),
+                    modifier = Modifier.testTag(if (stopClosure) "lead_stop_confirm_$index" else "lead_convert_$index")) {
+                    Text(when {
+                        stopClosure -> "核对停接 ›"
+                        !supportsMealSlot || lead.hasMultipleSlots -> "核对场次 ›"
+                        else -> "补餐段 ›"
+                    })
                 }
             }
         }
@@ -1980,30 +1768,9 @@ private fun ActivityTimeline(
 ) {
     val nameById = merchants.associate { it.merchant.id to it.merchant.name }
     val channelsByMerchant = merchants.associate { it.merchant.id to it.channels }
-    val grouped = activities
-        .sortedBy { it.openAtEpochMillis ?: it.cutoffAtEpochMillis ?: it.pickupAtEpochMillis ?: it.createdAtEpochMillis }
-        .groupBy { activity ->
-            val anchor = activity.openAtEpochMillis
-                ?: activity.cutoffAtEpochMillis
-                ?: activity.pickupAtEpochMillis
-                ?: activity.createdAtEpochMillis
-            Instant.ofEpochMilli(anchor).atZone(zoneId).toLocalDate()
-        }
-
-    val today = Instant.ofEpochMilli(nowEpochMillis).atZone(zoneId).toLocalDate()
-
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        var flatIndex = 0
-        grouped.forEach { (date, dayActivities) ->
-            Text(
-                text = date.format(DAY_HEADER_FORMATTER) + if (date == today) " · 今天" else "",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
-            )
-            dayActivities.forEachIndexed { idx, activity ->
-                ActivityCard(
+    Column {
+        activities.forEachIndexed { flatIndex, activity ->
+            ActivityCard(
                     index = flatIndex,
                     activity = activity,
                     merchantName = nameById[activity.merchantId] ?: "未知商家",
@@ -2037,11 +1804,7 @@ private fun ActivityTimeline(
                     onAddAlternative = { onAddAlternative(activity) },
                     onDismissForMeal = { onDismissForMeal(activity) },
                 )
-                if (idx < dayActivities.lastIndex) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                }
-                flatIndex += 1
-            }
+            if (flatIndex < activities.lastIndex) PaperDivider()
         }
     }
 }
@@ -2089,374 +1852,100 @@ private fun ActivityCard(
     var overflowOpen by remember(activity.id) { mutableStateOf(false) }
     val cardState = activity.cardState(nowEpochMillis)
     val cutoff = activity.cutoffAtEpochMillis
-    val minutesLeft = cutoff?.let { (it - nowEpochMillis) / 60_000L }
     val stage = ActivityStageRules.derive(activity, nowEpochMillis, zoneId)
-    val awaitingPickup = campus &&
-        ActivityStageRules.isAwaitingPickup(activity, nowEpochMillis, zoneId)
-    val backfill = activity.disposition != GroupBuyDisposition.JOINED &&
-        (stage == ActivityStage.CUTOFF || stage == ActivityStage.ENDED)
-    val providedNames = if (campus) activity.offeredPickupPointIds.mapNotNull { pickupPointName(it) } else emptyList()
-    val isUrgentCutoff = stage == ActivityStage.BOOKABLE && !activity.cutoffIsEstimated &&
-        minutesLeft != null && minutesLeft in 0..30 && activity.acceptsReminders && campus
-    val timeAndLocationLine = buildString {
-        if (cutoff != null) {
-            val cutoffLabel = if (activity.cutoffIsEstimated || activity.timeSource == TimeSource.HISTORY || activity.timeSource == TimeSource.ESTIMATE) {
-                "按规律截单"
-            } else {
-                "截单"
-            }
-            append("$cutoffLabel ${compactTimeText(cutoff, zoneId)}")
-        } else {
-            append(GroupBuyTimes.cutoffMissingLabel(activity.bookingState))
-        }
-        activity.pickupAtEpochMillis?.let {
-            append(if (campus) " · 取 " else " · 送 ")
-            append(compactTimeText(it, zoneId))
-        }
-        if (providedNames.isNotEmpty()) {
-            append(" · ")
-            append(providedNames.joinToString("、"))
-        }
+    val p = groupPaper()
+    val joined = activity.disposition == GroupBuyDisposition.JOINED
+    val pending = stage == ActivityStage.PENDING_VERIFICATION
+    val expired = stage == ActivityStage.CUTOFF || stage == ActivityStage.ENDED ||
+        (cutoff != null && cutoff <= nowEpochMillis)
+    val day = com.campuseats.storage.HomeGroupSummary.displayMealDate(activity, zoneId)
+    val today = Instant.ofEpochMilli(nowEpochMillis).atZone(zoneId).toLocalDate()
+    val date = when (day) {
+        today -> "今天"
+        today.plusDays(1) -> "明天"
+        else -> day?.format(DAY_HEADER_FORMATTER).orEmpty()
     }
-
-    // Q3 / Q6：普通列表用分组和分隔线，紧凑展示商家、餐次、地点、截单与一行真实摘要，右侧保留直接记录入口。
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 3.dp)
-            .testTag("activity_card_$index"),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ActivityFoodArt(activity, orders)
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = merchantName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (campus) {
-                        Text(
-                            text = activity.mealSlot?.displayName ?: "团餐",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            modifier = Modifier.testTag("activity_meal_${activity.id}"),
-                        )
-                    } else {
-                        Text(
-                            text = activity.title(orders),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (activity.isClosed) {
-                        Text(
-                            text = "已停接",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.error,
-                            maxLines = 1,
-                        )
-                    }
-                }
-
-                Text(
-                    text = timeAndLocationLine,
-                    style = MaterialTheme.typography.bodySmall.tabularNumerals(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = if (providedNames.isNotEmpty()) {
-                        Modifier.testTag("activity_pickup_label_${activity.id}")
-                    } else {
-                        Modifier
-                    },
-                )
-
-                if (activity.summary.isNotBlank()) {
-                    Text(
-                        text = activity.summary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                if (campus && providedNames.isEmpty()) {
-                    activity.pickupPointRaw?.takeIf { it.isNotBlank() }?.let { raw ->
-                        Text(
-                            text = "未匹配：$raw",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("activity_pickup_unmatched_${activity.id}"),
-                        )
-                    }
-                }
-
-                if (stage == ActivityStage.PENDING_VERIFICATION) {
-                    Text(
-                        text = if (ActivityStageRules.waitingForSupplement(activity)) "等待群里补充"
-                        else ActivityStage.PENDING_VERIFICATION.displayName,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.testTag("activity_pending_badge_${activity.id}"),
-                    )
-                }
-
-                if (activity.disposition == GroupBuyDisposition.JOINED) {
-                    Text(
-                        text = joinedCompactSummary(
-                            activity = activity,
-                            orders = orders,
-                            importedOrderIds = importedOrderIds,
-                            pickupPointName = pickupPointName,
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("joined_compact_summary_${activity.id}"),
-                    )
-                }
+    val locations = activity.offeredPickupPointIds.mapNotNull { pickupPointName(it) }.joinToString("、")
+    val quota = Regex("满 *([0-9]+) *单").find(activity.summary)?.groupValues?.get(1)
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp)
+        .testTag("activity_card_$index")) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            ActivityFoodArt(activity, orders, Modifier.size(46.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(merchantName, color = p.ink, fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val session = if (campus) date + (activity.mealSlot?.displayName ?: "团餐") else "线上团购"
+                Text(listOf(session, locations.ifBlank { activity.pickupPointRaw.orEmpty() })
+                    .filter { it.isNotBlank() }.joinToString(" · "), color = p.green, fontSize = 13.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("activity_pickup_label_${activity.id}"))
+                if (activity.summary.isNotBlank()) Text(activity.summary, color = p.muted, fontSize = 13.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (pending && ActivityStageRules.waitingForSupplement(activity)) Text("等待群里补充", color = p.muted)
+                if (joined) Text(joinedCompactSummary(activity, orders, importedOrderIds, pickupPointName),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, color = p.muted, fontSize = 12.sp)
             }
-
-            // 右侧主操作 + 极简更多菜单
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                val compactPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                if (stage == ActivityStage.PENDING_VERIFICATION && cardState != ActivityCardState.JOINED) {
-                    OutlinedButton(
-                        onClick = onClick,
-                        contentPadding = compactPadding,
-                        modifier = Modifier.heightIn(min = 32.dp),
-                    ) {
-                        Text("查看与核实", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            Column(horizontalAlignment = Alignment.End) {
+                if (activity.cutoffIsEstimated && cutoff != null) Text("按规律截单", color = p.muted, fontSize = 11.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(when {
+                        cutoff != null -> compactTimeText(cutoff, zoneId)
+                        quota != null -> "满 $quota 单"
+                        else -> GroupBuyTimes.cutoffMissingLabel(activity.bookingState)
+                    }, fontWeight = FontWeight.Bold, color = p.hot, fontSize = if (cutoff != null) 21.sp else 13.sp)
+                    if (!activity.cutoffIsEstimated && (cutoff != null || quota != null)) Text(" 截单", color = p.hot, fontSize = 11.sp)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val preview = cardState == ActivityCardState.UPCOMING_PREVIEW && !expired
+                    val label = when {
+                        joined -> "已跟团"
+                        pending -> "查看与核实"
+                        preview -> if (activity.followed) "设提醒" else "关注"
+                        expired -> "补记已下单"
+                        campus -> "我已下单"
+                        else -> "记跟团"
                     }
-                } else when (if (backfill) ActivityCardState.BOOKABLE else cardState) {
-                    ActivityCardState.UPCOMING_PREVIEW -> {
-                        if (!activity.followed) {
-                            FilledTonalButton(
-                                onClick = { onFollow(true) },
-                                contentPadding = compactPadding,
-                                modifier = Modifier
-                                    .heightIn(min = 32.dp)
-                                    .testTag("card_main_preview_follow_${activity.id}"),
-                            ) {
-                                Text("关注", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    val tag = when {
+                        joined -> "card_main_joined_"
+                        pending -> "verify_"
+                        preview -> "card_main_preview_reminder_"
+                        else -> "record_order_"
+                    }
+                    Text(label, color = p.green, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.background(if (joined) p.mint else p.yellow, RoundedCornerShape(10.dp))
+                            .clickable {
+                                when {
+                                    joined || pending -> onClick()
+                                    preview -> if (activity.followed) reminderDialogOpen = true else onFollow(true)
+                                    campus -> onJoinCampus(activity)
+                                    else -> orderDialogOpen = true
+                                }
+                            }.padding(horizontal = 7.dp, vertical = 7.dp).testTag(tag + activity.id))
+                    Box {
+                        Text("···", color = p.ink, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable { overflowOpen = true }.padding(7.dp)
+                                .testTag("activity_overflow_${activity.id}"))
+                        DropdownMenu(overflowOpen, { overflowOpen = false }) {
+                            @Composable fun action(title: String, click: () -> Unit) {
+                                DropdownMenuItem(text = { Text(title) }, onClick = { overflowOpen = false; click() })
                             }
-                        } else {
-                            FilledTonalButton(
-                                onClick = { reminderDialogOpen = true },
-                                contentPadding = compactPadding,
-                                modifier = Modifier
-                                    .heightIn(min = 32.dp)
-                                    .testTag("card_main_preview_reminder_${activity.id}"),
-                            ) {
-                                Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(13.dp))
-                                Spacer(Modifier.width(3.dp))
-                                Text("设提醒", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            if (!joined && !pending && !expired) {
+                                if (!isAlternative) action("加入备选", onAddAlternative)
+                                action("这次不考虑", onDismissForMeal)
                             }
+                            if (channelEntry != null) action("打开下单入口", onLaunchChannel)
+                            if (campus && ActivityStageRules.isAwaitingPickup(activity, nowEpochMillis, zoneId))
+                                action("确认取餐", onCompleteCampus)
+                            if (orders.isEmpty() && ActivityStageRules.shouldShowReceiptConfirm(activity, nowEpochMillis, zoneId))
+                                action("已收到货", onConfirmReceipt)
+                            if (preview) {
+                                action("设提醒") { reminderDialogOpen = true }
+                                if (activity.followed) action("取消关注") { onFollow(false) }
+                            }
+                            if (!joined) action("跳过") { onSetDisposition(GroupBuyDisposition.SKIPPED) }
+                            action("删除活动", onDelete)
                         }
                     }
-                    ActivityCardState.BOOKABLE -> {
-                        Button(
-                            onClick = {
-                                if (campus) onJoinCampus(activity) else orderDialogOpen = true
-                            },
-                            contentPadding = compactPadding,
-                            modifier = Modifier
-                                .heightIn(min = 32.dp)
-                                .testTag("record_order_${activity.id}"),
-                        ) {
-                            Text(
-                                text = if (backfill) "补记已下单" else "我已下单",
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                    ActivityCardState.JOINED -> {
-                        if (awaitingPickup) {
-                            FilledTonalButton(
-                                onClick = onCompleteCampus,
-                                contentPadding = compactPadding,
-                                modifier = Modifier
-                                    .heightIn(min = 32.dp)
-                                    .testTag("card_pickup_done_${activity.id}"),
-                            ) {
-                                Text("取餐完成", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                            }
-                        } else {
-                            FilledTonalButton(
-                                onClick = onClick,
-                                contentPadding = compactPadding,
-                                modifier = Modifier
-                                    .heightIn(min = 32.dp)
-                                    .testTag("card_main_joined_${activity.id}"),
-                            ) {
-                                Text("查看订单", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                            }
-                        }
-                    }
-                }
-                Box {
-                    IconButton(
-                        onClick = { overflowOpen = true },
-                        modifier = Modifier
-                            .size(28.dp)
-                            .testTag("activity_overflow_${activity.id}"),
-                    ) {
-                        Icon(
-                            Icons.Default.MoreVert,
-                            contentDescription = "更多操作",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = overflowOpen,
-                        onDismissRequest = { overflowOpen = false },
-                    ) {
-                        if (activity.disposition != GroupBuyDisposition.JOINED) {
-                            DropdownMenuItem(
-                                text = { Text("跳过") },
-                                onClick = {
-                                    overflowOpen = false
-                                    onSetDisposition(GroupBuyDisposition.SKIPPED)
-                                },
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text("删除活动") },
-                            onClick = {
-                                overflowOpen = false
-                                onDelete()
-                            },
-                            modifier = Modifier.testTag("delete_activity_${activity.id}"),
-                        )
-                    }
-                }
-            }
-        }
-
-        // 次级行：紧凑呈现本餐备选、这次不考虑、渠道入口或确认收货；FlowRow 保证 320dp 窄屏与大字号自动换行不截断。
-        val showMealActions = activity.disposition != GroupBuyDisposition.JOINED &&
-            stage != ActivityStage.PENDING_VERIFICATION &&
-            !backfill
-        val showSubRow = isUrgentCutoff || showMealActions ||
-            (cardState == ActivityCardState.UPCOMING_PREVIEW && activity.disposition != GroupBuyDisposition.JOINED) ||
-            (!backfill && orders.isEmpty() && ActivityStageRules.shouldShowReceiptConfirm(activity, nowEpochMillis, zoneId)) ||
-            (channelEntry != null && cardState == ActivityCardState.UPCOMING_PREVIEW)
-        if (showSubRow) {
-            FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 44.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (isUrgentCutoff) {
-                    Text(
-                        text = "$minutesLeft 分钟后截单",
-                        style = MaterialTheme.typography.labelSmall.tabularNumerals(),
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-
-                if (showMealActions) {
-                    Text(
-                        text = if (isAlternative) "已备选" else "加入备选",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isAlternative) {
-                            MaterialTheme.colorScheme.secondary
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                        modifier = Modifier
-                            .clickable(onClick = onAddAlternative)
-                            .testTag("add_alternative_${activity.id}"),
-                    )
-                    Text(
-                        text = "这次不考虑",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .clickable(onClick = onDismissForMeal)
-                            .testTag("dismiss_for_meal_${activity.id}"),
-                    )
-                }
-                if (channelEntry != null && (
-                    cardState == ActivityCardState.UPCOMING_PREVIEW ||
-                        activity.channelChoice is com.campuseats.storage.ActivityChannelChoice.Custom
-                    )
-                ) {
-                    val prefix = if (activity.channelChoice is com.campuseats.storage.ActivityChannelChoice.Custom) {
-                        "本场入口："
-                    } else {
-                        "原渠道："
-                    }
-                    Text(
-                        text = "$prefix${channelEntry.displayTitle()}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .clickable { onLaunchChannel() }
-                            .padding(vertical = 2.dp)
-                            .testTag("activity_channel_${activity.id}"),
-                    )
-                }
-                if (!backfill && orders.isEmpty() && ActivityStageRules.shouldShowReceiptConfirm(activity, nowEpochMillis, zoneId)) {
-                    Text(
-                        text = "已收到货",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .clickable { onConfirmReceipt() }
-                            .padding(vertical = 2.dp)
-                            .testTag("confirm_receipt_${activity.id}"),
-                    )
-                }
-                if (cardState == ActivityCardState.UPCOMING_PREVIEW && activity.disposition != GroupBuyDisposition.JOINED) {
-                    Text(
-                        text = "跳过",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .clickable { onSetDisposition(GroupBuyDisposition.SKIPPED) }
-                            .padding(vertical = 2.dp)
-                            .testTag("skip_activity_${activity.id}"),
-                    )
                 }
             }
         }

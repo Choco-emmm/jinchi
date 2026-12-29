@@ -1,5 +1,13 @@
 package com.campuseats.ui.groupbuy
 
+import androidx.compose.runtime.*
+import androidx.compose.material3.*
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
+import com.campuseats.storage.MealBookingWindow
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -76,100 +84,64 @@ private val COMPACT_TIME_FORMATTER: java.time.format.DateTimeFormatter =
 internal fun compactTimeText(epochMillis: Long, zoneId: ZoneId): String =
     java.time.Instant.ofEpochMilli(epochMillis).atZone(zoneId).format(COMPACT_TIME_FORMATTER)
 
-/**
- * Q14 开团黑板：仅在存在临近截单活动时渲染，无紧急活动时直接读列表不占首屏高度。
- */
-@Composable
-internal fun GroupBuyChalkboard(
-    urgentActivities: List<GroupBuyActivity>,
-    merchantNames: Map<String, String>,
-    pickupPointName: (String?) -> String?,
-    zoneId: ZoneId,
-    nowEpochMillis: Long,
-    onOpenActivity: (GroupBuyActivity) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val first = urgentActivities.firstOrNull() ?: return
-    val semantic = LocalSemanticColors.current
-    val cutoff = first.cutoffAtEpochMillis ?: return
-    val minutesLeft = ((cutoff - nowEpochMillis) / 60_000L).coerceAtLeast(0L)
-    val merchantName = merchantNames[first.merchantId] ?: "团餐商家"
-    val shape = RoundedCornerShape(10.dp)
-    val pointsText = if (first.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL) {
-        first.offeredPickupPointIds.mapNotNull(pickupPointName).take(2).joinToString("、")
-    } else {
-        ""
-    }
-    val today = java.time.Instant.ofEpochMilli(nowEpochMillis).atZone(zoneId).toLocalDate().toEpochDay()
-    val mealDay = first.mealDateEpochDay?.let { day ->
-        when (day - today) {
-            0L -> "今天"
-            1L -> "明天"
-            else -> java.time.LocalDate.ofEpochDay(day).let { "${it.monthValue}月${it.dayOfMonth}日" }
-        }
-    }.orEmpty()
-    val meal = mealDay + (first.mealSlot?.displayName ?: "团餐")
-    val countdown = if (minutesLeft == 0L) "即将截单" else "还有 $minutesLeft 分钟截单"
+internal class GroupPaper(dark: Boolean) {
+    val paper = if (dark) Color(0xFF241F1A) else Color(0xFFFFF8E9)
+    val card = if (dark) Color(0xFF322B24) else Color(0xFFFFFDF6)
+    val line = if (dark) Color(0xFF62503E) else Color(0xFFDECCB1)
+    val ink = if (dark) Color(0xFFFFF2D6) else Color(0xFF322214)
+    val muted = if (dark) Color(0xFFD2B99E) else Color(0xFF795F49)
+    val green = if (dark) Color(0xFFACDCB5) else Color(0xFF20543C)
+    val hot = if (dark) Color(0xFFFF936C) else Color(0xFFB5370D)
+    val yellow = if (dark) Color(0xFF523E1E) else Color(0xFFFFEDB4)
+    val mint = if (dark) Color(0xFF2B4333) else Color(0xFFE1EDDA)
+}
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(bottom = 3.dp),
-    ) {
-        // 底部硬边偏移，复现 follow.html 的手账黑板质感
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(y = 3.dp)
-                .clip(shape)
-                .background(semantic.chalkboardBorder),
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(semantic.chalkboard)
-                .border(BorderStroke(1.5.dp, semantic.chalkboardBorder), shape)
-                .clickable { onOpenActivity(first) }
-                .padding(horizontal = 10.dp, vertical = 6.dp)
-                .testTag("group_chalkboard"),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "$meal · $countdown",
-                        style = MaterialTheme.typography.labelMedium.tabularNumerals(),
-                        color = semantic.onChalkboard,
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            compactTimeText(cutoff, zoneId),
-                            style = MaterialTheme.typography.headlineMedium.tabularNumerals(),
-                            fontSize = 30.sp,
-                            lineHeight = 34.sp,
-                            fontWeight = FontWeight.Black,
-                            color = semantic.chalkboardAccent,
-                        )
-                        if (urgentActivities.size > 1) {
-                            Text(
-                                "共 ${urgentActivities.size} 场",
-                                modifier = Modifier.padding(start = 8.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = semantic.onChalkboard,
-                            )
-                        }
-                    }
-                }
-                ActivityFoodArt(activity = first, modifier = Modifier.size(54.dp))
-            }
-            Text(
-                listOf(merchantName, pointsText).filter(String::isNotBlank).joinToString(" · "),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = semantic.onChalkboard,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+@Composable
+internal fun groupPaper(): GroupPaper {
+    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+    return remember(dark) { GroupPaper(dark) }
+}
+
+@Composable
+internal fun PaperDivider(notches: Boolean = false) {
+    val p = groupPaper()
+    Spacer(Modifier.fillMaxWidth().height(1.dp).drawBehind {
+        drawLine(p.line, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())))
+        if (notches) for (x in listOf(0f, size.width)) {
+            drawCircle(p.line, 9.dp.toPx(), Offset(x, 0f))
+            drawCircle(p.paper, 8.dp.toPx(), Offset(x, 0f))
+        }
+    })
+}
+
+@Composable
+internal fun PaperButton(onClick: () -> Unit, modifier: Modifier = Modifier,
+                         content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    val edge = Color(0xFF312113)
+    val shape = RoundedCornerShape(14.dp)
+    Button(onClick = onClick, shape = shape, border = BorderStroke(1.5.dp, edge),
+        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6838), contentColor = edge),
+        modifier = modifier.padding(bottom = 2.dp).drawBehind {
+            drawRoundRect(edge, topLeft = Offset(0f, 2.dp.toPx()), size = size,
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx()))
+        }, content = content)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CutoffRuleSheet(activity: GroupBuyActivity, zone: ZoneId,
+                             dismiss: () -> Unit, save: (Int) -> Unit) {
+    var time by remember(activity.id) {
+        mutableStateOf(activity.cutoffAtEpochMillis?.let { compactTimeText(it, zone) }.orEmpty())
+    }
+    ModalBottomSheet(onDismissRequest = dismiss, containerColor = groupPaper().paper) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("改截单规律", style = MaterialTheme.typography.titleLarge)
+            Text("${activity.mealSlot?.displayName.orEmpty()} · 只更新按规律推算的场次，群里明确的截单时间保持不变。")
+            OutlinedTextField(time, { time = it }, singleLine = true, label = { Text("截单时间 HH:mm") })
+            val minute = MealBookingWindow.parseMinute(time)
+            Button(onClick = { minute?.let(save) }, enabled = minute != null) { Text("保存并重算") }
         }
     }
 }
