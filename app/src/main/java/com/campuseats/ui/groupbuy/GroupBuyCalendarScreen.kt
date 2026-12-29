@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.campuseats.storage.*
+import com.campuseats.ui.theme.WarmPaperPalette
 import java.time.LocalDate
 import java.time.ZoneId
 import androidx.compose.ui.draw.drawWithContent
@@ -38,17 +39,17 @@ internal fun CalendarFullScreenLink(online: Boolean) {
 }
 
 internal class CalendarColors(dark: Boolean) {
-    val ink = if (dark) Color(0xFFFFF2D6) else Color(0xFF322214)
-    val paper = if (dark) Color(0xFF241F1A) else Color(0xFFFFF8E9)
-    val card = if (dark) Color(0xFF322B24) else Color(0xFFFFFDF6)
-    val line = if (dark) Color(0xFF62503E) else Color(0xFFDECCB1)
-    val muted = if (dark) Color(0xFFD2B99E) else Color(0xFF795F49)
-    val green = if (dark) Color(0xFFACDCB5) else Color(0xFF20543C)
-    val hot = if (dark) Color(0xFFFF936C) else Color(0xFFB5370D)
-    val pale = if (dark) Color(0xFF523E1E) else Color(0xFFFFEDB4)
-    val gold = Color(0xFFFFCE4D)
-    val orange = Color(0xFFFF6838)
-    val darkInk = Color(0xFF322214)
+    val ink = if (dark) WarmPaperPalette.InkDark else WarmPaperPalette.InkLight
+    val paper = if (dark) WarmPaperPalette.PaperDark else WarmPaperPalette.PaperLight
+    val card = if (dark) WarmPaperPalette.CardDark else WarmPaperPalette.CardLight
+    val line = if (dark) WarmPaperPalette.LineDark else WarmPaperPalette.LineLight
+    val muted = if (dark) WarmPaperPalette.MutedDark else WarmPaperPalette.MutedLight
+    val green = if (dark) WarmPaperPalette.GreenDark else WarmPaperPalette.GreenLight
+    val hot = if (dark) WarmPaperPalette.HotDark else WarmPaperPalette.HotLight
+    val pale = if (dark) WarmPaperPalette.PaleDark else WarmPaperPalette.PaleLight
+    val gold = WarmPaperPalette.Gold
+    val orange = WarmPaperPalette.Orange
+    val darkInk = WarmPaperPalette.InkLight
 }
 
 @Composable

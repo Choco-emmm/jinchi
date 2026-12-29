@@ -3,6 +3,7 @@ package com.campuseats.ui.pantry
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -83,9 +84,10 @@ class PantrySpaceFilterUiTest {
     fun emptyState_keepsAddAndImportActionsAvailable() {
         mount(stock = emptyList())
 
-        // 空状态提示存在，但不遮挡 / 禁用手动录入与截图入库入口。
+        // 空状态提示存在，但不遮挡 / 禁用手动录入与截图入库入口（截图入库收在「更多」面板内）。
         composeRule.onNodeWithTag("pantry_empty_state").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_add_button").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("更多").performClick()
         composeRule.onNodeWithTag("pantry_import_button").assertIsDisplayed()
     }
 

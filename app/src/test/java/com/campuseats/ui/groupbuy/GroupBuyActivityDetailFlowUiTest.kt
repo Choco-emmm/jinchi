@@ -86,7 +86,7 @@ class GroupBuyActivityDetailFlowUiTest {
         openAtEpochMillis = now - 3_600_000L,
         cutoffAtEpochMillis = now + 3_600_000L,
         cutoffIsEstimated = false,
-        pickupAtEpochMillis = today.atTime(12, 0).atZone(zone).toInstant().toEpochMilli(),
+        pickupAtEpochMillis = now + 7_200_000L,
         summary = "今日午餐双拼 · 加送例汤",
         isClosed = closed,
         disposition = disposition,
@@ -267,7 +267,7 @@ class GroupBuyActivityDetailFlowUiTest {
         mount(onlineActivity())
 
         composeRule.onNodeWithText("跟团订单（0）").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("detail_add_order").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("detail_bottom_add_order").assertIsDisplayed()
         composeRule.onNodeWithText("记跟团订单").assertIsDisplayed()
         composeRule.onNodeWithText("暂无跟团订单，点下方记跟团订单可记录商品明细、订单截图或预计收货日。")
             .performScrollTo()
@@ -330,7 +330,7 @@ class GroupBuyActivityDetailFlowUiTest {
         var savedDraft: GroupBuyOrderDraft? = null
         mount(onlineActivity(), orders = emptyList(), onSaveOrder = { savedDraft = it })
 
-        composeRule.onNodeWithTag("detail_add_order").performScrollTo().performClick()
+        composeRule.onNodeWithTag("detail_bottom_add_order").performClick()
         composeRule.onNodeWithTag("order_item_name_0").performTextInput("贝果")
         composeRule.onNodeWithTag("order_item_price_0").performTextInput("9")
         // 取消：不产生保存草稿。

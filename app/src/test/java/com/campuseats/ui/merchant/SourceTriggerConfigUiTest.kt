@@ -106,5 +106,6 @@ class SourceTriggerConfigUiTest {
                 },
             )
         }
+        composeRule.scrollAndClickTag("merchant_detail_tab_notes")
     }
 }

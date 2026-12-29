@@ -1317,6 +1317,7 @@ private fun SegmentTabRow(
                     },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                     )
                     if (candidate == ActivityListSegment.PENDING_VERIFICATION && pendingCount > 0) {
                         Text(pendingCount.toString(), color = groupPaper().hot, fontSize = 10.sp,

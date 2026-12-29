@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -150,9 +151,6 @@ class PantryScreenshotImportUiTest {
     private fun enableVision() {
         configureVision()
         composeRule.waitForIdle()
-        composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodes(hasText("截图识别")).fetchSemanticsNodes().isNotEmpty()
-        }
     }
 
     private class ImagePicker : ActivityResultRegistry(), ActivityResultRegistryOwner {
@@ -176,6 +174,11 @@ class PantryScreenshotImportUiTest {
         }
     }
 
+    private fun openMoreSheet() {
+        composeRule.onNodeWithContentDescription("更多").performClick()
+        composeRule.waitForTag("pantry_import_button")
+    }
+
     private fun openPantry() {
         composeRule.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
@@ -183,7 +186,7 @@ class PantryScreenshotImportUiTest {
             }
         }
         composeRule.waitForTag("tab_PANTRY").performClick()
-        composeRule.waitForTag("pantry_import_button")
+        composeRule.waitForTag("pantry_add_button")
     }
 
     @Test
@@ -191,6 +194,7 @@ class PantryScreenshotImportUiTest {
         openPantry()
         enableVision()
         composeRule.onNodeWithTag("pantry_partition_history").performClick()
+        openMoreSheet()
         click("pantry_import_button")
         composeRule.onNodeWithTag("pantry_import_cancel").assertDoesNotExist()
         composeRule.runOnIdle { picker.finish(null) }
@@ -206,10 +210,12 @@ class PantryScreenshotImportUiTest {
             container.preferencesRepository.markVisionPrivacyAcknowledged()
         }
         openPantry()
-        // EntryDisabled 时识图入口保持可点击并弹出引导；手动入库入口不受影响。
-        composeRule.waitForTag("pantry_import_open_ai_settings").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("pantry_import_button").assertIsEnabled()
-        composeRule.onNodeWithTag("pantry_add_button").performScrollTo().performClick()
+        // EntryDisabled 时识图入口收在「更多」面板内，保持可点击并弹出引导；手动入库入口不受影响。
+        openMoreSheet()
+        composeRule.onNodeWithTag("pantry_import_button").assertIsEnabled().performClick()
+        composeRule.waitForTag("vision_guide_open_settings").assertIsDisplayed()
+        composeRule.onNodeWithTag("vision_guide_later").performClick()
+        composeRule.onNodeWithTag("pantry_add_button").performClick()
         composeRule.waitForTag("pantry_name_input").assertExists()
         assertThat(picker.pending).isNull()
     }
@@ -218,7 +224,7 @@ class PantryScreenshotImportUiTest {
     fun manualEntryKeepsPrivateSourceWhenAppendingAMatchedScreenshot() {
         openPantry()
         enableVision()
-        composeRule.onNodeWithTag("pantry_add_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("pantry_add_button").performClick()
         composeRule.waitForTag("pantry_name_input").performTextInput("核桃")
         assertThat(picker.pending).isNull()
         composeRule.onNodeWithTag("pantry_source_label_input")
@@ -233,7 +239,7 @@ class PantryScreenshotImportUiTest {
         composeRule.waitForTag("pantry_import_name_1").assertTextContains("吐司")
         composeRule.onNodeWithTag("pantry_source_label_input").assertTextContains("老妈寄的")
         click("pantry_save_button")
-        composeRule.waitForText("食品柜 2")
+        composeRule.waitForText("2 件 · 2 批")
         val items = allItems()
         assertThat(items.map { it.itemName }).containsExactly("核桃", "吐司")
         items.forEach {
@@ -247,9 +253,6 @@ class PantryScreenshotImportUiTest {
     fun pickedScreenshotPrefillsOnceAndRetryKeepsEditsWithoutDuplicateBatches() {
         configureVision()
         openPantry()
-        composeRule.waitUntil(5_000L) {
-            composeRule.onAllNodes(hasText("截图识别")).fetchSemanticsNodes().isNotEmpty()
-        }
         l2.response = Result.success(
             """{"items":[{"name":"贝果","quantity":2,"unitPriceCents":1200}]}""",
         )
@@ -270,11 +273,11 @@ class PantryScreenshotImportUiTest {
         composeRule.onNodeWithText("识别异常；可重试或继续手动填写。").assertDoesNotExist()
         composeRule.onNodeWithTag("pantry_import_name_0").assertTextContains("红豆贝果")
         click("pantry_import_confirm")
-        composeRule.waitForText("食品柜 2")
+        composeRule.waitForText("3 件 · 2 批")
 
         click("tab_GROUP_BUYS")
         click("tab_PANTRY")
-        composeRule.waitForText("食品柜 2")
+        composeRule.waitForText("3 件 · 2 批")
         pickAndCheckFirstRow("content://demo/second", "吐司")
         click("pantry_import_confirm")
         composeRule.waitForText("这张截图里的商品还有在库记录，没有重复添加；可编辑现有条目，或在现货列表把这张截图对应的全部批次删除后再重新识别")
@@ -283,7 +286,8 @@ class PantryScreenshotImportUiTest {
     }
 
     private fun pickAndCheckFirstRow(uri: String, expectedName: String) {
-        composeRule.waitForTag("pantry_import_button").performScrollTo().assertIsDisplayed().assertIsEnabled()
+        openMoreSheet()
+        composeRule.waitForTag("pantry_import_button").assertIsDisplayed().assertIsEnabled()
             .performClick()
         composeRule.runOnIdle { picker.finish(uri) }
         composeRule.waitForTag("pantry_import_confirm")

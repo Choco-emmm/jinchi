@@ -126,7 +126,7 @@ class PendingVerificationSegmentUiTest {
         rule.onNodeWithTag("segment_PENDING_VERIFICATION").assertIsDisplayed()
         rule.onNodeWithTag("segment_HISTORY").assertIsDisplayed()
         rule.onNodeWithTag("segment_ALL").assertDoesNotExist()
-        rule.onNodeWithTag("pending_count").assertIsDisplayed()
+        rule.onNodeWithTag("pending_count", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test

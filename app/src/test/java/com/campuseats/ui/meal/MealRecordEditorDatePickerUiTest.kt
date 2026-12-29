@@ -76,7 +76,7 @@ class MealRecordEditorDatePickerUiTest {
         composeRule.waitForTag("meal_time_picker").assertIsDisplayed()
         composeRule.onNodeWithTag("meal_time_confirm").performClick()
 
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
         assertThat(saved).isNotNull()
         // 时间选择器只保留到时、分，秒数归零；本地日期时间不应回退一天。
         val expected = Instant.ofEpochMilli(now).atZone(zone)

@@ -66,7 +66,7 @@ internal fun PaperHistory(
             wishes.any { it.tracked.merchantId == item.merchantId && it.tracked.itemName.trim() == item.itemName.trim() } -> "想买"
             else -> null
         }
-        Row(Modifier.fillMaxWidth().clickable { detail = batches }.padding(vertical = 8.dp),
+        Row(Modifier.fillMaxWidth().testTag("pantry_card_${item.id}").clickable { detail = batches }.padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             FoodArtImage(item.foodArtInput(), Modifier.size(48.dp))
             Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
@@ -137,7 +137,7 @@ internal fun PaperHistory(
                     want(TrackedItemDraft(merchantId = merchant, itemName = item.itemName, tag = TrackedItemTag.WANT_TO_TRY))
                     detail = emptyList()
                 }) { Text("加入想买") }
-                TextButton({ staple(item); detail = emptyList() }) { Text("加入常回购") }
+                TextButton({ staple(item); detail = emptyList() }, Modifier.testTag("pantry_staple_${item.id}")) { Text("加入常回购") }
             }
             Primary("补货入库", Modifier.fillMaxWidth()) { restock(item); detail = emptyList() }
         }

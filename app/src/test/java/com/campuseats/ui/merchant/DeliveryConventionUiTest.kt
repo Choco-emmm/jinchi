@@ -108,5 +108,6 @@ class DeliveryConventionUiTest {
                 },
             )
         }
+        composeRule.scrollAndClickTag("merchant_detail_tab_notes")
     }
 }

@@ -216,9 +216,10 @@ fun MealRecordEditorScreen(
         MealItemChips.parseEntry(draftText).forEach { name -> addLine(name) }
         draftText = ""
     }
+    val initialMerchantId = remember(baseKey) { existing?.merchantId ?: prefill?.merchantId }
     var stallText by remember(baseKey) { mutableStateOf(baseStall.orEmpty()) }
     androidx.compose.runtime.LaunchedEffect(boundMerchantId, showStallField) {
-        if (!showStallField && boundMerchant != null) stallText = ""
+        if (!showStallField && boundMerchantId != initialMerchantId) stallText = ""
     }
     var couponText by remember(baseKey) { mutableStateOf(baseCoupon.orEmpty()) }
     var reviewText by remember(baseKey) { mutableStateOf(baseReview.orEmpty()) }
@@ -360,7 +361,9 @@ fun MealRecordEditorScreen(
                     merchantId = boundMerchantId,
                     merchantNameSnapshot = snapshotText.trim().takeIf { it.isNotEmpty() },
                         placeId = if (boundMerchantId == (existing?.merchantId ?: prefill?.merchantId)) basePlaceId else boundMerchant?.placeId,
-                        stall = stallText.trim().takeIf { showStallField && it.isNotEmpty() },
+                        stall = stallText.trim().takeIf {
+                            (showStallField || boundMerchantId == initialMerchantId) && it.isNotEmpty()
+                        },
                     channelEntryId = channelId,
                     eatenAtEpochMillis = eatenAt,
                     mealSlot = mealSlot,

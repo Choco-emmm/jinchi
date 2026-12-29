@@ -106,7 +106,7 @@ class PantryBatchingUiTest {
         composeRule.onNodeWithTag("pantry_inflight_card_o-2").assertIsDisplayed()
 
         composeRule.onNodeWithTag("pantry_partition_want").performClick()
-        composeRule.onNodeWithTag("replenishment_header").assertIsDisplayed()
+        composeRule.onNodeWithText("想尝试  1 件").assertIsDisplayed()
         composeRule.onNodeWithText("想尝鲜奶").assertIsDisplayed()
 
         composeRule.onNodeWithTag("pantry_partition_history").performClick()
@@ -118,14 +118,17 @@ class PantryBatchingUiTest {
         mount()
 
         composeRule.onNodeWithTag("pantry_group_a").assertIsDisplayed()
-        // 组头部汇总文案为单一节点，避免与批次卡片上的到期日文案重复命中。
-        composeRule.onNodeWithText("共 5 袋 · 2 批 · 5 天后到期", substring = true).assertIsDisplayed()
+        // 货架卡片分别展示总余量、批次数角标与最近到期日。
+        composeRule.onNodeWithTag("pantry_total_label_a", useUnmergedTree = true).assert(hasText("5 袋"))
+        composeRule.onNodeWithText("2 批 ›").assertIsDisplayed()
+        composeRule.onNodeWithText("5 天后到期").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_card_a").assertDoesNotExist()
         composeRule.onNodeWithTag("pantry_group_expand_a").performClick()
         composeRule.waitForCondition("批次面板展开") {
             composeRule.onNodeWithTag("pantry_batch_sheet").isDisplayed()
         }
         composeRule.onNodeWithTag("pantry_batch_sheet").assertIsDisplayed()
+        composeRule.onNodeWithText("共 5 袋 · 2 批", substring = true).assertIsDisplayed()
         // 展开后逐批数量 / 日期 / 价格可查。
         composeRule.onNodeWithTag("pantry_card_a").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_card_b").assertIsDisplayed()

@@ -41,10 +41,13 @@ class MerchantEditorLayoutUiTest {
             )
         }
         composeRule.onNodeWithTag("merchant_name_input").performTextInput("茶屋")
+        composeRule.onNodeWithText("渠道与位置").performScrollTo().performClick()
+        composeRule.onNodeWithText("位置 / 所属食堂").performScrollTo().performClick()
         composeRule.onNodeWithText("食堂档口").performScrollTo().performClick()
         composeRule.onNodeWithText("所属食堂").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("饮品店").performScrollTo().performClick()
         composeRule.onNodeWithText("所属食堂").assertDoesNotExist()
+        composeRule.onNodeWithText("完成").performClick()
         composeRule.onNodeWithTag("save_merchant_button").performClick()
         assertThat(saved?.linkStorefront).isTrue()
         assertThat(saved?.placeProposal).isNull()
@@ -65,13 +68,15 @@ class MerchantEditorLayoutUiTest {
             )
         }
 
-        // 对外资料 / 私人备注 / 菜单渠道三个分组标题就位（长表单滚动定位）。
-        composeRule.onNodeWithText("商家资料（对外展示）").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("私人备注（仅自己可见）").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("菜单与渠道（对外展示）").performScrollTo().assertIsDisplayed()
+        // 四张折叠分组卡片：基本资料 / 渠道入口 / 菜单与对外介绍 / 备注（私人备注独立分区）。
+        composeRule.onNodeWithText("基本资料").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("渠道入口").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("菜单与对外介绍").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("备注").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("默认不分享").performScrollTo().assertIsDisplayed()
 
-        composeRule.onNodeWithTag("merchant_name_input").performTextInput("吐司店")
-        composeRule.onNodeWithTag("merchant_notes").performTextInput("微辣就很辣")
+        composeRule.onNodeWithTag("merchant_name_input").performScrollTo().performTextInput("吐司店")
+        composeRule.onNodeWithTag("merchant_notes").performScrollTo().performTextInput("微辣就很辣")
 
         // 保存按钮固定在底部，不随长表单滚走。
         composeRule.onNodeWithTag("save_merchant_button").assertIsDisplayed()
@@ -125,9 +130,11 @@ class MerchantEditorLayoutUiTest {
         }
 
         composeRule.onNodeWithTag("merchant_name_input").assert(hasText("三饭"))
-        composeRule.onNodeWithTag("merchant_menu").assert(hasText("今日套餐"))
-        composeRule.onNodeWithTag("channel_0_target_input").assert(hasText("学校第三食堂"))
         composeRule.onNodeWithTag("merchant_source_hint").assert(hasText("来自群通知"))
+        composeRule.onNodeWithText("菜单与对外介绍").performScrollTo().performClick()
+        composeRule.onNodeWithTag("merchant_menu").performScrollTo().assert(hasText("今日套餐"))
+        composeRule.onNodeWithText("渠道与位置").performScrollTo().performClick()
+        composeRule.onNodeWithTag("channel_0_target_input").performScrollTo().assert(hasText("学校第三食堂"))
 
         // 仅名称即可保存；未保存前取消返回不写商家。
         composeRule.onNodeWithTag("save_merchant_button").performClick()

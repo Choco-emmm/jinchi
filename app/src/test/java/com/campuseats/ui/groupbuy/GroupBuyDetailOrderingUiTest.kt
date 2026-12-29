@@ -75,7 +75,7 @@ class GroupBuyDetailOrderingUiTest {
         openAtEpochMillis = now - 3_600_000L,
         cutoffAtEpochMillis = now + 3_600_000L,
         cutoffIsEstimated = false,
-        pickupAtEpochMillis = today.atTime(12, 10).atZone(zone).toInstant().toEpochMilli(),
+        pickupAtEpochMillis = now + 7_200_000L,
         summary = summary,
         isClosed = false,
         disposition = GroupBuyDisposition.PENDING,
@@ -223,13 +223,13 @@ class GroupBuyDetailOrderingUiTest {
             )
         }
 
-        composeRule.onNodeWithTag("activity_detail_channel").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_detail_channel").assertIsDisplayed()
         composeRule.onNodeWithText("打开接龙").assertIsDisplayed()
         composeRule.onNodeWithTag("activity_detail_channel").performClick()
         assertThat(launched).isEqualTo(jielongChannel)
         assertThat(joinedCalled).isFalse()
 
-        composeRule.onNodeWithText("我已下单，记到今日").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("我已下单").assertIsDisplayed()
     }
 
     @Test
@@ -265,7 +265,7 @@ class GroupBuyDetailOrderingUiTest {
             )
         }
 
-        composeRule.onNodeWithTag("activity_detail_contact_boss").performScrollTo().performClick()
+        composeRule.onNodeWithTag("activity_detail_contact_boss").performClick()
         composeRule.onNodeWithText("微信号：laowang_wx").assertIsDisplayed()
         composeRule.onNodeWithText("电话：13800138000").assertIsDisplayed()
         composeRule.onNodeWithText("加微信备注学校楼栋进群").assertIsDisplayed()
@@ -295,9 +295,10 @@ class GroupBuyDetailOrderingUiTest {
             )
         }
 
-        composeRule.onNodeWithTag("activity_detail_no_channel_hint").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("activity_open_merchant").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("activity_copy_merchant").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_detail_no_channel_hint").assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_detail_more").performClick()
+        composeRule.onNodeWithTag("activity_detail_more_merchant").assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_detail_more_copy_merchant").assertIsDisplayed()
     }
 
     @Test
@@ -342,9 +343,9 @@ class GroupBuyDetailOrderingUiTest {
             )
         }
 
-        composeRule.onNodeWithText("请选择要搜索的群").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("请选择要搜索的群").assertIsDisplayed()
         composeRule.onNodeWithTag("activity_detail_group_launch").assertDoesNotExist()
-        composeRule.onNodeWithTag("activity_group_choice_s2").performScrollTo().performClick()
+        composeRule.onNodeWithTag("activity_group_choice_s2").performClick()
         composeRule.onNodeWithTag("activity_detail_group_launch").assertIsDisplayed().performClick()
         assertThat(launched?.rawTarget).isEqualTo("黄焖鸡②群")
     }

@@ -105,7 +105,7 @@ class MealLineDetailsUiTest {
         composeRule.onNodeWithTag("meal_price_input").performScrollTo().performTextInput("30")
         composeRule.onNodeWithTag("meal_sentiment_NEUTRAL").performScrollTo().performClick()
         composeRule.onNodeWithTag("meal_review_input").performScrollTo().performTextInput("整餐一般")
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
 
         val draft = requireNotNull(saved)
         assertThat(draft.items).hasSize(2)
@@ -134,7 +134,7 @@ class MealLineDetailsUiTest {
         composeRule.onNodeWithTag("meal_line_edit_0").performScrollTo().performClick()
         composeRule.onNodeWithTag("meal_line_review_input").performScrollTo().performTextInput("米粒偏硬")
         composeRule.onNodeWithTag("meal_line_dialog_save").performClick()
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
 
         val line = requireNotNull(saved).items.single()
         assertThat(line.name).isEqualTo("白米饭")
@@ -164,7 +164,7 @@ class MealLineDetailsUiTest {
         mount({ saved = it }, existing = existing)
 
         composeRule.onNodeWithTag("meal_line_card_0").performScrollTo()
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
 
         val draft = requireNotNull(saved)
         val line = draft.items.single()

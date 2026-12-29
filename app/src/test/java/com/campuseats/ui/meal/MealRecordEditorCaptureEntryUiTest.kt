@@ -168,7 +168,7 @@ class MealRecordEditorCaptureEntryUiTest {
         composeRule.onNodeWithTag("capture_use_matched").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
         val draft = requireNotNull(saved)
         assertThat(draft.merchantId).isEqualTo(profile.merchant.id)
         assertThat(draft.paidPriceCents).isEqualTo(850)
@@ -204,7 +204,7 @@ class MealRecordEditorCaptureEntryUiTest {
         composeRule.onNodeWithTag("capture_use_matched").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
         val draft = requireNotNull(saved)
         // 人工已填的价格 / 短评不被识别结果覆盖；识别品名并入已有标签。
         assertThat(draft.paidPriceCents).isEqualTo(2000)
@@ -238,7 +238,7 @@ class MealRecordEditorCaptureEntryUiTest {
         composeRule.onNodeWithTag("capture_back").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
         val draft = requireNotNull(saved)
         assertThat(draft.paidPriceCents).isEqualTo(2000)
         assertThat(draft.reviewNote).isEqualTo("我的备注")

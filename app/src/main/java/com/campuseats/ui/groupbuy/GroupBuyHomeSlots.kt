@@ -230,7 +230,9 @@ internal fun rememberGroupBuyHomeSlots(
                     }
                 },
             ) { androidx.compose.material3.SnackbarHost(notices) }
+            val openCalendar = LocalGroupCalendarNavigator.current
             GroupBuysAndLeadsSection(
+                onOpenCalendar = openCalendar,
                 onUpdateCutoff = { act, minute ->
                     scope.launch {
                         runCatching {

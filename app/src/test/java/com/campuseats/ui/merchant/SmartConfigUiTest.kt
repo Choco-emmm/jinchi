@@ -56,6 +56,7 @@ class SmartConfigUiTest {
         ui.onNodeWithTag("tab_MERCHANTS").performClick()
         ui.waitForTag("merchant_card_$id")
         ui.onNodeWithTag("merchant_card_$id").performScrollTo().performClick()
+        ui.waitForTag("merchant_detail_tab_notes").performScrollTo().performClick()
         return id
     }
 
@@ -108,6 +109,7 @@ class SmartConfigUiTest {
         // 列表不再在每张商家卡上方插入重复提醒行。
         ui.onAllNodesWithTag("smart_shop_$id").assertCountEquals(0)
         ui.waitForTag("merchant_card_$id").performScrollTo().performClick()
+        ui.waitForTag("merchant_detail_tab_notes").performScrollTo().performClick()
         ui.waitForTag(SmartConfigTags.GUIDE_ANALYZE).assertExists()
         assertThat(client.calls).isEmpty()
         ui.waitForTag("merchant_detail_back").performSemanticsAction(SemanticsActions.OnClick)
@@ -140,6 +142,7 @@ class SmartConfigUiTest {
         ui.onNodeWithContentDescription("返回").performClick()
         ui.waitForTag("merchant_card_$id")
         ui.onNodeWithTag("merchant_card_$id").performScrollTo().performClick()
+        ui.waitForTag("merchant_detail_tab_notes").performScrollTo().performClick()
         ui.waitForText("近 7 天 5 条通知")
         ui.onNodeWithTag(SmartConfigTags.IGNORE).assertDoesNotExist()
     }

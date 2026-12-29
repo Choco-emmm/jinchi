@@ -143,17 +143,18 @@ class PantryNavRestockUiTest {
 
         // 消耗至耗尽：耗尽信号保留，批次进入历史。
         composeRule.waitForTag("pantry_consume_$ITEM_ID").performClick()
-        composeRule.waitForText("历史 1")
+        composeRule.waitForTag("pantry_empty_state")
 
         composeRule.onNodeWithTag("pantry_partition_history").performClick()
         composeRule.waitForTag("pantry_card_$ITEM_ID").assertIsDisplayed()
-        // 历史批次可加入常回购，也可发起补货。
-        composeRule.waitForTag("pantry_staple_$ITEM_ID").assertIsDisplayed()
+        // 历史批次行可直接补货；点进详情面板可加入常回购或补货入库。
         composeRule.onNodeWithTag("pantry_restock_$ITEM_ID").assertIsDisplayed()
-        composeRule.onNodeWithTag("pantry_restock_$ITEM_ID").performClick()
+        composeRule.onNodeWithTag("pantry_card_$ITEM_ID").performClick()
+        composeRule.waitForTag("pantry_staple_$ITEM_ID").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_restock_pantry-1").performClick()
         composeRule.waitForTag("pantry_editor_title").assert(hasText("补货入库"))
         composeRule.onNodeWithTag("pantry_save_button").performClick()
-        composeRule.waitForText("食品柜 1")
+        composeRule.waitForText("1 件 · 1 批")
         val rows = runBlocking { database.pantryItemDao().getAll() }
         val restocked = rows.single { it.id != ITEM_ID }
         assertThat(restocked.sourceOrderId).isNull()

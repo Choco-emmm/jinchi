@@ -124,7 +124,7 @@ class MealPhotoPreviewUiTest {
         composeRule.onNodeWithTag("meal_photo_delete_0").performScrollTo().performClick()
         composeRule.onNodeWithTag("meal_photo_delete_confirm").performClick()
         art.performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
         val draft = requireNotNull(saved)
         assertThat(draft.photoPaths).isEmpty()
         assertThat(draft.itemNames).isEqualTo(meal.itemNames)
@@ -161,7 +161,7 @@ class MealPhotoPreviewUiTest {
         composeRule.onAllNodesWithTag("meal_photo_1").assertCountEquals(0)
         composeRule.onNodeWithTag("meal_photo_0").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
         assertThat(requireNotNull(saved).photoPaths).containsExactly("/private/b.jpg")
     }
 
@@ -300,7 +300,7 @@ class MealPhotoPreviewUiTest {
         }
 
         composeRule.onNodeWithTag("meal_keep_source_photo").assertIsDisplayed()
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
         composeRule.waitForIdle()
 
         assertThat(port.importedUris).containsExactly("content://screenshot/order-1.png")
@@ -332,7 +332,7 @@ class MealPhotoPreviewUiTest {
         }
 
         composeRule.onNodeWithTag("meal_keep_source_photo").performClick()
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
         composeRule.waitForIdle()
 
         assertThat(port.importedUris).isEmpty()

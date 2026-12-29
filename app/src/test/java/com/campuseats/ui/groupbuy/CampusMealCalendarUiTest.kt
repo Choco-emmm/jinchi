@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.campuseats.storage.BookingState
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.GroupBuyActivity
@@ -133,7 +134,7 @@ class CampusMealCalendarUiTest {
 
         rule.onNodeWithTag("calendar_quick_今天").performClick()
         rule.onNodeWithTag("calendar_slot_BREAKFAST").performClick()
-        rule.onNodeWithTag("calendar_card_today").assertIsDisplayed()
+        rule.onNodeWithTag("calendar_card_today").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("calendar_card_tomorrow").assertDoesNotExist()
     }
 
@@ -149,10 +150,10 @@ class CampusMealCalendarUiTest {
         rule.onNodeWithTag("calendar_empty").assertIsDisplayed()
         rule.onNodeWithTag("calendar_mode_WEEK").performClick()
         rule.onNodeWithTag("campus_day_$today").performClick()
-        rule.onNodeWithTag("calendar_card_today").assertIsDisplayed()
+        rule.onNodeWithTag("calendar_card_today").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("calendar_card_later").assertDoesNotExist()
-        rule.onNodeWithTag("calendar_mode_MONTH").performClick()
-        rule.onNodeWithTag("campus_day_${today + 4}").performClick()
+        rule.onNodeWithTag("calendar_mode_MONTH").performScrollTo().performClick()
+        rule.onNodeWithTag("campus_day_${today + 4}").performScrollTo().performClick()
         rule.onNodeWithTag("calendar_card_later").assertExists()
         rule.onNodeWithTag("calendar_card_next").assertDoesNotExist()
         rule.onNodeWithTag("campus_cal_next").performClick()

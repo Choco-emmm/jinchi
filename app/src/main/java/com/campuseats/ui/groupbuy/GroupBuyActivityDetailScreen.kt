@@ -683,8 +683,11 @@ fun GroupBuyActivityDetailScreen(
                                     expanded = moreMenuExpanded,
                                     onDismissRequest = { moreMenuExpanded = false },
                                 ) {
-                                    DropdownMenuItem(text = { Text("来源与开团规律") },
-                                        onClick = { moreMenuExpanded = false; sourcesOpen = true })
+                                    DropdownMenuItem(
+                                        text = { Text("来源与开团规律") },
+                                        onClick = { moreMenuExpanded = false; sourcesOpen = true },
+                                        modifier = Modifier.testTag("activity_detail_more_source_info"),
+                                    )
                                     DropdownMenuItem(text = { Text("记一餐") },
                                         onClick = { moreMenuExpanded = false; logMeal() })
                                     if (activity.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL) {
@@ -807,6 +810,7 @@ fun GroupBuyActivityDetailScreen(
                     if (isCampus) {
                         CampusMealDetailBlock(
                             orders = orders,
+                            pointNameById = pointNameById,
                             onCheckInLegacyOrder = { checkInTarget = it },
                             onDeleteLegacyOrder = onDeleteOrder,
                         )
@@ -1386,6 +1390,7 @@ private fun DeliveryTimelineSection(
 @Composable
 private fun CampusMealDetailBlock(
     orders: List<GroupBuyOrder>,
+    pointNameById: Map<String, String>,
     onCheckInLegacyOrder: (GroupBuyOrder) -> Unit,
     onDeleteLegacyOrder: (GroupBuyOrder) -> Unit,
 ) {

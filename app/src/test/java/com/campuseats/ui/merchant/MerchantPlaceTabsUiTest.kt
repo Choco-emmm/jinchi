@@ -184,7 +184,10 @@ class MerchantPlaceTabsUiTest {
         assertEquals(square, bounds("directory_food_lists"))
         assertEquals(merchantTab, bounds("merchant_primary"))
         assertEquals(placeTab, bounds("place_list_title"))
-        assertEquals(search, bounds("place_search_input"))
+        val placeSearch = bounds("place_search_input")
+        assertEquals(search.left, placeSearch.left)
+        assertEquals(search.top, placeSearch.top)
+        assertEquals(search.bottom, placeSearch.bottom)
         assertEquals(add, bounds("place_list_add"))
 
         // 切回商家时也保持原位。

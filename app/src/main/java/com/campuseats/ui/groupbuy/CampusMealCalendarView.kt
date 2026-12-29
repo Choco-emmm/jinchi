@@ -17,6 +17,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.campuseats.storage.*
+import com.campuseats.ui.theme.WarmPaperPalette
+import java.time.LocalDate
 import java.time.ZoneId
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -90,7 +92,7 @@ internal fun CampusMealCalendarView(
         } else {
             CalendarGrid(day, todayEpochDay, false, "campus", { day = it }) { target ->
                 groups[target].orEmpty().take(3).forEach {
-                    Box(Modifier.size(6.dp).background(if (it.joinedCount > 0) Color(0xFF30805A) else c.orange,
+                    Box(Modifier.size(6.dp).background(if (it.joinedCount > 0) WarmPaperPalette.DotJoined else c.orange,
                         RoundedCornerShape(50)))
                 }
             }

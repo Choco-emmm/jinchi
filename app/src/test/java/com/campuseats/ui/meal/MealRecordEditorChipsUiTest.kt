@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.Merchant
@@ -85,7 +86,7 @@ class MealRecordEditorChipsUiTest {
         composeRule.onNodeWithTag("meal_items_input").performImeAction()
         assertChipLabel("炸鸡")
 
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
         assertThat(requireNotNull(saved).itemNames).containsExactly("可乐", "炸鸡").inOrder()
     }
 
@@ -98,7 +99,7 @@ class MealRecordEditorChipsUiTest {
             .performTextInput("番茄/炒蛋，")
         assertChipLabel("番茄/炒蛋")
 
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
         assertThat(requireNotNull(saved).itemNames).containsExactly("番茄/炒蛋")
     }
 
@@ -111,7 +112,7 @@ class MealRecordEditorChipsUiTest {
         composeRule.onNodeWithTag("meal_items_input").performTextInput("炸鸡,")
         composeRule.onNodeWithTag("meal_item_chip_delete_0").performClick()
 
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
         assertThat(requireNotNull(saved).itemNames).containsExactly("炸鸡")
     }
 
@@ -121,12 +122,12 @@ class MealRecordEditorChipsUiTest {
         mount({ saved = it })
 
         composeRule.onNodeWithTag("meal_items_input").performScrollTo().performTextInput("可乐,")
-        composeRule.onNodeWithTag("meal_item_chip_0").performClick()
+        composeRule.onNodeWithTag("meal_line_edit_0").performClick()
 
-        composeRule.onNodeWithTag("meal_items_input").performTextInput("柠檬水")
-        composeRule.onNodeWithTag("meal_items_input").performImeAction()
+        composeRule.onNodeWithTag("meal_line_name_input").performTextReplacement("柠檬水")
+        composeRule.onNodeWithTag("meal_line_dialog_save").performClick()
 
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
         assertThat(requireNotNull(saved).itemNames).containsExactly("柠檬水")
     }
 
@@ -140,7 +141,7 @@ class MealRecordEditorChipsUiTest {
         // 已选的「可乐」退出建议行，剩下「炸鸡」顶到索引 0
         composeRule.onNodeWithTag("meal_item_suggestion_0").performScrollTo().assertIsDisplayed()
 
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
         assertThat(requireNotNull(saved).itemNames).containsExactly("可乐")
     }
 
@@ -167,7 +168,7 @@ class MealRecordEditorChipsUiTest {
         composeRule.onNodeWithTag("meal_item_chip_0").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("meal_item_chip_1").performScrollTo().assertIsDisplayed()
 
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
         assertThat(requireNotNull(saved).itemNames).containsExactly("招牌菜A", "甜品B").inOrder()
     }
 }

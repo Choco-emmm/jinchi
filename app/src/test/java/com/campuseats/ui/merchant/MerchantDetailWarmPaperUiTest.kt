@@ -1,6 +1,7 @@
 package com.campuseats.ui.merchant
 
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -41,6 +42,7 @@ class MerchantDetailWarmPaperUiTest {
             name = "空白小店",
             stance = MerchantStance.TO_EXPLORE,
             supplyMode = SupplyMode.DELIVERY,
+            channels = emptyList(),
         )
         composeRule.setThemedContent {
             MerchantDetailScreen(
@@ -76,6 +78,7 @@ class MerchantDetailWarmPaperUiTest {
                     label = "美团",
                     rawTarget = "四川凉拌菜",
                     isPreferred = true,
+                    createdAtEpochMillis = 0L,
                 ),
             ),
         )
@@ -136,8 +139,10 @@ class MerchantDetailWarmPaperUiTest {
                 aiNotes = aiEnabled,
                 onAiNotes = { aiEnabled = it },
                 useAsListReasonSheet = { reason, dismiss ->
-                    reasonPassed = reason
-                    dismiss()
+                    LaunchedEffect(reason) {
+                        reasonPassed = reason
+                        dismiss()
+                    }
                 },
             )
         }
@@ -150,6 +155,7 @@ class MerchantDetailWarmPaperUiTest {
 
         composeRule.onNodeWithTag("merchant_legacy_review_hint").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("merchant_notes_use_as_reason").performScrollTo().performClick()
+        composeRule.waitForIdle()
         assertThat(reasonPassed).contains("鸡腿酱汁分装")
         assertThat(reasonPassed).contains("分量很足")
 
@@ -172,8 +178,10 @@ class MerchantDetailWarmPaperUiTest {
             pickupAtEpochMillis = now,
             summary = "脆皮鸡腿饭",
             isClosed = true,
-            disposition = GroupBuyDisposition.UNDECIDED,
+            disposition = GroupBuyDisposition.PENDING,
             manuallyEdited = false,
+            createdAtEpochMillis = now,
+            updatedAtEpochMillis = now,
         )
         composeRule.setThemedContent {
             MerchantActivityStrips(
@@ -199,6 +207,7 @@ class MerchantDetailWarmPaperUiTest {
                 name = "脆皮鸡腿饭",
                 aliases = emptyList(),
                 referencePriceCents = 1500,
+                createdAtEpochMillis = 0L,
                 updatedAtEpochMillis = 0L,
             ),
             variants = emptyList(),

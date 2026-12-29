@@ -53,6 +53,7 @@ class MerchantDetailBookingWindowUiTest {
             )
         }
 
+        composeRule.onNodeWithTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.onNodeWithTag("detail_booking_rules_add").performScrollTo().performClick()
         composeRule.onNodeWithTag("rule_dialog_slot_breakfast").performScrollTo().performClick()
         composeRule.onNodeWithTag("rule_dialog_offset_prev_day").performScrollTo().performClick()
@@ -85,6 +86,7 @@ class MerchantDetailBookingWindowUiTest {
             )
         }
 
+        composeRule.onNodeWithTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.onNodeWithTag("detail_booking_rules_add").performScrollTo().performClick()
         // No hand-typed HH:mm or 0/1 text inputs in the dialog.
         composeRule.onNodeWithTag("rule_dialog_open_input").assertDoesNotExist()
@@ -126,6 +128,7 @@ class MerchantDetailBookingWindowUiTest {
             )
         }
 
+        composeRule.onNodeWithTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.onNodeWithTag("detail_booking_rules_add").performScrollTo().performClick()
         // Default is 09:00 -> 11:00 same day.
         composeRule.waitForTag("rule_dialog_offset_same_day").assertIsSelected()
@@ -173,6 +176,7 @@ class MerchantDetailBookingWindowUiTest {
             )
         }
 
+        composeRule.onNodeWithTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.onNodeWithTag("detail_booking_rules_add").performScrollTo().performClick()
         composeRule.onNodeWithTag("rule_dialog_repeat_weekly").performClick()
         composeRule.onNodeWithTag("rule_dialog_weekday_1").performClick()
@@ -223,6 +227,7 @@ class MerchantDetailBookingWindowUiTest {
             )
         }
 
+        composeRule.onNodeWithTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.onNodeWithTag("detail_booking_rule_rule-seed_remove").performScrollTo().performClick()
 
         assertThat(saved).hasSize(1)
@@ -248,6 +253,7 @@ class MerchantDetailBookingWindowUiTest {
             )
         }
 
+        composeRule.onNodeWithTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.onNodeWithTag("detail_booking_rules_add").performScrollTo().performClick()
         composeRule.onNodeWithTag("rule_dialog_open_clear").performScrollTo().performClick()
         composeRule.onNodeWithTag("rule_dialog_cutoff_clear").performScrollTo().performClick()
@@ -293,6 +299,7 @@ class MerchantDetailBookingWindowUiTest {
             )
         }
 
+        composeRule.onNodeWithTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.onNodeWithTag("detail_booking_rules_add").performScrollTo().performClick()
         composeRule.onNodeWithTag("booking_rule_pickup_time").performScrollTo().performClick()
         composeRule.onNodeWithTag("rule_dialog_time_picker_toggle_input").performClick()
@@ -358,6 +365,7 @@ class MerchantDetailBookingWindowUiTest {
             )
         }
 
+        composeRule.onNodeWithTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.onNodeWithTag("detail_locked_rules_section").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("午餐 · 取餐 12:15", substring = true)
             .performScrollTo()

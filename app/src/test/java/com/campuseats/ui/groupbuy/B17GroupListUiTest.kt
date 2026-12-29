@@ -250,7 +250,7 @@ class B17GroupListUiTest {
         rule.onNodeWithText("待补资料").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("待核实活动").performScrollTo().assertIsDisplayed()
 
-        rule.onNodeWithTag("lead_multi").performClick()
+        rule.onNodeWithTag("lead_multi").performScrollTo().performClick()
         rule.onNodeWithTag("lead_select_0").performScrollTo().performClick()
         rule.onNodeWithTag("lead_select_1").performScrollTo().performClick()
         rule.onNodeWithTag("lead_batch_bar").performScrollTo().assertIsDisplayed()

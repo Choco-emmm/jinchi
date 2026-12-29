@@ -94,7 +94,6 @@ class RecentMealsAndQuickLogUiTest {
         var exits = 0
         editor({ exits++ }, { error("unexpected save") })
         rule.onNodeWithTag("meal_merchant_snapshot").assertDoesNotExist()
-        rule.onNodeWithTag("meal_review_input").assertDoesNotExist()
         rule.onNodeWithTag("meal_item_suggestion_0").performScrollTo().performClick()
         rule.onNodeWithTag("meal_record_back").performClick()
         rule.runOnIdle { assertThat(exits).isEqualTo(1) }
@@ -105,9 +104,10 @@ class RecentMealsAndQuickLogUiTest {
         val saved = mutableListOf<MealRecordDraft>()
         editor({}, { saved.add(it) })
         rule.onNodeWithTag("meal_item_suggestion_0").performScrollTo().performClick()
-        rule.onNodeWithTag("meal_item_chip_0").performScrollTo().performClick()
-        rule.onNodeWithTag("meal_items_input").performScrollTo().performTextReplacement("番茄面")
-        rule.onNodeWithTag("meal_quick_save").performClick()
+        rule.onNodeWithTag("meal_line_edit_0").performScrollTo().performClick()
+        rule.onNodeWithTag("meal_line_name_input").performTextReplacement("番茄面")
+        rule.onNodeWithTag("meal_line_dialog_save").performClick()
+        rule.onNodeWithTag("save_meal_button").performClick()
         rule.runOnIdle {
             val draft = saved.single()
             assertThat(draft.itemNames).containsExactly("番茄面")

@@ -114,6 +114,7 @@ class MerchantDetailOperatingProfileUiTest {
         }
 
         // 锁定规则区在上：发团规律说明只读展示。
+        composeRule.onNodeWithTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.onNodeWithTag("detail_locked_rules_section").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("发团规律说明").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("每天中午 12 点开团").performScrollTo().assertIsDisplayed()
@@ -161,6 +162,7 @@ class MerchantDetailOperatingProfileUiTest {
             )
         }
 
+        composeRule.onNodeWithTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.onNodeWithTag("detail_suspected_rules_section").performScrollTo().performClick()
         composeRule.onNodeWithTag("detail_suspected_clear_all").performScrollTo().performClick()
         composeRule.onNodeWithTag("detail_suspected_clear_confirm").performClick()
@@ -193,6 +195,7 @@ class MerchantDetailOperatingProfileUiTest {
             )
         }
 
+        composeRule.onNodeWithTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.onNodeWithTag("detail_suspected_rules_section").assertDoesNotExist()
     }
 
@@ -245,6 +248,7 @@ class MerchantDetailOperatingProfileUiTest {
             )
         }
 
+        composeRule.onNodeWithTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.onNodeWithTag("merchant_default_pickup_points").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("常用取餐点").performScrollTo().assertIsDisplayed()
         composeRule.onNode(
@@ -308,6 +312,7 @@ class MerchantDetailOperatingProfileUiTest {
             )
         }
 
+        composeRule.onNodeWithTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.onNodeWithText("取餐点（继承商家默认）：三饭").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("取餐点（本群单独指定）：南门").performScrollTo().assertIsDisplayed()
     }
@@ -349,6 +354,7 @@ class MerchantDetailOperatingProfileUiTest {
         composeRule.waitForTag("merchant_card_$merchantId")
         composeRule.waitForTag("merchant_card_$merchantId").performScrollTo().performClick()
 
+        composeRule.waitForTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.waitForTag("merchant_default_pickup_points")
         composeRule.onNodeWithTag("merchant_default_point_chip_${pp1.id}").performScrollTo().performClick()
 
