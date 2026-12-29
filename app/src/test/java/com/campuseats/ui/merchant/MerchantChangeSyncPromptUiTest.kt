@@ -128,7 +128,7 @@ class MerchantChangeSyncPromptUiTest {
             CampusEatsTheme {
                 if (manage.value) {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                        PendingRuleSyncSection(app.authorAccount, app.campusRuleSyncService, 0, {}, {}, { error(it) })
+                        PendingRuleSyncSection(app.authorAccount, app.campusRuleSyncService, 0, {}, {}, {})
                     }
                 } else {
                     SwipeDismissSnackbarHost(host)
