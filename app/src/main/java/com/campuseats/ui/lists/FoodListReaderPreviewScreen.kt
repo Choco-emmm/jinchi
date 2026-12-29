@@ -1,5 +1,13 @@
 package com.campuseats.ui.lists
 
+import com.campuseats.storage.PlaceKind
+import com.campuseats.storage.backup.ENTRY_KIND_PLACE
+import com.campuseats.campus.SavedEntryFavorite
+import com.campuseats.campus.SavedEntryFavoriteStore
+import com.campuseats.campus.SavedEntryKey
+import com.campuseats.campus.SavedEntryKind
+import com.campuseats.ui.merchant.SavedEntryActions
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -50,6 +58,7 @@ data class ReaderPreviewMerchant(
     val publicIntro: String,
     val recommendedDishName: String?,
     val recommendedDishPrice: String?,
+    val savedKind: SavedEntryKind = SavedEntryKind.MERCHANT,
 )
 
 /**
@@ -63,6 +72,7 @@ data class ReaderPreviewRecommendation(
     val subtitle: String,
     val priceText: String,
     val reason: String,
+    val savedKind: SavedEntryKind = SavedEntryKind.ITEM,
 )
 
 sealed interface ReaderPreviewEntry {
@@ -195,6 +205,11 @@ private fun RulePackMerchant.toReaderPreview(key: String): ReaderPreviewMerchant
     }
     return ReaderPreviewMerchant(
         key = key,
+        savedKind = when {
+            entryKind != ENTRY_KIND_PLACE -> SavedEntryKind.MERCHANT
+            placeKind == PlaceKind.STALL.code -> SavedEntryKind.STALL
+            else -> SavedEntryKind.PLACE
+        },
         name = name.trim(),
         supplyModeLabel = modeLabel,
         locationSummary = locationParts.joinToString(" · "),
@@ -215,6 +230,7 @@ private fun ListRecommendation.toReaderPreview(): ReaderPreviewRecommendation {
     return ReaderPreviewRecommendation(
         id = id,
         kindLabel = kindLabel,
+        savedKind = if (kind == ListRecommendation.KIND_PLACE) SavedEntryKind.PLACE else SavedEntryKind.ITEM,
         name = name.trim(),
         subtitle = subtitle,
         priceText = priceText.trim(),
@@ -234,6 +250,8 @@ fun FoodListReaderPreviewScreen(
     modifier: Modifier = Modifier,
     selectedMerchantKeys: Set<String>? = null,
     selectedRecommendationIds: Set<String>? = null,
+    savedEntryFavoriteStore: SavedEntryFavoriteStore? = null,
+    savedSourceId: String? = draft.id,
 ) {
     BackHandler(onBack = onExit)
 
@@ -394,18 +412,12 @@ fun FoodListReaderPreviewScreen(
                         )
                     }
                     items(group.items, key = { it.itemKey }) { entry ->
-                        when (entry) {
-                            is ReaderPreviewEntry.Merchant -> ReaderPreviewMerchantCard(entry.value)
-                            is ReaderPreviewEntry.Recommendation -> ReaderPreviewRecommendationCard(entry.value)
-                        }
+                        PreviewEntryCard(entry, savedEntryFavoriteStore, savedSourceId, model.title)
                     }
                 }
             } else {
                 items(model.orderedEntries, key = { it.itemKey }) { entry ->
-                    when (entry) {
-                        is ReaderPreviewEntry.Merchant -> ReaderPreviewMerchantCard(entry.value)
-                        is ReaderPreviewEntry.Recommendation -> ReaderPreviewRecommendationCard(entry.value)
-                    }
+                    PreviewEntryCard(entry, savedEntryFavoriteStore, savedSourceId, model.title)
                 }
             }
         }
@@ -521,5 +533,28 @@ private fun ReaderPreviewRecommendationCard(rec: ReaderPreviewRecommendation) {
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun PreviewEntryCard(
+    entry: ReaderPreviewEntry,
+    store: SavedEntryFavoriteStore?,
+    sourceId: String?,
+    title: String,
+) {
+    val (kind, id, name) = when (entry) {
+        is ReaderPreviewEntry.Merchant -> {
+            ReaderPreviewMerchantCard(entry.value)
+            Triple(entry.value.savedKind, entry.value.key, entry.value.name)
+        }
+        is ReaderPreviewEntry.Recommendation -> {
+            ReaderPreviewRecommendationCard(entry.value)
+            Triple(entry.value.savedKind, entry.value.id, entry.value.name)
+        }
+    }
+    if (store != null && !sourceId.isNullOrBlank() && id.isNotBlank() && name.isNotBlank()) {
+        val key = SavedEntryKey(kind, "food-list:$sourceId", id)
+        SavedEntryActions(store, SavedEntryFavorite(key, name, title.ifBlank { "未命名食单" }))
     }
 }

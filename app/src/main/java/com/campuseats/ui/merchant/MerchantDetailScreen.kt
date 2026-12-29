@@ -1,5 +1,12 @@
 package com.campuseats.ui.merchant
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import com.campuseats.campus.SavedEntryFavorite
+import com.campuseats.campus.SavedEntryFavoriteStore
+import com.campuseats.campus.SavedEntryTaste
+import com.campuseats.campus.localMerchantFavorite
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -221,6 +228,7 @@ fun MerchantDetailScreen(
     hasContacts: Boolean = false,
     shareAction: @Composable () -> Unit = {},
     membershipEntry: @Composable (MerchantProfile, Boolean) -> Unit = { _, _ -> },
+    savedEntryFavoriteStore: SavedEntryFavoriteStore? = null,
     joinFoodListSheet: @Composable (onDismiss: () -> Unit) -> Unit = {},
 ) {
     var showJoinSheet by remember { mutableStateOf(false) }
@@ -456,7 +464,7 @@ fun MerchantDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         SupplyModePill(profile.merchant.supplyMode)
-                        StancePill(profile.merchant.stance)
+                        if (savedEntryFavoriteStore == null) StancePill(profile.merchant.stance)
                         if (profile.merchant.isArchived) {
                             StatusPill(
                                 text = "已归档",
@@ -491,7 +499,14 @@ fun MerchantDetailScreen(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (savedEntryFavoriteStore != null) {
+                        SavedEntryActions(
+                            savedEntryFavoriteStore,
+                            localMerchantFavorite(profile.merchant.id, profile.merchant.name),
+                            profile.merchant.stance,
+                            onUpdateStance,
+                        )
+                    } else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MerchantStance.entries.forEach { item ->
                             FilterChip(
                                 selected = profile.merchant.stance == item,
@@ -2975,3 +2990,45 @@ private fun OnlineScheduleRuleDialog(
     }
 }
 
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SavedEntryActions(
+    store: SavedEntryFavoriteStore,
+    entry: SavedEntryFavorite,
+    legacy: MerchantStance? = null,
+    onUpdateStance: (MerchantStance) -> Unit = {},
+) {
+    val key = entry.key
+    val revision by store.changes.collectAsState()
+    var selection by remember(store, key) { mutableStateOf<Pair<Boolean, SavedEntryTaste?>?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(store, key, legacy, revision) {
+        selection = store.selection(key, legacy)
+    }
+    val (starred, taste) = selection ?: return
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = starred,
+            onClick = { scope.launch { if (starred) store.remove(key) else store.add(entry) } },
+            label = { Text(if (starred) "★ 已收藏" else "☆ 收藏") },
+            modifier = Modifier.testTag("saved_entry_star"),
+        )
+        SavedEntryTaste.entries.forEach { option ->
+            FilterChip(
+                selected = taste == option,
+                onClick = {
+                    scope.launch {
+                        if (legacy == null) {
+                            store.setTaste(key, option)
+                        } else {
+                            store.setLocalTaste(key.entryId, option)
+                            onUpdateStance(option.recommendationStance)
+                        }
+                    }
+                },
+                label = { Text(option.displayName) },
+            )
+        }
+    }
+}

@@ -1,5 +1,7 @@
 package com.campuseats.recommend
 
+import com.campuseats.campus.SavedEntryFavoriteStore
+
 import com.campuseats.core.Clock
 import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MealRecordRepository
@@ -47,13 +49,17 @@ class RecommendationService(
     private val policyFlow: Flow<RecommendationPoolPolicy> = flowOf(RecommendationPoolPolicy.DEFAULT),
     private val pantryStockFlow: Flow<List<PantryItem>> = flowOf(emptyList()),
     private val placeFlow: Flow<List<Place>> = flowOf(emptyList()),
+    private val savedEntryFavoriteStore: SavedEntryFavoriteStore? = null,
 ) {
     fun observeRecommendations(
         filters: RecommendationFilters = RecommendationFilters(),
         targetEpochDay: Long? = null,
         targetSlot: com.campuseats.storage.MealSlot? = null,
     ): Flow<List<Recommendation>> {
-        val merchants: Flow<List<MerchantProfile>> = merchantRepository.observeMerchants()
+        val rawMerchants = merchantRepository.observeMerchants()
+        val merchants: Flow<List<MerchantProfile>> = savedEntryFavoriteStore?.let { store ->
+            combine(rawMerchants, store.changes) { profiles, _ -> store.recommendationProfiles(profiles) }
+        } ?: rawMerchants
         val records: Flow<List<MealRecord>> = mealRecordRepository.observeAllRecords()
         val policyPantryPlaces = combine(policyFlow, pantryStockFlow, placeFlow) { policy, stock, places ->
             Triple(policy, stock, places)
