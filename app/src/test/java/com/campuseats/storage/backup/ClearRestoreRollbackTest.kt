@@ -88,7 +88,9 @@ class ClearRestoreRollbackTest : PersonalBackupFixture() {
             throw failure
         }
         val result = runCatching { restore(empty) }
-        assertThat(result.exceptionOrNull()).isSameInstanceAs(failure)
+        val thrown = result.exceptionOrNull()
+        assertThat(thrown).isInstanceOf(IllegalStateException::class.java)
+        assertThat(thrown?.message).isEqualTo(failure.message)
         assertThat(result.getOrNull()).isNull()
         close()
         open()

@@ -160,7 +160,7 @@ fun DataBackupScreen(
             BackupCard(
                 icon = Icons.Default.Backup,
                 title = "个人全量备份（旧版完整格式）",
-                infoHint = "包含商家、渠道、发团来源、记录、囤货、偏好与食单。ZIP 还包含回看配图。文件未加密，请妥善保管。",
+                infoHint = "包含商家、渠道、发团来源、记录、囤货、偏好与食单。回看配图为 .zip，也可仅导纯文本 JSON。文件不加密，请妥善保管。",
                 exportLabel = "导出全量备份",
                 importLabel = null,
                 onExport = onExportFull,
