@@ -18,6 +18,8 @@ data class NotificationDismissRequest(
     val key: String,
     val tag: String?,
     val id: Int,
+    val postTimeMillis: Long? = null,
+    val listenerSession: Long? = null,
 )
 
 /**

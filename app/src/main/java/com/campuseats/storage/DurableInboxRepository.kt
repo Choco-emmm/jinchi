@@ -31,6 +31,9 @@ data class InboxEnqueueRequest(
     val notificationTag: String? = null,
     val notificationId: Int? = null,
     val isFolded: Boolean = false,
+    val postTimeMillis: Long? = null,
+    val isGroupSummary: Boolean = false,
+    val listenerSession: Long? = null,
 )
 
 /** 持久化收件箱条目的领域视图。 */

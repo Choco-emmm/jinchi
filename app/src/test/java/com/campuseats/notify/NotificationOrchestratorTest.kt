@@ -2074,6 +2074,7 @@ class NotificationOrchestratorTest {
         val request = port.requests.single()
         assertThat(request.key).isEqualTo(snapshot.key)
         assertThat(request.tag).isEqualTo(snapshot.tag)
+        assertThat(request.postTimeMillis).isEqualTo(snapshot.postTimeMillis)
         assertThat(request.id).isEqualTo(snapshot.id)
         val log = auditRepository.observeLogs().first().first()
         assertThat(log.cleaned).isTrue()
@@ -2120,6 +2121,47 @@ class NotificationOrchestratorTest {
 
         assertThat(port.requests).isEmpty()
         assertThat(auditRepository.observeLogs().first()).isEmpty()
+    }
+
+    @Test
+    fun summaryTakeoutAndOtherAppsKeepOriginalEvenWithBoundTitle() = runTest {
+        watchSources.save(createMerchant().merchant.id, "甜品福利群", WatchSourceType.GROUP_CHAT)
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode("AUTO_COLLAPSE")
+        val port = FakeDismissPort()
+        val orch = buildOrchestrator(port)
+        val message = snap(title = "甜品福利群", text = "@所有人 明天 11:30 开团，栗子泥奶酪球")
+        orch.handle(message.copy(isGroupSummary = true))
+        orch.handle(message.copy(packageName = com.campuseats.core.PlatformPackages.MEITUAN))
+        orch.handle(message.copy(packageName = com.campuseats.core.PlatformPackages.WEIDIAN))
+        assertThat(port.requests).isEmpty()
+    }
+
+    @Test
+    fun pauseDuringCapturePreventsDismissal() = runTest {
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode("AUTO_COLLAPSE")
+        val port = FakeDismissPort()
+        val pausingSink = object : NotificationCaptureSink {
+            override suspend fun ingestNotification(
+                groupKey: String,
+                messageId: String,
+                text: String,
+                epochMillis: Long,
+                channelTarget: String?,
+                isOwnMessage: Boolean,
+            ): GroupBuyCaptureOutcome {
+                preferences.setNotifyHostingPaused(true)
+                return GroupBuyCaptureOutcome.AutoPromoted(emptyList())
+            }
+        }
+        watchSources.save(createMerchant().merchant.id, "甜品福利群", WatchSourceType.GROUP_CHAT)
+        val orch = NotificationCaptureOrchestrator(
+            pausingSink, auditRepository, preferences, watchSources = watchSources, dismissPort = port,
+        )
+        val result = orch.handle(snap(title = "甜品福利群", text = "@所有人 明天 11:30 开团，栗子泥奶酪球", id = 50))
+        assertThat(result.outcome).isInstanceOf(GroupBuyCaptureOutcome.AutoPromoted::class.java)
+        assertThat(port.requests).isEmpty()
     }
 
     @Test

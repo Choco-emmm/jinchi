@@ -10,10 +10,20 @@ class AndroidNotificationDismissPort : NotificationDismissPort {
 
     override fun dismiss(request: NotificationDismissRequest): DismissOutcome {
         val service = CampusEatsNotificationListenerService.boundService ?: return DismissOutcome.UNAVAILABLE
-        val active = runCatching { service.activeNotifications }.getOrDefault(emptyArray())
-        val match = active.firstOrNull { it.key == request.key } ?: return DismissOutcome.NOT_PRESENT
-        if (match.packageName != request.packageName || match.id != request.id) {
+        val session = service.listenerSession
+        if (session == 0L || (request.listenerSession != null && request.listenerSession != session)) {
+            return DismissOutcome.UNAVAILABLE
+        }
+        val active = runCatching { service.activeNotifications }.getOrNull() ?: return DismissOutcome.UNAVAILABLE
+        val match = active.singleOrNull { it.key == request.key } ?: return DismissOutcome.NOT_PRESENT
+        if (match.packageName != request.packageName || match.id != request.id || match.tag != request.tag ||
+            (request.postTimeMillis != null && match.postTime != request.postTimeMillis) ||
+            (match.notification.flags and android.app.Notification.FLAG_GROUP_SUMMARY) != 0
+        ) {
             return DismissOutcome.NOT_PRESENT
+        }
+        if (service !== CampusEatsNotificationListenerService.boundService || session != service.listenerSession) {
+            return DismissOutcome.UNAVAILABLE
         }
         return runCatching { service.cancelNotification(request.key) }
             .fold({ DismissOutcome.DISMISSED }, { DismissOutcome.UNAVAILABLE })

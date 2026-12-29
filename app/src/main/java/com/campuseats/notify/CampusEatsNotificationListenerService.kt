@@ -20,7 +20,12 @@ class CampusEatsNotificationListenerService : NotificationListenerService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    @Volatile
+    internal var listenerSession = 0L
+        private set
+
     companion object {
+        private val sessions = java.util.concurrent.atomic.AtomicLong()
         /** 当前已绑定的监听服务实例；断连 / 解绑时清空。读取通知栏活跃会话只能经由本实例。 */
         @Volatile
         var boundService: CampusEatsNotificationListenerService? = null
@@ -90,6 +95,8 @@ class CampusEatsNotificationListenerService : NotificationListenerService() {
             tag = sbn.tag,
             id = sbn.id,
             postTimeMillis = effectiveTime,
+            systemPostTimeMillis = sbn.postTime,
+            listenerSession = listenerSession,
             isGroupSummary = isGroupSummary,
             isOngoing = isOngoing,
             hasCustomContentView = hasCustomContentView,
@@ -105,14 +112,22 @@ class CampusEatsNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onListenerConnected() {
+        listenerSession = sessions.incrementAndGet()
         boundService = this
         val container = (application as? CampusEatsApplication)?.container ?: return
         container.notificationListenerConnectionController.onConnected()
         scope.launch { runCatching { container.durableInboxConsumerService.recover() } }
     }
 
+    override fun onDestroy() {
+        if (boundService === this) boundService = null
+        listenerSession = 0L
+        super.onDestroy()
+    }
+
     override fun onListenerDisconnected() {
-        boundService = null
+        if (boundService === this) boundService = null
+        listenerSession = 0L
         val container = (application as? CampusEatsApplication)?.container ?: return
         val component = ComponentName(packageName, javaClass.name)
         // Record the callback synchronously so a later onConnected wins over queued work.
