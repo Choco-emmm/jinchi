@@ -89,21 +89,21 @@ data class GroupBuyOrder(
     /** 未显式操作时兼容旧版入库记录，撤销收货后可保留库存。 */
     val received: Boolean? = null,
 ) {
-    fun awaitsReceipt(importedOrderIds: Set<String>): Boolean = !(received ?: (id in importedOrderIds))
+    fun awaitsReceipt(importedOrderIds: Set<String>): Boolean = partiallyReceived || !(received ?: (id in importedOrderIds))
 
     /** 是否已一键入库为囤货条目（以囤货条目上的来源订单 ID 为准）。 */
-    fun isImported(importedOrderIds: Set<String>): Boolean = id in importedOrderIds
+    fun isImported(importedOrderIds: Set<String>): Boolean = !partiallyReceived && id in importedOrderIds
 
     /** 是否已显式确认收货：仅当 `received == true` 时为已收货，`received` 为 null 的旧版记录按未收货处理。是否已一键入库为囤货条目由 [isImported] 独立判断，与收货状态正交。 */
     val isReceived: Boolean get() = received == true
 
     /** 在途：尚未确认收货，且尚未入库。 */
     fun isInTransit(importedOrderIds: Set<String>): Boolean =
-        !isImported(importedOrderIds) && !isReceived
+        !isImported(importedOrderIds) && (!isReceived || partiallyReceived && id in importedOrderIds)
 
     /** 已收货待入库：已确认收货，但尚未一键入库为囤货条目。 */
     fun awaitingPantryImport(importedOrderIds: Set<String>): Boolean =
-        !isImported(importedOrderIds) && isReceived
+        !isImported(importedOrderIds) && isReceived && !(partiallyReceived && id in importedOrderIds)
 
     /**
      * 是否已有发货 / 预计收货证据。仅有下单记录但缺发货日期与到货区间时保持待发货，
@@ -115,7 +115,8 @@ data class GroupBuyOrder(
     /** 依真实证据派生履约状态；证据不足时停留在前序阶段，不向前跳。 */
     fun fulfillmentState(importedOrderIds: Set<String>): OrderFulfillmentState = when {
         isImported(importedOrderIds) -> OrderFulfillmentState.IMPORTED
-        isReceived -> OrderFulfillmentState.AWAITING_IMPORT
+        awaitingPantryImport(importedOrderIds) -> OrderFulfillmentState.AWAITING_IMPORT
+        partiallyReceived -> OrderFulfillmentState.IN_TRANSIT
         hasShipmentEvidence -> OrderFulfillmentState.IN_TRANSIT
         else -> OrderFulfillmentState.PENDING_SHIPMENT
     }

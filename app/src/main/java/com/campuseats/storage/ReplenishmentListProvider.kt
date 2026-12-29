@@ -29,7 +29,7 @@ class ReplenishmentListProvider(
      * 囤货页想买清单口径：在既有聚合基础上叠加在途快照，把已对应一笔未入库订单的单品
      * 排除出重复推荐；订单取消 / 撤销 / 收货入库后，快照变化会自动把适用状态恢复回清单。
      */
-    fun observeReplenishmentList(inflight: Flow<PantrySpaceSnapshot>): Flow<List<ReplenishmentEntry>> =
+    fun observeReplenishmentList(inflight: Flow<PantrySpaceSnapshot>, includeAll: Boolean = false): Flow<List<ReplenishmentEntry>> =
         combine(
             tracked.observeAll(),
             pantry.observeStock(),
@@ -37,7 +37,7 @@ class ReplenishmentListProvider(
             inflight,
         ) { items, stock, profiles, snapshot ->
             val entries = snapshot.inflightOrders + snapshot.receivedOrders + snapshot.pendingShipmentOrders
-            aggregate(items, stock, profiles, entries)
+            aggregate(items, stock, profiles, entries, includeAll)
         }
 
     internal fun aggregate(
@@ -45,10 +45,12 @@ class ReplenishmentListProvider(
         stock: List<PantryItem>,
         profiles: List<MerchantProfile>,
         inflight: List<InflightOrderEntry> = emptyList(),
+        includeAll: Boolean = false,
     ): List<ReplenishmentEntry> {
-        val stockKeys = stock
+        val quantities = stock
             .filterNot { it.isDepleted }
-            .mapTo(HashSet()) { ItemKey(it.merchantId, it.itemName.trim()) }
+            .groupBy { ItemKey(it.merchantId, it.itemName.trim()) }
+            .mapValues { (_, batches) -> batches.sumOf { it.quantity } }
         val inflightKeys = inflight
             .flatMap { entry -> entry.itemNames.map { ItemKey(entry.merchantId, it.trim()) } }
             .toHashSet()
@@ -66,14 +68,14 @@ class ReplenishmentListProvider(
             val key = ItemKey(item.merchantId, item.itemName.trim())
             if (!seen.add(key)) return@forEach
             val linkedOrderMatched = item.linkedOrderId != null && item.linkedOrderId in inflightOrderIds
-            if (key in inflightKeys || linkedOrderMatched) {
+            if (!includeAll && (key in inflightKeys || linkedOrderMatched)) {
                 // 该单品已在一笔未入库订单里：在途 / 待发货 / 待入库期间不再重复推荐采购。
                 return@forEach
             }
             val reason = when (item.tag) {
                 TrackedItemTag.AVOID -> return@forEach
                 TrackedItemTag.STAPLE -> {
-                    if (key in stockKeys) return@forEach
+                    if (!includeAll && key in quantities) return@forEach
                     ReplenishmentReason.STAPLE_OUT_OF_STOCK
                 }
                 TrackedItemTag.WANT_TO_TRY -> ReplenishmentReason.WANT_TO_TRY
@@ -82,6 +84,9 @@ class ReplenishmentListProvider(
                 tracked = item,
                 profile = profilesByMerchant[item.merchantId],
                 reason = reason,
+                stockQuantity = quantities[key] ?: 0,
+                hasInTransitCandidate = key in inflightKeys,
+                inTransit = linkedOrderMatched,
             )
         }
 

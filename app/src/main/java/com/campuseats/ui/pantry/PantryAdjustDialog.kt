@@ -33,20 +33,23 @@ import kotlinx.coroutines.launch
 @Composable
 fun PantryAdjustDialog(
     item: PantryItem,
+    batches: List<PantryItem> = listOf(item),
+    onSelect: (PantryItem) -> Unit = {},
+    expired: Boolean = false,
     onDismiss: () -> Unit,
     onSave: suspend (newQuantity: Int, reason: PantryConsumeReason) -> Unit,
 ) {
-    var quantityText by remember { mutableStateOf(item.quantity.toString()) }
-    var reason by remember { mutableStateOf(PantryConsumeReason.EATEN) }
+    var quantityText by remember(item.id) { mutableStateOf(if (expired) "0" else item.quantity.toString()) }
+    var reason by remember(item.id) { mutableStateOf(if (expired) PantryConsumeReason.DISCARDED else PantryConsumeReason.EATEN) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun submit() {
         if (saving) return
-        val qty = quantityText.trim().toIntOrNull() ?: 0
+        val qty = quantityText.trim().toIntOrNull() ?: -1
         when {
-            qty <= 0 -> error = "剩余数量需大于 0"
+            qty < 0 -> error = "请填写非负整数"
             else -> {
                 saving = true
                 error = null
@@ -84,6 +87,15 @@ fun PantryAdjustDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (batches.size > 1) FlowRow {
+                    batches.forEachIndexed { index, batch ->
+                        FilterChip(
+                            selected = item.id == batch.id, enabled = !saving,
+                            onClick = { onSelect(batch) },
+                            label = { Text("第 ${index + 1} 批 · ${batch.quantity}${batch.unit}") },
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = quantityText,
                     onValueChange = { quantityText = it; error = null },
@@ -99,7 +111,7 @@ fun PantryAdjustDialog(
                         FilterChip(
                             selected = reason == option,
                             onClick = { reason = option },
-                            label = { Text(option.displayName) },
+                            label = { Text(if (expired && option == PantryConsumeReason.DISCARDED) "过期丢弃" else option.displayName) },
                             modifier = Modifier.testTag("pantry_adjust_reason_${option.name}"),
                         )
                     }

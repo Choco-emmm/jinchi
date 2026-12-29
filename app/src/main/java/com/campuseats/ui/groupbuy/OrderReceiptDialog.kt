@@ -38,7 +38,7 @@ fun OrderReceiptDialog(
     onDismiss: () -> Unit,
     onConfirm: (receivedQuantities: List<Int>) -> Unit,
 ) {
-    val thisTime = remember(order.id) {
+    val thisTime = remember(order) {
         mutableStateListOf<Int>().apply {
             addAll(order.items.map { it.remainingQuantity })
         }

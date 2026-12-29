@@ -56,6 +56,8 @@ data class InflightOrderEntry(
     val state: OrderFulfillmentState = OrderFulfillmentState.IN_TRANSIT,
     /** 订单备注（如有）；在途列表与订单详情保持同一订单口径。 */
     val notes: String? = null,
+    val order: GroupBuyOrder? = null,
+    val lines: List<InflightLine> = emptyList(),
 )
 
 /**
@@ -69,6 +71,7 @@ data class PantrySpaceSnapshot(
     val receivedOrders: List<InflightOrderEntry> = emptyList(),
     /** 待发货：已下单但尚无发货 / 预计收货证据的跟团订单，单独成组可查。 */
     val pendingShipmentOrders: List<InflightOrderEntry> = emptyList(),
+    val importedOrders: List<InflightOrderEntry> = emptyList(),
 ) {
     /** 全部在途跟团订单的件数压力合计。 */
     val inflightItemCount: Int get() = inflightOrders.sumOf { it.totalItemCount }
@@ -82,4 +85,26 @@ data class PantrySpaceSnapshot(
     val hasPendingOrders: Boolean
         get() = inflightOrders.isNotEmpty() || receivedOrders.isNotEmpty() ||
             pendingShipmentOrders.isNotEmpty()
+}
+
+internal val PantryItem.importedQuantity: Int
+    get() = initialStockQuantity ?: (quantity + consumedQuantity).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+data class InflightLine(val name: String, val quantity: Int, val received: Int, val imported: Int) {
+    val remaining get() = quantity - received
+    val awaitingImport get() = (received - imported).coerceAtLeast(0)
+}
+
+internal fun GroupBuyOrder.inflightLines(stock: List<PantryItem>): List<InflightLine> {
+    val totals = stock.filter { it.sourceOrderId == id }.groupBy { it.itemName.trim() }
+        .mapValues { (_, rows) -> rows.sumOf { it.importedQuantity } }.toMutableMap()
+    return items.map { item ->
+        val quantity = item.quantity.coerceAtLeast(1)
+        val received = if (isReceived && receivedCount == 0) quantity else item.receivedQuantity.coerceIn(0, quantity)
+        val key = item.name.trim()
+        val total = totals[key] ?: 0
+        val imported = minOf(total, if (receivedCount == 0) quantity else received)
+        totals[key] = total - imported
+        InflightLine(item.name, quantity, received, imported)
+    }
 }
