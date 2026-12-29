@@ -27,7 +27,6 @@ import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.MerchantContact
 import com.campuseats.storage.WatchSource
 import com.campuseats.storage.resolveChannelEntry
-import com.campuseats.ui.components.InfoHintIcon
 
 /**
  * 按渠道真实能力映射下单主操作文案，避免把本地记录误写成外部下单。
@@ -98,24 +97,7 @@ internal fun ActivityDetailEntry(
             }
         } else if (hasGroupLaunch) {
             val sourceGroup = selectedGroup!!
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "本场发团群：$sourceGroup",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                InfoHintIcon(
-                    title = "群内找团",
-                    text = "点下方按钮会自动复制群名并打开微信，在微信顶部搜索框粘贴即可进群找接龙。",
-                    tag = "activity_group_search_info",
-                )
-            }
-            Text(
-                "打开微信后，在顶部搜索框粘贴群名，进群下单。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Button(
+            PaperButton(
                 onClick = { onLaunch(activity.groupSearch(sourceGroup)) },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -125,14 +107,7 @@ internal fun ActivityDetailEntry(
             }
         } else if (hasDirectChannel) {
             val direct = entry!!
-            if (direct.platform == ChannelPlatform.WECHAT_GROUP) {
-                Text(
-                    "打开微信后，在顶部搜索框粘贴群名，进群下单。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Button(
+            PaperButton(
                 onClick = { onLaunch(direct) },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -171,29 +146,6 @@ internal fun ActivityDetailEntry(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("activity_detail_no_channel_hint"),
             )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OutlinedButton(
-                onClick = onOpenMerchantDetail,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("activity_open_merchant"),
-            ) {
-                Text("查看商家详情")
-            }
-            onCopyMerchantName?.let { copy ->
-                OutlinedButton(
-                    onClick = copy,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("activity_copy_merchant"),
-                ) {
-                    Text("复制店名")
-                }
-            }
         }
     }
 

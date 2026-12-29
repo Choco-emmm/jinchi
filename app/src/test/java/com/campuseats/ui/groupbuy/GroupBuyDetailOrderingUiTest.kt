@@ -345,8 +345,7 @@ class GroupBuyDetailOrderingUiTest {
         composeRule.onNodeWithText("请选择要搜索的群").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("activity_detail_group_launch").assertDoesNotExist()
         composeRule.onNodeWithTag("activity_group_choice_s2").performScrollTo().performClick()
-        composeRule.onNodeWithText("打开微信后，在顶部搜索框粘贴群名，进群下单。").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("activity_detail_group_launch").performScrollTo().performClick()
+        composeRule.onNodeWithTag("activity_detail_group_launch").assertIsDisplayed().performClick()
         assertThat(launched?.rawTarget).isEqualTo("黄焖鸡②群")
     }
 }

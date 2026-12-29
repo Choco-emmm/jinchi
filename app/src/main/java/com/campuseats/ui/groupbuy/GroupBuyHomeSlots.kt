@@ -1,5 +1,9 @@
 package com.campuseats.ui.groupbuy
 
+import androidx.room.withTransaction
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import com.campuseats.storage.CaptureLeadStatus
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -168,6 +172,35 @@ internal fun rememberGroupBuyHomeSlots(
             }
             .toMap()
     }
+    val notices = remember { SnackbarHostState() }
+    fun notice(message: String, label: String, action: suspend () -> Unit) {
+        scope.launch {
+            notices.currentSnackbarData?.dismiss()
+            if (notices.showSnackbar(message, label) == SnackbarResult.ActionPerformed) {
+                runCatching { action() }.onFailure { showMessage(it.message ?: "操作失败") }
+            }
+        }
+    }
+
+    fun discard(ids: List<String>) {
+        scope.launch {
+            val dao = container.database.captureLeadDao()
+            runCatching {
+                container.database.withTransaction {
+                    container.captureLeadRepository.discardMany(ids).mapNotNull { dao.getById(it) }
+                }
+            }.onSuccess { rows ->
+                if (rows.isNotEmpty()) notice("已忽略 ${rows.size} 条消息", "撤销") {
+                    container.database.withTransaction {
+                        rows.forEach { row ->
+                            if (dao.getById(row.id) == row) dao.upsert(row.copy(status = CaptureLeadStatus.PENDING))
+                        }
+                    }
+                }
+            }.onFailure { showMessage(it.message ?: "忽略失败") }
+        }
+    }
+
 
     return GroupBuyHomeSlots(
         groupQuickCapture = {
@@ -182,7 +215,34 @@ internal fun rememberGroupBuyHomeSlots(
             )
         },
         groupActivityContent = { merchants, initialSegment, initialMode ->
+            androidx.compose.ui.window.Popup(
+                popupPositionProvider = remember {
+                    object : androidx.compose.ui.window.PopupPositionProvider {
+                        override fun calculatePosition(
+                            anchorBounds: androidx.compose.ui.unit.IntRect,
+                            windowSize: androidx.compose.ui.unit.IntSize,
+                            layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                            popupContentSize: androidx.compose.ui.unit.IntSize,
+                        ) = androidx.compose.ui.unit.IntOffset(
+                            (windowSize.width - popupContentSize.width) / 2,
+                            windowSize.height - popupContentSize.height - windowSize.height / 8,
+                        )
+                    }
+                },
+            ) { androidx.compose.material3.SnackbarHost(notices) }
             GroupBuysAndLeadsSection(
+                onUpdateCutoff = { act, minute ->
+                    scope.launch {
+                        runCatching {
+                            container.merchantRepository.updateCutoffRule(act, minute, container.groupBuyRepository)
+                        }.onSuccess {
+                            notice("截单规律已更新", "看本场") {
+                                navController.navigate(AppRoutes.groupActivityDetail(act.id))
+                            }
+                            container.groupBuyReminderScheduler.rescheduleAll()
+                        }.onFailure { showMessage(it.message ?: "修改失败") }
+                    }
+                },
                 activities = groupBuyActivities,
                 leads = pendingLeads,
                 merchants = merchants,
@@ -233,14 +293,11 @@ internal fun rememberGroupBuyHomeSlots(
                             }
                                 .onSuccess { conversion ->
                                     container.groupBuyReminderScheduler.rescheduleAll()
-                                    showMessage(
-                                        when {
-                                            conversion.createdCount == 0 -> "已匹配已有活动，未新增"
-                                            conversion.matchedExistingCount > 0 ->
-                                                "已生成 ${conversion.createdCount} 场，匹配 ${conversion.matchedExistingCount} 场已有活动"
-                                            else -> "已生成开团活动"
-                                        }
-                                    )
+                                    val created = conversion.activities.firstOrNull()
+                                    if (created == null) showMessage("已核实消息")
+                                    else notice(if (conversion.createdCount == 0) "已匹配已有活动" else "已加入开团列表", "看详情") {
+                                        navController.navigate(AppRoutes.groupActivityDetail(created.id))
+                                    }
                                 }
                                 .onFailure { showMessage(it.message ?: "转化失败") }
                         }
@@ -271,36 +328,40 @@ internal fun rememberGroupBuyHomeSlots(
                     },
                     onConfirmStopClosure = { lead, activity ->
                         scope.launch {
+                            val db = container.database
+                            val leads = db.captureLeadDao()
+                            val groups = db.groupBuyActivityDao()
                             runCatching {
-                                container.captureLeadRepository.confirmStopClosure(lead.id, activity.id)
-                            }.onSuccess { closed ->
-                                if (closed != null) {
-                                    container.groupBuyReminderScheduler.onActivityDismissed(activity.id)
-                                    showMessage("已停接所选场次")
-                                } else {
-                                    showMessage("所选场次不可停接")
+                                db.withTransaction {
+                                    val before = requireNotNull(leads.getById(lead.id))
+                                    val session = requireNotNull(groups.getById(activity.id))
+                                    check(before.status == CaptureLeadStatus.PENDING && !session.isClosed &&
+                                        session.merchantId == before.merchantId) { "场次已变化，请重新核对" }
+                                    checkNotNull(container.captureLeadRepository.confirmStopClosure(lead.id, activity.id)) {
+                                        "所选场次不可停接"
+                                    }
+                                    val closed = groups.getById(activity.id)
+                                    val converted = leads.getById(lead.id)
+                                    val undo: suspend () -> Unit = {
+                                        db.withTransaction {
+                                            check(groups.getById(activity.id) == closed && leads.getById(lead.id) == converted) {
+                                                "场次已有变化，无法撤销"
+                                            }
+                                            groups.updateActivity(session)
+                                            leads.upsert(before)
+                                        }
+                                        container.groupBuyReminderScheduler.rescheduleAll()
+                                    }
+                                    undo
                                 }
+                            }.onSuccess { undo ->
+                                container.groupBuyReminderScheduler.onActivityDismissed(activity.id)
+                                notice("已确认这场停接", "撤销", undo)
                             }.onFailure { showMessage(it.message ?: "停接失败") }
                         }
                     },
-                    onDiscardLead = { lead ->
-                        scope.launch {
-                            container.captureLeadRepository.discard(lead.id)
-                            leadSourceNames[lead.id]?.takeIf { it.isNotBlank() }?.let { source ->
-                                container.preferencesRepository.recordUnboundGroupDiscard(source)
-                            }
-                            showMessage("已丢弃该线索")
-                        }
-                    },
-                    onDiscardLeads = { leadIds ->
-                        scope.launch {
-                            runCatching {
-                                container.captureLeadRepository.discardMany(leadIds)
-                            }.onSuccess { discarded ->
-                                showMessage("已丢弃 ${discarded.size} 条线索")
-                            }.onFailure { showMessage(it.message ?: "批量丢弃失败") }
-                        }
-                    },
+                    onDiscardLead = { discard(listOf(it.id)) },
+                    onDiscardLeads = { discard(it) },
                     onAssistLead = { lead -> requestLeadL2(lead) },
                     leadL2Outcomes = leadL2Outcomes,
                     leadL2Errors = leadL2Errors,

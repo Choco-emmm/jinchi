@@ -523,6 +523,25 @@ class MerchantRepository(
      * 单独配置或清空某一餐段的常用预订窗口。[window] 未配置（空窗口）即清空该餐段规则；
      * 不动其他餐段规则与商家名称、别名、渠道等字段。
      */
+    suspend fun updateCutoffRule(
+        activity: GroupBuyActivity,
+        minute: Int,
+        groups: GroupBuyRepository,
+    ) = database.withTransaction {
+        require(minute in 0..1439)
+        val day = java.time.LocalDate.ofEpochDay(requireNotNull(activity.mealDateEpochDay))
+        val slot = requireNotNull(activity.mealSlot)
+        val existing = requireNotNull(merchantDao.getMerchantWithRelations(activity.merchantId))
+        val rules = existing.toDomain().merchant.bookingWindowRules
+        val original = rules.firstOrNull { it.slot == slot && it.appliesOn(day) }
+        val rule = (original ?: BookingWindowRule(java.util.UUID.randomUUID().toString(), slot))
+            .copy(cutoffMinuteOfDay = minute)
+        rule.validatePickupAfterCutoff()?.let { error(it) }
+        val updated = if (original == null) rules + rule else rules.map { if (it.id == rule.id) rule else it }
+        updateBookingWindowRules(activity.merchantId, updated)
+        groups.recalculateInferredCutoffs(activity.merchantId, rule, updated)
+    }
+
     suspend fun updateBookingWindow(
         merchantId: String,
         slot: CampusMealSlot,
