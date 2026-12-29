@@ -28,6 +28,7 @@ import androidx.navigation.navArgument
 import com.campuseats.capture.FavoritesImportAnalysis
 import com.campuseats.capture.SharedChannelCandidate
 import com.campuseats.campus.messageAdviceSources
+import com.campuseats.campus.ShareableMerchantSnapshot
 import com.campuseats.core.AppContainer
 import com.campuseats.ui.lists.MerchantJoinFoodListSheet
 import com.campuseats.core.VisionDecision
@@ -68,10 +69,60 @@ import com.campuseats.ui.pantry.TrackedItemsEditorController
 import com.campuseats.ui.pantry.TrackedItemsEditorDialogHost
 import com.campuseats.ui.pantry.TrackedItemsSectionHost
 import com.campuseats.ui.share.ShareImportScreen
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal data class MerchantBeforeSave(
+    val owner: String,
+    val merchantId: String,
+    val snapshot: ShareableMerchantSnapshot,
+)
+
+internal suspend fun AppContainer.captureMerchantForSync(merchantId: String): MerchantBeforeSave? {
+    val owner = authorAccount.author.value?.id ?: return null
+    return try {
+        val choice = backupService.rulePackCatalog().choices.firstOrNull { it.id == merchantId } ?: return null
+        MerchantBeforeSave(owner, merchantId, ShareableMerchantSnapshot.fromLocal(choice))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null // Reading optional sync data must never prevent a local save.
+    }
+}
+
+internal suspend fun AppContainer.affectedFoodListCount(before: MerchantBeforeSave?): Int {
+    if (before == null || authorAccount.author.value?.id != before.owner) return 0
+    return try {
+        val diffs = campusRuleSyncService.pendingDiffs(before.owner, savedMerchantId = before.merchantId)
+        if (authorAccount.author.value?.id != before.owner) return 0
+        diffs.count { work ->
+            work.merchants.any { merchant ->
+                merchant.localMerchantId == before.merchantId && merchant.fields.any {
+                    it.canonicalValue != before.snapshot.canonicalFieldValue(it.field)
+                }
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        0
+    }
+}
+
+internal suspend fun SnackbarHostState.showMerchantSyncPrompt(count: Int, onSync: () -> Unit) {
+    if (count <= 0) return
+    currentSnackbarData?.dismiss()
+    val result = showSnackbar(
+        message = "商家资料已保存，涉及 $count 份食单",
+        actionLabel = "同步修改",
+        withDismissAction = true,
+        duration = SnackbarDuration.Long,
+    )
+    if (result == SnackbarResult.ActionPerformed) onSync()
+}
 
 internal fun NavGraphBuilder.merchantDestinations(
     container: AppContainer,
@@ -793,13 +844,23 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                 },
                 onSave = { draft ->
                     scope.launch {
+                        val before = container.captureMerchantForSync(merchantId)
                         runCatching { container.merchantRepository.updateMerchant(draft) }
                             .onSuccess {
                                 watchSourceBinding.bindFlagged(it.merchant.id, draft)
                                 withContext(Dispatchers.Main.immediate) {
                                     navController.popBackStack()
                                 }
-                                onShareableSaved("已更新商家“${it.merchant.name}”")
+                                val count = container.affectedFoodListCount(before)
+                                if (count > 0) {
+                                    snackbarHostState.showMerchantSyncPrompt(count) {
+                                        if (container.authorAccount.author.value?.id == before?.owner) {
+                                            navController.navigate(AppRoutes.campusLists(creator = true))
+                                        }
+                                    }
+                                } else {
+                                    showMessage("已更新商家“${it.merchant.name}”")
+                                }
                             }
                             .onFailure { showMessage(it.message ?: "更新失败") }
                     }

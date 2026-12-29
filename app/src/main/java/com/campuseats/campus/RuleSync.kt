@@ -290,6 +290,8 @@ data class FieldSyncDiff(
     val originalValue: String,
     val currentValue: String,
     val stagedInDraft: Boolean,
+    val conflict: String? = null,
+    internal val canonicalValue: String = currentValue,
 )
 
 data class MerchantSyncDiff(
@@ -552,24 +554,43 @@ class CampusRuleSyncService(
         )
     }
 
-    suspend fun pendingDiffs(owner: String): List<WorkSyncDiff> = lock.withLock {
+    suspend fun pendingDiffs(owner: String, savedMerchantId: String? = null): List<WorkSyncDiff> = lock.withLock {
         val records = syncStore.load(owner).filter { it.work.status != "removed" }
         if (records.isEmpty()) return@withLock emptyList()
         val catalog = backupService.rulePackCatalog()
         val localById = catalog.choices.associate { it.id to ShareableMerchantSnapshot.fromLocal(it) }
         val drafts = draftStore.list().filter { it.owner == owner }
+        // Avoid repeating this editor hint on the next unrelated quick save.
+        if (savedMerchantId != null) {
+            localById[savedMerchantId]?.let { lastHintedSnapshots.getOrPut(owner) { mutableMapOf() }[savedMerchantId] = it }
+        }
         computePendingDiffs(records, localById, drafts)
     }
 
     suspend fun stageIntoDrafts(
         owner: String,
         selections: Set<SyncSelectionKey>,
+        reviewed: List<WorkSyncDiff>? = null,
     ): List<CampusListDraft> = lock.withLock {
         if (selections.isEmpty()) return@withLock emptyList()
         val records = syncStore.load(owner).filter { it.work.status != "removed" }.associateBy { it.work.id }
         val catalog = backupService.rulePackCatalog()
         val localById = catalog.choices.associate { it.id to ShareableMerchantSnapshot.fromLocal(it) }
         val existingDrafts = draftStore.list().filter { it.owner == owner }
+        val pending = computePendingDiffs(records.values.toList(), localById, existingDrafts)
+        if (reviewed != null) {
+            val targets = selections.map { it.workId }.toSet()
+            check(authorAccount.author.value?.id == owner)
+            check(pending.filter { it.work.id in targets } == reviewed.filter { it.work.id in targets })
+        }
+        val allowed = pending.flatMap { diff ->
+            diff.merchants.flatMap { merchant ->
+                merchant.fields.filter { it.conflict == null }.map {
+                    SyncSelectionKey(diff.work.id, merchant.entryId, it.field)
+                }
+            }
+        }.toSet()
+        check(allowed.containsAll(selections))
         val staged = mutableListOf<CampusListDraft>()
 
         selections.groupBy { it.workId }.forEach { (workId, workSelections) ->
@@ -756,11 +777,21 @@ class CampusRuleSyncService(
                 if (skipped != null && skipped == localVal) return@mapNotNull null
 
                 val staged = draftSnapshot != null && draftSnapshot.canonicalFieldValue(field) == localVal
+                if (staged) return@mapNotNull null
+                val conflict = when {
+                    draft == null -> null
+                    draftSnapshot == null -> "草稿中已移除此商家"
+                    draftSnapshot.canonicalFieldValue(field) != workVal ->
+                        "草稿已有修改：${draftSnapshot.formatField(field)}"
+                    else -> null
+                }
                 FieldSyncDiff(
                     field = field,
                     originalValue = workSnapshot.formatField(field),
                     currentValue = localSnapshot.formatField(field),
                     stagedInDraft = staged,
+                    conflict = conflict,
+                    canonicalValue = localVal,
                 )
             }
             if (fields.isEmpty()) {
