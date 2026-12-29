@@ -72,6 +72,8 @@ import com.campuseats.ui.groupbuy.rememberExternalReturnConfirmCoordinator
 import com.campuseats.ui.groupbuy.activityDeletionHandler
 import com.campuseats.ui.groupbuy.activityPickupMemory
 import com.campuseats.ui.groupbuy.groupActivityDestinations
+import com.campuseats.ui.groupbuy.groupCalendarDestination
+import com.campuseats.ui.groupbuy.LocalGroupCalendarNavigator
 import com.campuseats.ui.groupbuy.groupCaptureDestination
 import com.campuseats.ui.groupbuy.rememberCalendarCoordinator
 import com.campuseats.ui.groupbuy.rememberGroupBuyHomeSlots
@@ -126,6 +128,7 @@ object AppRoutes {
     const val MEAL_NEW = "meal/new?merchantId={merchantId}"
     const val MEAL_NEW_UNBOUND = "meal/new/unbound"
     const val MEAL_EDIT = "meal/{recordId}/edit?merchantId={merchantId}"
+    const val GROUP_CALENDAR = "groupbuy/calendar"
     const val GROUP_ACTIVITY_NEW = "groupbuy/new"
     const val GROUP_ACTIVITY_DETAIL = "groupbuy/{activityId}"
     const val GROUP_ACTIVITY_EDIT = "groupbuy/{activityId}/edit"
@@ -758,6 +761,7 @@ private fun CampusEatsContent(
             seedHintAcknowledged = true
         }
 
+        val calendarBrowseState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
         fun NavGraphBuilder.registerDestinations() {
             composable(AppRoutes.HOME) {
                 val connected by container.notificationListenerConnectionController.connectionState.collectAsState()
@@ -1106,6 +1110,14 @@ onShareableSaved = ruleSyncFeedback::onLocalSaved,
                 onShareableSaved = ruleSyncFeedback::onLocalSaved,
             )
 
+            groupCalendarDestination(
+                container, navController, calendarBrowseState,
+                activities = { groupBuyActivities },
+                orders = { groupBuyOrders },
+                names = { merchantNames },
+                merchants = { activeMerchants },
+                stageTime = { stageTime },
+            )
             groupActivityDestinations(
                 container = container,
                 navController = navController,
@@ -1190,12 +1202,16 @@ onShareableSaved = ruleSyncFeedback::onLocalSaved,
                             onDismiss = captureHost::dismissRedirect,
                         )
                     }
-                    NavHost(
-                        navController = navController,
-                        startDestination = AppRoutes.HOME,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        registerDestinations()
+                    CompositionLocalProvider(LocalGroupCalendarNavigator provides { online ->
+                        navController.navigate("${AppRoutes.GROUP_CALENDAR}?preferOnline=$online")
+                    }) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = AppRoutes.HOME,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            registerDestinations()
+                        }
                     }
                     // 自动打开的分享从系统返回直接回到原目标，与接收页顶部返回一致。
                     androidx.activity.compose.BackHandler(

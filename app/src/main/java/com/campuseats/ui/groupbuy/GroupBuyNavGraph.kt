@@ -40,6 +40,52 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal fun NavGraphBuilder.groupCalendarDestination(
+    container: AppContainer,
+    navController: NavHostController,
+    browseState: androidx.compose.runtime.saveable.SaveableStateHolder,
+    activities: () -> List<GroupBuyActivity>,
+    orders: () -> List<GroupBuyOrder>,
+    names: () -> Map<String, String>,
+    merchants: () -> List<MerchantProfile>,
+    stageTime: () -> Long,
+) {
+    composable(
+        route = "${AppRoutes.GROUP_CALENDAR}?preferOnline={preferOnline}",
+        arguments = listOf(navArgument("preferOnline") {
+            type = NavType.BoolType
+            defaultValue = false
+        }),
+    ) { entry ->
+        val today = container.clock.today().toEpochDay()
+        val zone = container.clock.zoneId()
+        val all = activities()
+        val profiles = merchants()
+        val predictions = remember(profiles, all, today, zone) {
+            com.campuseats.storage.OnlineSchedulePlanner.predict(
+                merchants = profiles.map { it.merchant },
+                activities = all,
+                todayEpochDay = today,
+                zoneId = zone,
+            )
+        }
+        browseState.SaveableStateProvider("groupCalendar") {
+            GroupBuyCalendarScreen(
+                activities = all,
+                orders = orders(),
+                merchantNames = names(),
+                todayEpochDay = today,
+                nowEpochMillis = stageTime(),
+                zoneId = zone,
+                onBack = { navController.popBackStack() },
+                onOpenActivity = { navController.navigate(AppRoutes.groupActivityDetail(it.id)) },
+                preferOnline = entry.arguments?.getBoolean("preferOnline") == true,
+                predictions = predictions,
+            )
+        }
+    }
+}
+
 internal fun NavGraphBuilder.groupCaptureDestination(
     container: AppContainer,
     navController: NavHostController,

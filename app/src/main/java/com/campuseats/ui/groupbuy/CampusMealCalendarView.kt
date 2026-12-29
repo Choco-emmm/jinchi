@@ -1,47 +1,27 @@
 package com.campuseats.ui.groupbuy
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.campuseats.storage.CampusCalendarGroup
-import com.campuseats.storage.CampusCalendarStatus
-import com.campuseats.storage.CampusCalendarViewMode
-import com.campuseats.storage.CampusMealCalendar
-import com.campuseats.storage.GroupBuyActivity
-import com.campuseats.storage.HomeGroupSummary
+import androidx.compose.ui.unit.sp
+import com.campuseats.storage.*
 import java.time.ZoneId
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 
-/**
- * B18 校园团餐日历视图：本地活动按「用餐日 + 餐段」归场展示。
- *
- * 日历只做浏览（切换今天 / 明天 / 后天、周 / 月 / 全部），点卡片通过 [onOpenActivity] 进活动详情，
- * 不在这里改首页翻牌目标。
- * 视图只读本地活动，不写入系统日历。
- */
 @Composable
 internal fun CampusMealCalendarView(
     activities: List<GroupBuyActivity>,
@@ -52,186 +32,182 @@ internal fun CampusMealCalendarView(
     modifier: Modifier = Modifier,
     nowEpochMillis: Long,
     isHistory: (GroupBuyActivity) -> Boolean = { it.isClosed },
+    dayState: MutableState<Long> = rememberSaveable { mutableStateOf(todayEpochDay) },
 ) {
+    val c = calendarColors()
     val model = remember(activities, nowEpochMillis, zoneId, isHistory) {
         CampusMealCalendar.build(activities, nowEpochMillis, zoneId, isHistory)
     }
-
-    // 默认落在「今天」，用户仍可切到明天 / 本周 / 本月 / 全部查看其他日期。
-    var mode by rememberSaveable { mutableStateOf(CampusCalendarViewMode.TODAY) }
-    val visible = remember(model, mode, todayEpochDay) {
-        CampusMealCalendar.filterByRange(model, mode.range(todayEpochDay))
+    val groups = remember(model) { model.known.groupBy { it.dayEpochDay } }
+    var mode by rememberSaveable { mutableStateOf(CampusCalendarViewMode.NEAR) }
+    var slot by rememberSaveable { mutableStateOf(CampusMealSlot.LUNCH) }
+    var day by dayState
+    val near = CampusCalendarViewMode.NEAR.range(todayEpochDay)!!
+    LaunchedEffect(mode, todayEpochDay) {
+        if (mode == CampusCalendarViewMode.NEAR && day !in near) day = todayEpochDay
     }
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        CalendarQuickRow(
-            mode = mode,
-            onModeChange = { mode = it },
-        )
-
-        if (visible.totalCount == 0) {
-            Text(
-                text = "当前范围暂无团餐",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("calendar_empty"),
-            )
+    val meals = groups[day].orEmpty().associateBy { it.slot }
+    Column(modifier.fillMaxWidth().background(c.paper), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        CalendarFullScreenLink(online = false)
+        Row {
+            listOf(CampusCalendarViewMode.NEAR, CampusCalendarViewMode.WEEK, CampusCalendarViewMode.MONTH).forEach {
+                CalendarTab(it.label, "calendar_mode_${it.name}", mode == it) {
+                    if (it == CampusCalendarViewMode.NEAR && day !in near) day = todayEpochDay
+                    mode = it
+                }
+            }
+        }
+        if (mode == CampusCalendarViewMode.NEAR) {
+            Row(Modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                near.forEach { target ->
+                    val label = listOf("今天", "明天", "后天")[(target - todayEpochDay).toInt()]
+                    val active = target == day
+                    val count = groups[target].orEmpty().sumOf { it.items.size }
+                    val shape = RoundedCornerShape(11.dp)
+                    Column(Modifier.weight(1f).testTag("calendar_quick_$label")
+                        .background(if (active) c.pale else c.card, shape)
+                        .border(1.dp, if (active) c.ink else c.line, shape)
+                        .drawBehind {
+                            for (x in listOf(size.width * .2f, size.width * .8f)) {
+                                drawLine(c.ink, Offset(x, -4.dp.toPx()), Offset(x, 4.dp.toPx()), 4.dp.toPx(), StrokeCap.Round)
+                            }
+                        }.selectable(active) { day = target }.padding(vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(label, color = c.ink, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text(calendarStamp(target), color = c.ink, fontSize = 13.sp)
+                        Text(if (count == 0) "暂无团餐" else "$count 场", color = c.muted, fontSize = 12.sp)
+                    }
+                }
+            }
+        } else if (mode == CampusCalendarViewMode.WEEK) {
+            CalendarGrid(day, todayEpochDay, true, "campus", { day = it },
+                matrix = { monday ->
+                    CampusMatrix(monday, todayEpochDay, day, slot, groups) { target, meal ->
+                        day = target
+                        slot = meal
+                    }
+                }, showMonth = { mode = CampusCalendarViewMode.MONTH })
         } else {
-            visible.known.forEach { group ->
-            CalendarGroupCard(
-                group = group,
-                merchantNames = merchantNames,
-                todayEpochDay = todayEpochDay,
-                zoneId = zoneId,
-                onOpenActivity = onOpenActivity,
-            )
-        }
-
-        if (visible.datePending.isNotEmpty()) {
-            Text(
-                text = "日期待定",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.testTag("calendar_date_pending_header"),
-            )
-            visible.datePending.forEach { group ->
-                CalendarGroupCard(
-                    group = group,
-                    merchantNames = merchantNames,
-                    todayEpochDay = todayEpochDay,
-                    zoneId = zoneId,
-                    onOpenActivity = onOpenActivity,
-                )
+            CalendarGrid(day, todayEpochDay, false, "campus", { day = it }) { target ->
+                groups[target].orEmpty().take(3).forEach {
+                    Box(Modifier.size(6.dp).background(if (it.joinedCount > 0) Color(0xFF30805A) else c.orange,
+                        RoundedCornerShape(50)))
+                }
             }
         }
+        CalendarHeading(day, todayEpochDay)
+        Row {
+            CampusMealSlot.entries.forEach { meal ->
+                val count = meals[meal]?.items?.size ?: 0
+                CalendarTab("${meal.displayName} $count", "calendar_slot_${meal.name}", slot == meal) { slot = meal }
+            }
+        }
+        @Composable
+        fun rows(group: CampusCalendarGroup) {
+            group.items.sortedByDescending { it.joined }.forEach { item ->
+                val activity = item.activity
+                Row(Modifier.fillMaxWidth().testTag("calendar_card_${activity.id}")
+                    .clickable { onOpenActivity(activity) }.calendarRule(c.line).padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CalendarArt(false, activity.summary)
+                    Column(Modifier.weight(1f)) {
+                        Text(merchantNames[activity.merchantId] ?: "商家已删除", color = c.ink, fontWeight = FontWeight.Bold)
+                        val cutoff = activity.cutoffAtEpochMillis?.let { "${formatLocalTimeShort(it, zoneId)} 截单" } ?: "截单待定"
+                        val point = activity.pickupPointRaw?.takeIf { it.isNotBlank() }
+                        Text(listOfNotNull(cutoff, point).joinToString(" · "), color = c.muted, fontSize = 13.sp)
+                        if (activity.summary.isNotBlank()) Text(activity.summary, color = c.ink, fontSize = 13.sp)
+                    }
+                    Text(if (item.joined) "✓ 已跟团" else item.status.label,
+                        color = if (item.joined || item.status == CampusCalendarStatus.BOOKABLE) c.green else c.muted,
+                        fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("›", color = c.muted)
+                }
+            }
+        }
+        val selected = meals[slot]
+        if (selected == null) Text("这餐暂无团餐", Modifier.testTag("calendar_empty"), color = c.muted)
+        else rows(selected)
+        meals[null]?.let {
+            Text("餐次待定", color = c.ink)
+            rows(it)
+        }
+        if (model.datePending.isNotEmpty()) {
+            Text("日期待定", Modifier.testTag("calendar_date_pending_header"), color = c.ink)
+            model.datePending.forEach { rows(it) }
         }
     }
 }
 
 @Composable
-private fun CalendarQuickRow(
-    mode: CampusCalendarViewMode,
-    onModeChange: (CampusCalendarViewMode) -> Unit,
+private fun CampusMatrix(
+    monday: Long,
+    today: Long,
+    selected: Long,
+    slot: CampusMealSlot,
+    groups: Map<Long?, List<CampusCalendarGroup>>,
+    select: (Long, CampusMealSlot) -> Unit,
 ) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        CampusCalendarViewMode.entries.forEach { entry ->
-            val tag = when (entry) {
-                CampusCalendarViewMode.ALL -> "calendar_quick_all"
-                CampusCalendarViewMode.WEEK, CampusCalendarViewMode.MONTH -> "calendar_mode_${entry.name}"
-                else -> "calendar_quick_${entry.label}"
+    val c = calendarColors()
+    Row(Modifier.fillMaxWidth().testTag("calendar_matrix")) {
+        Column(Modifier.weight(1f)) {
+            Spacer(Modifier.height(64.dp))
+            CampusMealSlot.entries.forEach {
+                Box(Modifier.fillMaxWidth().height(44.dp).calendarRule(c.line), Alignment.Center) {
+                    Text(it.displayName.take(1), fontWeight = FontWeight.Bold, color = c.ink)
+                }
             }
-            val active = mode == entry
-            Text(
-                entry.label,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.testTag(tag)
-                    .background(
-                        if (active) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent,
-                        RoundedCornerShape(8.dp),
-                    )
-                    .selectable(active, role = androidx.compose.ui.semantics.Role.Tab) { onModeChange(entry) }
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-            )
         }
-    }
-}
-
-@Composable
-private fun CalendarGroupCard(
-    group: CampusCalendarGroup,
-    merchantNames: Map<String, String>,
-    todayEpochDay: Long,
-    zoneId: ZoneId,
-    onOpenActivity: (GroupBuyActivity) -> Unit,
-) {
-    val day = group.dayEpochDay
-    val slot = group.slot
-    val dayLabel = day?.let { HomeGroupSummary.mealDayLabel(it, todayEpochDay) } ?: "日期待定"
-    val slotLabel = slot?.displayName ?: "餐次待定"
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "$slotLabel · $dayLabel",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                text = "已跟 ${group.joinedCount} · 其他 ${group.otherCount}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        group.items.forEach { item ->
-            val activity = item.activity
-            Card(
-                onClick = { onOpenActivity(activity) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("calendar_card_${activity.id}"),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            StatusDot(item.status)
-                            Text(
-                                text = item.status.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = statusColor(item.status),
-                            )
-                        }
-                        Text(
-                            text = activity.summary.ifBlank { merchantNames[activity.merchantId] ?: "商家已删除" },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = merchantNames[activity.merchantId] ?: "商家已删除",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+        repeat(7) { index ->
+            val day = monday + index
+            val highlighted = day == selected
+            Column(Modifier.weight(1f).testTag("calendar_column_$day")
+                .semantics { this.selected = highlighted }
+                .background(if (highlighted) c.pale else Color.Transparent, RoundedCornerShape(9.dp))) {
+                Column(Modifier.fillMaxWidth().height(64.dp).testTag("campus_day_$day")
+                    .selectable(highlighted) { select(day, slot) }.calendarRule(c.line),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.height(22.dp), Alignment.Center) {
+                        Text("一二三四五六日"[index].toString(), color = c.muted, fontSize = 12.sp)
+                    }
+                    Box(Modifier.height(42.dp), Alignment.Center) {
+                        Text(if (day == today) "今" else LocalDate.ofEpochDay(day).dayOfMonth.toString(),
+                            color = c.ink, fontWeight = FontWeight.Bold)
+                    }
+                }
+                CampusMealSlot.entries.forEach { meal ->
+                    val active = highlighted && meal == slot
+                    val group = groups[day]?.find { it.slot == meal }
+                    val items = group?.items.orEmpty()
+                    val joined = group?.joinedCount ?: 0
+                    val open = items.count { it.status == CampusCalendarStatus.BOOKABLE }
+                    val closed = items.count { it.status == CampusCalendarStatus.CUTOFF || it.status == CampusCalendarStatus.CLOSED }
+                    val count = when {
+                        joined > 0 -> joined
+                        open > 0 -> open
+                        else -> closed
+                    }
+                    val symbol = when {
+                        joined > 0 -> "✓"
+                        open > 0 -> "●"
+                        else -> "○"
+                    }
+                    Column(Modifier.fillMaxWidth().height(44.dp).testTag("calendar_cell_${day}_${meal.name}")
+                        .semantics { contentDescription = "${calendarStamp(day)}${meal.displayName} ${items.size} 场" }
+                        .background(if (active) c.gold else Color.Transparent)
+                        .calendarRule(if (active) c.orange else c.line, active)
+                        .selectable(active) { select(day, meal) },
+                        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                        val tint = if (active) c.darkInk else if (joined + open > 0) c.green else c.muted
+                        if (count > 0) Text("$symbol$count", color = tint, fontSize = 12.sp, lineHeight = 15.sp)
+                        if (items.size > count) Text("+${items.size - count}", color = tint, fontSize = 11.sp, lineHeight = 14.sp)
                     }
                 }
             }
         }
     }
-}
-
-@Composable
-private fun StatusDot(status: CampusCalendarStatus) {
-    Box(
-        modifier = Modifier
-            .size(10.dp)
-            .background(statusColor(status)),
-    )
-}
-
-@Composable
-private fun statusColor(status: CampusCalendarStatus) = when (status) {
-    CampusCalendarStatus.JOINED -> MaterialTheme.colorScheme.primary
-    CampusCalendarStatus.UPCOMING, CampusCalendarStatus.CUTOFF, CampusCalendarStatus.CLOSED -> MaterialTheme.colorScheme.onSurfaceVariant
-    CampusCalendarStatus.PENDING -> MaterialTheme.colorScheme.tertiary
-    CampusCalendarStatus.BOOKABLE -> MaterialTheme.colorScheme.secondary
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), Arrangement.SpaceEvenly) {
+        listOf("✓ 已跟团", "● 可订", "○ 已截单", "+ 其他场次").forEach {
+            Text(it, color = c.muted, fontSize = 12.sp)
+        }
+    }
 }
