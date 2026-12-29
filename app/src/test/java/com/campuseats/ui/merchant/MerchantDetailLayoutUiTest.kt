@@ -54,10 +54,12 @@ class MerchantDetailLayoutUiTest {
         composeRule.onNodeWithText("家常小馆").assertIsDisplayed()
         composeRule.onNodeWithTag("detail_edit_button").assertIsDisplayed()
 
-        // 四层信息区各自就位；滚动定位后标题不被记录区块推走。
+        // 四层信息区各自就位：渠道与位置下含联系人，备注 tab 下含配置。
         composeRule.onNodeWithTag("detail_overview_section").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("detail_records_section").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("merchant_detail_tab_channels").performScrollTo().performClick()
         composeRule.onNodeWithTag("detail_contacts_section").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.onNodeWithTag("detail_config_section").performScrollTo().assertIsDisplayed()
     }
 
@@ -78,7 +80,9 @@ class MerchantDetailLayoutUiTest {
 
         composeRule.onNodeWithTag("detail_overview_section").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("detail_records_section").assertDoesNotExist()
+        composeRule.onNodeWithTag("merchant_detail_tab_channels").performScrollTo().performClick()
         composeRule.onNodeWithTag("detail_contacts_section").assertDoesNotExist()
+        composeRule.onNodeWithTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.onNodeWithTag("detail_config_section").performScrollTo().assertIsDisplayed()
     }
 

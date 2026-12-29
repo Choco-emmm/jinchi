@@ -10,6 +10,11 @@ import com.campuseats.campus.localMerchantFavorite
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -230,8 +235,15 @@ fun MerchantDetailScreen(
     membershipEntry: @Composable (MerchantProfile, Boolean) -> Unit = { _, _ -> },
     savedEntryFavoriteStore: SavedEntryFavoriteStore? = null,
     joinFoodListSheet: @Composable (onDismiss: () -> Unit) -> Unit = {},
+    onLogMeal: () -> Unit = {},
+    hasMenuItems: Boolean = false,
+    aiNotes: Boolean = true,
+    onAiNotes: (Boolean) -> Unit = {},
+    activityStripSlot: @Composable (String) -> Unit = {},
+    useAsListReasonSheet: @Composable (reason: String, onDismiss: () -> Unit) -> Unit = { _, _ -> },
 ) {
     var showJoinSheet by remember { mutableStateOf(false) }
+    var showUseAsReasonSheet by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showArchiveConfirm by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -266,12 +278,20 @@ fun MerchantDetailScreen(
         hasContacts = hasContacts,
     )
 
+    val merchantObj = profile?.merchant
+    val groupMode = merchantObj?.supplyMode == SupplyMode.CAMPUS_GROUP_MEAL ||
+        merchantObj?.supplyMode == SupplyMode.ONLINE_BAKERY
+    val hasMenuContent = hasMenuItems || !merchantObj?.menuText.isNullOrBlank()
+    var activeDetailTab by rememberSaveable(merchantObj?.id, hasMenuContent) {
+        mutableStateOf(if (hasMenuContent) 0 else 1)
+    }
+
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Paper.page,
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = Paper.page,
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("merchant_detail_back")) {
@@ -289,6 +309,7 @@ fun MerchantDetailScreen(
                         } ?: "商家详情",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
+                        color = Paper.ink,
                     )
                 },
                 actions = {
@@ -297,6 +318,16 @@ fun MerchantDetailScreen(
                             favoriteEntry(profile) { showJoinSheet = true }
                         }
                         shareAction()
+                        IconButton(
+                            onClick = onEdit,
+                            modifier = Modifier.testTag("detail_edit_button"),
+                        ) {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = "编辑商家",
+                                tint = Paper.ink,
+                            )
+                        }
                         // 低频管理（归档 / 恢复、删除）收进顶栏更多菜单，不随记录区块被推走。
                         Box {
                             IconButton(
@@ -339,6 +370,23 @@ fun MerchantDetailScreen(
                 },
             )
         },
+        bottomBar = {
+            if (profile != null) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Paper.page)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    PaperAction(
+                        label = "记一餐",
+                        onClick = onLogMeal,
+                        modifier = Modifier.testTag("merchant_detail_log_meal"),
+                    )
+                }
+            }
+        },
     ) { innerPadding ->
         if (profile == null) {
             Column(
@@ -362,42 +410,53 @@ fun MerchantDetailScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // 第二轮原型商家头图：奶油底 + 大字店名 + 大幅食物插画；编辑与更多收在头图右上，不占顶栏。
+            val heroModeLabel = if (profile.merchant.supplyMode == SupplyMode.ON_SITE) {
+                profile.merchant.venueKind.displayName
+            } else {
+                profile.merchant.supplyMode.displayName
+            }
+            val heroPlaceText = listOfNotNull(
+                profile.merchant.canteen?.takeIf { it.isNotBlank() },
+                profile.merchant.floor?.takeIf { it.isNotBlank() },
+                profile.merchant.stall?.takeIf { it.isNotBlank() },
+                profile.merchant.school?.takeIf { it.isNotBlank() },
+                profile.merchant.campus?.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+            val preferredChannel = profile.channels.firstOrNull { it.isPreferred } ?: profile.channels.firstOrNull()
+            val heroSummary = profile.merchant.publicIntro?.trim()?.takeIf { it.isNotEmpty() }
+                ?: heroPlaceText.takeIf { it.isNotEmpty() }
+                ?: preferredChannel?.platform?.displayName
+            val stripeInk = Color(0x18322214)
+
             Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = PosterPalette.merchantPaper),
-                border = BorderStroke(1.dp, PosterPalette.merchantBorder),
-                modifier = Modifier.fillMaxWidth().testTag("merchant_hero_card"),
+                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 10.dp, bottomEnd = 10.dp),
+                colors = CardDefaults.cardColors(containerColor = Paper.yellow),
+                border = BorderStroke(1.dp, Paper.edge),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("merchant_hero_card"),
             ) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .drawBehind {
+                            val stripHeight = 8.dp.toPx()
+                            val step = 10.dp.toPx()
+                            var x = -stripHeight
+                            while (x < size.width + stripHeight) {
+                                drawLine(
+                                    color = stripeInk,
+                                    start = Offset(x, stripHeight),
+                                    end = Offset(x + 3.dp.toPx(), 0f),
+                                    strokeWidth = 2.dp.toPx(),
+                                )
+                                x += step
+                            }
+                        }
+                        .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 10.dp),
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = if (profile.merchant.supplyMode == SupplyMode.ON_SITE) {
-                                profile.merchant.venueKind.displayName
-                            } else {
-                                profile.merchant.supplyMode.displayName
-                            },
-                            fontSize = 12.sp,
-                            color = PosterPalette.merchantCaption,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(
-                            onClick = onEdit,
-                            modifier = Modifier.size(30.dp).testTag("detail_edit_button"),
-                        ) {
-                            Icon(
-                                Icons.Default.Edit,
-                                contentDescription = "编辑商家",
-                                tint = PosterPalette.merchantCaption,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(
@@ -405,223 +464,260 @@ fun MerchantDetailScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
+                                text = "$heroModeLabel · ${profile.merchant.schedule.displayName} · ${profile.merchant.stance.displayName}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Paper.green,
+                            )
+                            Text(
                                 text = profile.merchant.name,
                                 fontSize = 28.sp,
                                 lineHeight = 31.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = PosterPalette.ink,
+                                color = Paper.ink,
                             )
+                            if (!heroSummary.isNullOrBlank()) {
+                                Text(
+                                    text = heroSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Paper.muted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("merchant_hero_summary"),
+                                )
+                            }
                             if (profile.merchant.aliases.isNotEmpty()) {
                                 Text(
                                     text = profile.merchant.aliases.joinToString(" / "),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = PosterPalette.merchantCaption,
-                                    maxLines = 2,
+                                    color = Paper.muted,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
-                        MerchantArt(profile, 104.dp, artHistory, editable = false)
+                        Spacer(Modifier.width(8.dp))
+                        MerchantArt(profile, 96.dp, artHistory, editable = true)
                     }
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable {
-                        showJoinSheet = true
-                    }
-                    .testTag("merchant_join_food_list")
-                    .padding(horizontal = 4.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "整理到食单",
-                    fontWeight = FontWeight.ExtraBold,
-                    color = PosterPalette.merchantAction,
-                    fontSize = 15.sp,
-                )
-                Spacer(Modifier.weight(1f))
-                Text("＋", color = PosterPalette.merchantAction, fontWeight = FontWeight.Bold)
-            }
-            membershipEntry(profile, showJoinSheet)
-            DetailSectionHeader("概览", "detail_overview_section")
-            // Profile overview card
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    MerchantArt(profile, 64.dp, artHistory, editable = true)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        SupplyModePill(profile.merchant.supplyMode)
-                        if (savedEntryFavoriteStore == null) StancePill(profile.merchant.stance)
-                        if (profile.merchant.isArchived) {
-                            StatusPill(
-                                text = "已归档",
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        profile.groups.forEach { group ->
-                            StatusPill(
-                                text = "#${group.name}",
-                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-
-                    if (profile.merchant.aliases.isNotEmpty()) {
-                        Text(
-                            text = "别名：${profile.merchant.aliases.joinToString(" / ")}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-
-                    if (profile.merchant.supplyMode == SupplyMode.DELIVERY) {
-                        takeoutEntry(profile)
-                    }
-
-                    // Quick 商家印象 switcher
-                    Text(
-                        text = "商家印象",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (savedEntryFavoriteStore != null) {
-                        SavedEntryActions(
-                            savedEntryFavoriteStore,
-                            localMerchantFavorite(profile.merchant.id, profile.merchant.name),
-                            profile.merchant.stance,
-                            onUpdateStance,
-                        )
-                    } else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MerchantStance.entries.forEach { item ->
-                            FilterChip(
-                                selected = profile.merchant.stance == item,
-                                onClick = { onUpdateStance(item) },
-                                label = { Text(item.displayName) },
-                            )
-                        }
-                    }
-
                     if (profile.merchant.schedule == MerchantSchedule.TEMPORARY) {
                         val onSiteState = profile.merchant.onSiteState(todayEpochDay)
-                        FilledTonalButton(
+                        Spacer(Modifier.height(6.dp))
+                        TextButton(
                             onClick = onMarkOpenToday,
                             enabled = onSiteState != OnSiteState.ON_SITE,
                             modifier = Modifier.testTag("mark_open_today"),
                         ) {
-                            Text(if (onSiteState == OnSiteState.ON_SITE) "今日已出摊" else "今天出摊了")
+                            Text(
+                                if (onSiteState == OnSiteState.ON_SITE) "今日已出摊" else "今天出摊了",
+                                color = Paper.green,
+                                fontWeight = FontWeight.Bold,
+                            )
                         }
                     }
+                    Spacer(Modifier.height(10.dp))
+                    PaperDash()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(
+                            onClick = { showJoinSheet = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("merchant_join_food_list"),
+                        ) {
+                            Text(
+                                "加入食单",
+                                fontWeight = FontWeight.Bold,
+                                color = Paper.green,
+                                fontSize = 14.sp,
+                            )
+                        }
+                        if (preferredChannel != null) {
+                            TextButton(
+                                onClick = { onLaunchChannel(preferredChannel) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("merchant_hero_launch_channel"),
+                            ) {
+                                Text(
+                                    "→ 直达${preferredChannel.platform.displayName}",
+                                    fontWeight = FontWeight.Bold,
+                                    color = Paper.green,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
-                    // 非到店形态的菜单留在概览卡内；到店非食堂的菜单独立到「菜单」分区，食堂不展示菜单文本。
-                    if (profile.merchant.supplyMode != SupplyMode.ON_SITE) {
-                        profile.merchant.menuText?.takeIf { it.isNotBlank() }?.let { menu ->
-                            Card(
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                                colors = androidx.compose.material3.CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                ),
+            activityStripSlot(profile.merchant.id)
+
+            val tabLabels = listOf(
+                "本期菜单",
+                "渠道与位置",
+                if (groupMode) "备注与规律" else "商家备注",
+            )
+            val tabTags = listOf(
+                "merchant_detail_tab_menu",
+                "merchant_detail_tab_channels",
+                "merchant_detail_tab_notes",
+            )
+            val tabOrange = Color(0xFFFF6838)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                tabLabels.forEachIndexed { index, label ->
+                    val selected = activeDetailTab == index
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 46.dp)
+                            .clickable { activeDetailTab = index }
+                            .drawBehind {
+                                if (selected) {
+                                    val y = size.height - 1.5.dp.toPx()
+                                    drawLine(
+                                        color = tabOrange,
+                                        start = Offset(6.dp.toPx(), y),
+                                        end = Offset(size.width - 6.dp.toPx(), y),
+                                        strokeWidth = 3.dp.toPx(),
+                                    )
+                                }
+                            }
+                            .testTag(tabTags[index]),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 14.sp,
+                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            color = if (selected) Paper.ink else Paper.muted,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            when (activeDetailTab) {
+                0 -> PaperCard {
+                    DetailSectionHeader(profile.merchant.supplyMode.menuSectionTitle(), "detail_menu_section")
+                    menuSlot(profile.merchant.id)
+                    profile.merchant.menuText?.takeIf { it.isNotBlank() }?.let { menu ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Paper.page,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("merchant_menu_card"),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text("本期菜单", style = MaterialTheme.typography.labelMedium, color = Paper.muted)
+                                Text(menu, style = MaterialTheme.typography.bodyMedium, color = Paper.ink)
+                            }
+                        }
+                    }
+                    if (sections.stallsVisible) {
+                        DetailSectionHeader("档口", "detail_stalls_section")
+                        stallsSlot(profile)
+                    }
+                    if (sections.recommendedDishesVisible) {
+                        DetailSectionHeader("推荐菜", "detail_recommended_dishes_section")
+                        trackedSlot(profile.merchant.id)
+                    }
+                }
+                1 -> PaperCard {
+                    if (heroPlaceText.isNotEmpty()) {
+                        Text(
+                            text = heroPlaceText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Paper.ink,
+                        )
+                        PaperDash()
+                    }
+                    Text(
+                        text = "渠道入口（${profile.channels.size}）",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Paper.ink,
+                    )
+                    if (profile.channels.isEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "尚未配置渠道入口，补充后可一键直达",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Paper.muted,
+                                modifier = Modifier.weight(1f),
+                            )
+                            AddChannelEntryButton(onEdit = onEdit)
+                        }
+                    } else {
+                        profile.channels.forEachIndexed { index, channel ->
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("merchant_menu_card"),
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
-                                    Text("本期菜单", style = MaterialTheme.typography.labelMedium)
-                                    Text(menu, style = MaterialTheme.typography.bodyMedium)
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = channel.displayTitle(),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Paper.ink,
+                                        )
+                                        if (channel.isPreferred) {
+                                            StatusPill(
+                                                text = "首选",
+                                                containerColor = Paper.yellow,
+                                                contentColor = Paper.hot,
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "${channel.platform.displayName} · ${channel.rawTarget}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Paper.muted,
+                                    )
+                                }
+                                FilledTonalButton(
+                                    onClick = { onLaunchChannel(channel) },
+                                    modifier = Modifier.testTag("detail_launch_channel_$index"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("直达")
                                 }
                             }
+                            if (index < profile.channels.lastIndex) PaperDash()
                         }
                     }
-
-                    profile.merchant.publicIntro?.takeIf { it.isNotBlank() }?.let { intro ->
-                        Card(
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                            colors = androidx.compose.material3.CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("merchant_public_intro_card"),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text("可分享介绍", style = MaterialTheme.typography.labelMedium)
-                                Text(intro, style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    }
-
-                    profile.merchant.notes?.takeIf { it.isNotBlank() }?.let { notes ->
-                        Card(
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                            colors = androidx.compose.material3.CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("merchant_notes_card"),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
-                            ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text("私人备注", style = MaterialTheme.typography.labelMedium)
-                                    NoteVisibilityTag(NoteKind.MERCHANT_PRIVATE)
-                                }
-                                Text(notes, style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    }
-
-                    profile.merchant.personalReview?.takeIf { it.isNotBlank() }?.let { review ->
-                        Card(
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                            colors = androidx.compose.material3.CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("merchant_personal_review_card"),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
-                            ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text("本人评价", style = MaterialTheme.typography.labelMedium)
-                                    NoteVisibilityTag(NoteKind.MERCHANT_PRIVATE)
-                                }
-                                Text(review, style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    }
-
                     profile.merchant.noteUrl?.let { url ->
                         OutlinedButton(
                             onClick = { onLaunchNoteUrl(url) },
@@ -632,53 +728,382 @@ fun MerchantDetailScreen(
                             Text("打开攻略 / 菜单链接")
                         }
                     }
+                    groupLinkSlot(
+                        profile,
+                        watchSources,
+                        {
+                            sourceExpanded = true
+                            showAddSource = true
+                        },
+                        {
+                            sourceExpanded = true
+                        },
+                    )
+                    if (sections.contactsVisible) {
+                        PaperDash()
+                        DetailSectionHeader("联系人", "detail_contacts_section")
+                        contacts()
+                    }
                 }
-            }
-
-            groupLinkSlot(
-                profile,
-                watchSources,
-                {
-                    sourceExpanded = true
-                    showAddSource = true
-                },
-                {
-                    sourceExpanded = true
-                },
-            )
-
-            if (sections.stallsVisible) {
-                DetailSectionHeader("档口", "detail_stalls_section")
-                stallsSlot(profile)
-            }
-
-            if (sections.recommendedDishesVisible) {
-                DetailSectionHeader("推荐菜", "detail_recommended_dishes_section")
-                trackedSlot(profile.merchant.id)
-            }
-
-            // 单品档案（#560）：所有商家都展示该分区，空态 + 添加入口，不阻塞其它分区；
-            // 旧的自由文本「本期菜单」卡片仍按既有形态分流（sections.menuVisible）。
-            DetailSectionHeader(profile.merchant.supplyMode.menuSectionTitle(), "detail_menu_section")
-            menuSlot(profile.merchant.id)
-            if (sections.menuVisible) {
-                profile.merchant.menuText?.takeIf { it.isNotBlank() }?.let { menu ->
-                    Card(
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                        colors = androidx.compose.material3.CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        ),
+                else -> PaperCard {
+                    profile.merchant.publicIntro?.takeIf { it.isNotBlank() }?.let { intro ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Paper.page,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("merchant_public_intro_card"),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text("可分享介绍", style = MaterialTheme.typography.labelMedium, color = Paper.muted)
+                                Text(intro, style = MaterialTheme.typography.bodyMedium, color = Paper.ink)
+                            }
+                        }
+                    }
+                    val mergedNotes = combinedNotes(profile.merchant.notes, profile.merchant.personalReview)
+                    val hasLegacyReview = !profile.merchant.personalReview.isNullOrBlank()
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Paper.page,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("merchant_menu_card"),
+                            .testTag("merchant_notes_card"),
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
-                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text("本期菜单", style = MaterialTheme.typography.labelMedium)
-                            Text(menu, style = MaterialTheme.typography.bodyMedium)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("私人备注", style = MaterialTheme.typography.labelMedium, color = Paper.muted)
+                                NoteVisibilityTag(NoteKind.MERCHANT_PRIVATE)
+                            }
+                            Text(
+                                text = mergedNotes.ifBlank { "还没有备注" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (mergedNotes.isBlank()) Paper.muted else Paper.ink,
+                            )
+                            if (hasLegacyReview) {
+                                Text(
+                                    text = "已合并旧版“本人评价”，仍保留仅本机可见边界，不会自动外发。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Paper.muted,
+                                    modifier = Modifier.testTag("merchant_legacy_review_hint"),
+                                )
+                            }
+                            if (mergedNotes.isNotBlank()) {
+                                TextButton(
+                                    onClick = { showUseAsReasonSheet = true },
+                                    modifier = Modifier.testTag("merchant_notes_use_as_reason"),
+                                ) {
+                                    Text("用作食单推荐语", color = Paper.green, fontWeight = FontWeight.Bold)
+                                }
+                            } else {
+                                TextButton(
+                                    onClick = onEdit,
+                                    modifier = Modifier.testTag("merchant_notes_add_button"),
+                                ) {
+                                    Text("＋ 写备注", color = Paper.green, fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
+                    }
+                    NotesPrivacy(aiNotes, onAiNotes)
+                    if (sections.configVisible) {
+                        PaperDash()
+                        DetailSectionHeader("配置", "detail_config_section")
+                        feedback()
+                        MerchantMessageAdviceSection(messageAdviceSources)
+                        smartConfig(profile, watchSources)
+
+                        OperatingProfileSection(
+                            merchantId = profile.merchant.id,
+                            lockedRules = buildLockedRules(profile, watchSources, pickupPoints),
+                            suspectedRules = if (watchSources.any { it.parseMode == ParseMode.AI_HOSTED }) {
+                                suspectedRules.filter { it.status == SuspectedRuleStatus.ACTIVE }
+                            } else emptyList(),
+                            pickupPoints = pickupPoints,
+                            merchantDefaultPointIds = profile.merchant.defaultPickupPointIds,
+                            onUpdateDefaultPickupPoints = onUpdateDefaultPickupPoints,
+                            onAddPickupPoint = onAddPickupPoint,
+                            onPromote = onPromoteSuspectedRule,
+                            onEdit = { editingSuspectedRule = it },
+                            onIgnore = onIgnoreSuspectedRule,
+                            onClearActive = onClearActiveSuspectedRules,
+                            onEditRuleNote = { showRuleNoteDialog = true },
+                        )
+
+                        Text(
+                            text = "常用预订窗口（${profile.merchant.bookingWindowRules.size}）",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        profile.merchant.bookingWindowRules.forEach { rule ->
+                            BookingRuleCard(
+                                rule = rule,
+                                onEdit = { editingRule = rule; showRuleDialog = true },
+                                onRemove = {
+                                    onUpdateBookingWindowRules(
+                                        profile.merchant.bookingWindowRules.filterNot { it.id == rule.id },
+                                    )
+                                },
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = { editingRule = null; showRuleDialog = true },
+                            modifier = Modifier.testTag("detail_booking_rules_add"),
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("添加规则")
+                        }
+
+                        if (profile.merchant.supplyMode == SupplyMode.ONLINE_BAKERY) {
+                            val onlineRule = profile.merchant.onlineScheduleRule
+                            Text(
+                                text = "线上发团规律",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                onlineRule.describe(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Paper.muted,
+                                modifier = Modifier.testTag("detail_online_rule_summary"),
+                            )
+                            FilledTonalButton(
+                                onClick = { showOnlineRuleDialog = true },
+                                modifier = Modifier.testTag("detail_online_rule_edit"),
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("编辑线上规律")
+                            }
+                        }
+
+                        MerchantReferenceRulesCard(
+                            merchantId = profile.merchant.id,
+                            templates = merchantTemplates,
+                            watchSources = watchSources,
+                            onOpenNotificationWizard = onOpenNotificationWizard,
+                            onOpenGroupListImport = onOpenGroupListImport,
+                            onOpenManualBind = { showAddSource = true },
+                            onOpenApplyToExisting = { source ->
+                                applyingTemplateForSourceId = source?.id
+                                showApplyTemplateDialog = true
+                            },
+                        )
+
+                        CollapsibleSectionHeader(
+                            title = "发团来源（${watchSources.size}）",
+                            expanded = sourceExpanded,
+                            onToggle = { sourceExpanded = !sourceExpanded },
+                            expandTag = "detail_source_expand",
+                            modifier = Modifier.testTag("detail_source_section"),
+                        ) {
+                            FilledTonalButton(
+                                onClick = { showAddSource = true },
+                                modifier = Modifier.testTag("detail_add_source_button"),
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("绑定来源")
+                            }
+                        }
+
+                        if (sourceExpanded) {
+                            if (watchSources.isEmpty()) {
+                                Text(
+                                    text = "未绑定发团来源，绑定后可自动抓开团。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Paper.muted,
+                                )
+                            }
+
+                            watchSources.forEachIndexed { index, source ->
+                                Card(
+                                    onClick = { editingSource = source },
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Paper.page),
+                                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("detail_source_card_$index"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(
+                                            Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Text(
+                                                source.sourceName,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                            Text(
+                                                source.sourceType.displayName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Paper.muted,
+                                            )
+                                            Text(
+                                                source.keywordListSummary(globalKeywords),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Paper.muted,
+                                            )
+                                            Text(
+                                                source.triggerParseSummary(),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Paper.muted,
+                                                modifier = Modifier.testTag("detail_source_mode_summary_$index"),
+                                            )
+                                            Text(
+                                                source.pickupPointSummary(
+                                                    points = pickupPoints,
+                                                    merchantDefaultPointIds = profile.merchant.defaultPickupPointIds,
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Paper.muted,
+                                            )
+                                            if (source.hasEmptyCondition) {
+                                                Text(
+                                                    "未设置触发条件 · 暂不解析",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.testTag("detail_empty_condition_$index"),
+                                                )
+                                            }
+                                            if (merchantTemplates.isNotEmpty()) {
+                                                TextButton(
+                                                    onClick = {
+                                                        applyingTemplateForSourceId = source.id
+                                                        showApplyTemplateDialog = true
+                                                    },
+                                                    modifier = Modifier.testTag("detail_source_apply_template_$index"),
+                                                ) {
+                                                    Text("套用参考规则")
+                                                }
+                                            }
+                                            TextButton(
+                                                onClick = { trialSource = source },
+                                                modifier = Modifier.testTag("detail_source_trial_$index"),
+                                            ) {
+                                                Text("识别试跑")
+                                            }
+                                        }
+                                        Checkbox(
+                                            checked = source.enabled,
+                                            onCheckedChange = { onToggleWatchSource(source.id, it) },
+                                            modifier = Modifier.testTag("detail_source_switch_$index"),
+                                        )
+                                    }
+                                    irregularSourceHints[source.id]?.let { hint ->
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp)
+                                                .padding(bottom = 12.dp)
+                                                .testTag("source_upgrade_hint_${source.id}"),
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text(
+                                                    text = hint.message,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                )
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.End,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    TextButton(
+                                                        onClick = { onDismissUpgradeHint(source.id) },
+                                                        modifier = Modifier.testTag("upgrade_hint_dismiss_${source.id}"),
+                                                    ) {
+                                                        Text("忽略")
+                                                    }
+                                                    FilledTonalButton(
+                                                        onClick = { onUpgradeSourceToAiHosted(source) },
+                                                        modifier = Modifier.testTag("upgrade_hint_enable_${source.id}"),
+                                                    ) {
+                                                        Text("查看智能增强")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            membershipEntry(profile, showJoinSheet)
+
+            DetailSectionHeader("概览", "detail_overview_section")
+            PaperCard {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    SupplyModePill(profile.merchant.supplyMode)
+                    if (savedEntryFavoriteStore == null) StancePill(profile.merchant.stance)
+                    if (profile.merchant.isArchived) {
+                        StatusPill(
+                            text = "已归档",
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    profile.groups.forEach { group ->
+                        StatusPill(
+                            text = "#${group.name}",
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                if (profile.merchant.supplyMode == SupplyMode.DELIVERY) {
+                    takeoutEntry(profile)
+                }
+
+                Text(
+                    text = "商家印象",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Paper.muted,
+                )
+                if (savedEntryFavoriteStore != null) {
+                    SavedEntryActions(
+                        savedEntryFavoriteStore,
+                        localMerchantFavorite(profile.merchant.id, profile.merchant.name),
+                        profile.merchant.stance,
+                        onUpdateStance,
+                    )
+                } else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MerchantStance.entries.forEach { item ->
+                        FilterChip(
+                            selected = profile.merchant.stance == item,
+                            onClick = { onUpdateStance(item) },
+                            label = { Text(item.displayName) },
+                        )
                     }
                 }
             }
@@ -691,86 +1116,6 @@ fun MerchantDetailScreen(
                     trackedSlot(profile.merchant.id)
                 }
                 recordsSlot(profile.merchant.id)
-            }
-
-            if (sections.contactsVisible) {
-                DetailSectionHeader("联系人", "detail_contacts_section")
-                contacts()
-            }
-
-            if (sections.configVisible) {
-                DetailSectionHeader("配置", "detail_config_section")
-                feedback()
-            MerchantMessageAdviceSection(messageAdviceSources)
-            smartConfig(profile, watchSources)
-
-            // 商家运行画像双区：上方锁定规则（只读、最高权威），下方 AI 推测规律。
-            OperatingProfileSection(
-                merchantId = profile.merchant.id,
-                lockedRules = buildLockedRules(profile, watchSources, pickupPoints),
-                suspectedRules = if (watchSources.any { it.parseMode == ParseMode.AI_HOSTED }) {
-                    suspectedRules.filter { it.status == SuspectedRuleStatus.ACTIVE }
-                } else emptyList(),
-                pickupPoints = pickupPoints,
-                merchantDefaultPointIds = profile.merchant.defaultPickupPointIds,
-                onUpdateDefaultPickupPoints = onUpdateDefaultPickupPoints,
-                onAddPickupPoint = onAddPickupPoint,
-                onPromote = onPromoteSuspectedRule,
-                onEdit = { editingSuspectedRule = it },
-                onIgnore = onIgnoreSuspectedRule,
-                onClearActive = onClearActiveSuspectedRules,
-                onEditRuleNote = { showRuleNoteDialog = true },
-            )
-
-            // 常用预订窗口：日 / 周 / 月重复规则，辅助通知归属场次；可增 / 改 / 删。
-            Text(
-                text = "常用预订窗口（${profile.merchant.bookingWindowRules.size}）",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            profile.merchant.bookingWindowRules.forEach { rule ->
-                BookingRuleCard(
-                    rule = rule,
-                    onEdit = { editingRule = rule; showRuleDialog = true },
-                    onRemove = {
-                        onUpdateBookingWindowRules(
-                            profile.merchant.bookingWindowRules.filterNot { it.id == rule.id },
-                        )
-                    },
-                )
-            }
-            FilledTonalButton(
-                onClick = { editingRule = null; showRuleDialog = true },
-                modifier = Modifier.testTag("detail_booking_rules_add"),
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("添加规则")
-            }
-
-            // B21：线上团购长期规律（开团 / 截单 / 发货），仅线上商家可见；配置后日历才派生预计场次。
-            if (profile.merchant.supplyMode == SupplyMode.ONLINE_BAKERY) {
-                val onlineRule = profile.merchant.onlineScheduleRule
-                Text(
-                    text = "线上发团规律",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    onlineRule.describe(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("detail_online_rule_summary"),
-                )
-                FilledTonalButton(
-                    onClick = { showOnlineRuleDialog = true },
-                    modifier = Modifier.testTag("detail_online_rule_edit"),
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("编辑线上规律")
-                }
-            }
             }
 
             if (showRuleDialog) {
@@ -799,268 +1144,19 @@ fun MerchantDetailScreen(
                 )
             }
 
-            // 0..N 渠道入口 section
-            Text(
-                text = "渠道入口（${profile.channels.size}）",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-            )
-
-            if (profile.channels.isEmpty()) {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "尚未配置渠道入口，补充后可一键直达",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        AddChannelEntryButton(onEdit = onEdit)
-                    }
-                }
-            }
-
-            profile.channels.forEachIndexed { index, channel ->
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = channel.displayTitle(),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                if (channel.isPreferred) {
-                                    StatusPill(
-                                        text = "首选",
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "${channel.platform.displayName} · ${channel.rawTarget}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        FilledTonalButton(
-                            onClick = { onLaunchChannel(channel) },
-                            modifier = Modifier.testTag("detail_launch_channel_$index"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text("直达")
-                        }
-                    }
-                }
-            }
-
-            MerchantReferenceRulesCard(
-                merchantId = profile.merchant.id,
-                templates = merchantTemplates,
-                watchSources = watchSources,
-                onOpenNotificationWizard = onOpenNotificationWizard,
-                onOpenGroupListImport = onOpenGroupListImport,
-                onOpenManualBind = { showAddSource = true },
-                onOpenApplyToExisting = { source ->
-                    applyingTemplateForSourceId = source?.id
-                    showApplyTemplateDialog = true
-                },
-            )
-
-            // 0..N 发团来源区块
-            CollapsibleSectionHeader(
-                title = "发团来源（${watchSources.size}）",
-                expanded = sourceExpanded,
-                onToggle = { sourceExpanded = !sourceExpanded },
-                expandTag = "detail_source_expand",
-                modifier = Modifier.testTag("detail_source_section"),
-            ) {
-                FilledTonalButton(
-                    onClick = { showAddSource = true },
-                    modifier = Modifier.testTag("detail_add_source_button"),
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("绑定来源")
-                }
-            }
-
-            if (sourceExpanded) {
-                if (watchSources.isEmpty()) {
-                    Text(
-                        text = "未绑定发团来源，绑定后可自动抓开团。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                watchSources.forEachIndexed { index, source ->
-                    Card(
-                        onClick = { editingSource = source },
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("detail_source_card_$index"),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(
-                                Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(
-                                    source.sourceName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(
-                                    source.sourceType.displayName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    source.keywordListSummary(globalKeywords),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    source.triggerParseSummary(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.testTag("detail_source_mode_summary_$index"),
-                                )
-                                Text(
-                                    source.pickupPointSummary(
-                                        points = pickupPoints,
-                                        merchantDefaultPointIds = profile.merchant.defaultPickupPointIds,
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                if (source.hasEmptyCondition) {
-                                    Text(
-                                        "未设置触发条件 · 暂不解析",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.testTag("detail_empty_condition_$index"),
-                                    )
-                                }
-                                if (merchantTemplates.isNotEmpty()) {
-                                    TextButton(
-                                        onClick = {
-                                            applyingTemplateForSourceId = source.id
-                                            showApplyTemplateDialog = true
-                                        },
-                                        modifier = Modifier.testTag("detail_source_apply_template_$index"),
-                                    ) {
-                                        Text("套用参考规则")
-                                    }
-                                }
-                                TextButton(
-                                    onClick = { trialSource = source },
-                                    modifier = Modifier.testTag("detail_source_trial_$index"),
-                                ) {
-                                    Text("识别试跑")
-                                }
-                            }
-                            Checkbox(
-                                checked = source.enabled,
-                                onCheckedChange = { onToggleWatchSource(source.id, it) },
-                                modifier = Modifier.testTag("detail_source_switch_$index"),
-                            )
-                        }
-                        irregularSourceHints[source.id]?.let { hint ->
-                            Surface(
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp)
-                                    .padding(bottom = 12.dp)
-                                    .testTag("source_upgrade_hint_${source.id}"),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text(
-                                        text = hint.message,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        TextButton(
-                                            onClick = { onDismissUpgradeHint(source.id) },
-                                            modifier = Modifier.testTag("upgrade_hint_dismiss_${source.id}"),
-                                        ) {
-                                            Text("忽略")
-                                        }
-                                        FilledTonalButton(
-                                            onClick = { onUpgradeSourceToAiHosted(source) },
-                                            modifier = Modifier.testTag("upgrade_hint_enable_${source.id}"),
-                                        ) {
-                                            Text("查看智能增强")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(72.dp))
         }
     }
 
     if (showJoinSheet) {
         joinFoodListSheet { showJoinSheet = false }
+    }
+
+    if (showUseAsReasonSheet && profile != null) {
+        val mergedNotes = combinedNotes(profile.merchant.notes, profile.merchant.personalReview)
+        if (mergedNotes.isNotBlank()) {
+            useAsListReasonSheet(mergedNotes) { showUseAsReasonSheet = false }
+        }
     }
 
     if (showArchiveConfirm) {

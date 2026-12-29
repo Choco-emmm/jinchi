@@ -1,5 +1,7 @@
 package com.campuseats.ui.place
 
+import androidx.compose.foundation.border
+import com.campuseats.ui.merchant.Paper
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,13 +40,16 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun DirectoryTab(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
-    val ink = MaterialTheme.colorScheme.primary
+    val mode = tag.startsWith("merchant_mode_")
+    val ink = Paper.ink
+    val marker = if (mode) Color(0xFFFF6838) else Paper.yellow
     Box(
         Modifier.testTag(tag).selectable(selected, role = Role.Tab, onClick = onClick)
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .drawBehind {
-                if (selected) drawLine(ink, Offset(0f, size.height - 1.dp.toPx()),
-                    Offset(size.width, size.height - 1.dp.toPx()), 2.dp.toPx())
+            val y = size.height - (if (mode) 2.dp else 15.dp).toPx()
+            if (selected) drawLine(marker, Offset(5.dp.toPx(), y), Offset(size.width - 5.dp.toPx(), y),
+                (if (mode) 3.dp else 9.dp).toPx())
             }.padding(horizontal = 9.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -93,20 +98,9 @@ internal fun DirectoryHeader(
             }
         }
         if (inSquare) {
-            if (onWriteList != null) {
-                TextButton(
-                    onClick = onWriteList,
-                    modifier = Modifier.testTag("merchant_write_list"),
-                ) {
-                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp), tint = selectedInk)
-                    Spacer(Modifier.width(4.dp))
-                    Text("写食单", fontWeight = FontWeight.ExtraBold, color = selectedInk)
-                }
-            } else {
-                Spacer(Modifier.size(48.dp))
-            }
+        Spacer(Modifier.size(8.dp))
         } else Box {
-            IconButton({ expanded = true }, Modifier.testTag(if (places) "place_list_add" else "merchant_add")) {
+            IconButton({ expanded = true }, Modifier.size(40.dp).background(Color(0xFFFF6838), androidx.compose.foundation.shape.CircleShape).border(1.5.dp, Color(0xFF312113), androidx.compose.foundation.shape.CircleShape).testTag(if (places) "place_list_add" else "merchant_add")) {
                 Icon(Icons.Default.Add, if (places) "添加场所" else "添加商家")
             }
             DropdownMenu(expanded, { expanded = false }) {
