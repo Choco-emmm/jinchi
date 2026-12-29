@@ -18,10 +18,10 @@ enum class OnlineCalendarEventType(val label: String, val defaultOn: Boolean) {
     CUTOFF("截单", defaultOn = false),
 
     /** 预计发货：订单登记的发货日。 */
-    SHIP("发货", defaultOn = true),
+    SHIP("预计发货", defaultOn = true),
 
     /** 预计到货：订单预计收货区间起点。 */
-    RECEIPT("到货", defaultOn = true),
+    RECEIPT("预计到货", defaultOn = true),
 }
 
 /**
@@ -78,6 +78,7 @@ object OnlineGroupBuyCalendar {
     val DEFAULT_ENABLED_TYPES: Set<OnlineCalendarEventType> =
         OnlineCalendarEventType.entries.filter { it.defaultOn }.toSet()
 
+    @Suppress("UNUSED_PARAMETER")
     fun build(
         activities: List<GroupBuyActivity>,
         orders: List<GroupBuyOrder>,
@@ -150,9 +151,12 @@ object OnlineGroupBuyCalendar {
             }
 
         orders
-            .filter { it.id !in importedOrderIds && !it.isReceived }
+            .filter { it.remainingCount > 0 }
             .forEach { order ->
                 val activity = activities.firstOrNull { it.id == order.activityId }
+                val remaining = order.items.filter { it.remainingQuantity > 0 }.map {
+                    it.copy(quantity = it.remainingQuantity, receivedQuantity = 0)
+                }
                 val summary = activity?.summary.orEmpty()
                 val merchantId = activity?.merchantId ?: ""
 
@@ -165,7 +169,7 @@ object OnlineGroupBuyCalendar {
                         merchantId = merchantId,
                         summary = summary,
                         orderId = order.id,
-                        orderItems = order.items,
+                        orderItems = remaining,
                     )
                 } else {
                     // 发货日未知：单列到「发货待定」，不补到某个自然日。
@@ -177,7 +181,7 @@ object OnlineGroupBuyCalendar {
                         merchantId = merchantId,
                         summary = summary,
                         orderId = order.id,
-                        orderItems = order.items,
+                        orderItems = remaining,
                     )
                 }
 
@@ -190,7 +194,7 @@ object OnlineGroupBuyCalendar {
                         merchantId = merchantId,
                         summary = summary,
                         orderId = order.id,
-                        orderItems = order.items,
+                        orderItems = remaining,
                         etaEndEpochDay = order.etaEndEpochDay,
                     )
                 }

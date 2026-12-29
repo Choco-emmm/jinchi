@@ -1,72 +1,49 @@
 package com.campuseats.ui.groupbuy
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.campuseats.storage.GroupBuyActivity
-import com.campuseats.storage.GroupBuyOrder
-import com.campuseats.storage.HomeGroupSummary
-import com.campuseats.storage.OnlineCalendarEvent
-import com.campuseats.storage.OnlineCalendarEventType
-import com.campuseats.storage.OnlineCalendarGroup
-import com.campuseats.storage.OnlineCalendarModel
-import com.campuseats.storage.OnlineGroupBuyCalendar
-import com.campuseats.storage.PredictedSession
-import com.campuseats.storage.formatLocalTimeShort
-import com.campuseats.ui.components.JinchiCard
-import java.time.LocalDate
-import java.time.YearMonth
+import androidx.compose.ui.unit.sp
+import com.campuseats.storage.*
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.text.style.TextDecoration
 
-/** 线上日历视图模式：月历 / 收成一周。 */
 enum class OnlineCalendarViewMode(val label: String) {
     MONTH("月历"),
     WEEK("周历"),
 }
 
-/**
- * B20 线上团购日历：月历 + 从今天起的连续日程。
- *
- * 只读本地活动 / 订单派生事件，不写系统日历；浏览位置与勾选在视图切换间保留。
- */
+@Composable
+private fun EventMark(type: OnlineCalendarEventType) {
+    val color = when (type) {
+        OnlineCalendarEventType.OPEN -> Color(0xFFFF6838)
+        OnlineCalendarEventType.CUTOFF -> Color(0xFFC35166)
+        OnlineCalendarEventType.SHIP -> Color(0xFF30805A)
+        OnlineCalendarEventType.RECEIPT -> Color(0xFF607FC6)
+    }
+    val round = type == OnlineCalendarEventType.OPEN || type == OnlineCalendarEventType.RECEIPT
+    Box(Modifier.size(7.dp).rotate(if (type == OnlineCalendarEventType.CUTOFF) 45f else 0f)
+        .background(color, RoundedCornerShape(if (round) 50 else 10)))
+}
+
 @Composable
 internal fun OnlineGroupBuyCalendarView(
     activities: List<GroupBuyActivity>,
@@ -77,457 +54,110 @@ internal fun OnlineGroupBuyCalendarView(
     predictedSessions: List<PredictedSession> = emptyList(),
     onOpenActivity: (GroupBuyActivity) -> Unit,
     modifier: Modifier = Modifier,
+    dayState: MutableState<Long> = rememberSaveable { mutableStateOf(todayEpochDay) },
 ) {
-    val model = remember(activities, orders, predictedSessions, todayEpochDay, zoneId) {
-        OnlineGroupBuyCalendar.build(
-            activities = activities,
-            orders = orders,
-            merchantNames = merchantNames,
-            todayEpochDay = todayEpochDay,
-            zoneId = zoneId,
-            predictedSessions = predictedSessions,
-        )
+    val c = calendarColors()
+    val model = remember(activities, orders, merchantNames, predictedSessions, todayEpochDay, zoneId) {
+        OnlineGroupBuyCalendar.build(activities, orders, merchantNames, todayEpochDay, zoneId,
+            predictedSessions = predictedSessions)
     }
-
-    var enabledTypes by rememberSaveable { mutableStateOf(OnlineGroupBuyCalendar.DEFAULT_ENABLED_TYPES) }
-    // 默认选中「今天」，下方日程列表只展示选中那一天的安排。
-    var selectedDay by rememberSaveable { mutableStateOf(todayEpochDay) }
+    val byId = remember(activities) { activities.associateBy { it.id } }
+    var enabled by rememberSaveable {
+        mutableStateOf(OnlineGroupBuyCalendar.DEFAULT_ENABLED_TYPES.map { it.name })
+    }
+    var selectedDay by dayState
     var mode by rememberSaveable { mutableStateOf(OnlineCalendarViewMode.MONTH) }
-    var expandedKeys by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
-
-    val filtered = remember(model, enabledTypes) {
-        OnlineGroupBuyCalendar.applyFilter(model, enabledTypes)
+    val filtered = remember(model, enabled) {
+        OnlineGroupBuyCalendar.applyFilter(model, OnlineCalendarEventType.entries.filter { it.name in enabled }.toSet())
     }
-
-    val eventsByDay = remember(filtered) {
-        filtered.known.flatMap { it.events }.groupBy { it.epochDay ?: Long.MAX_VALUE }
-    }
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        // 四类事件独立筛选：默认高亮开团 / 发货 / 到货，截单按需勾选。
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OnlineCalendarEventType.entries.forEach { type ->
-                FilterChip(
-                    selected = type in enabledTypes,
-                    onClick = {
-                        enabledTypes = if (type in enabledTypes) {
-                            enabledTypes - type
-                        } else {
-                            enabledTypes + type
-                        }
-                    },
-                    label = { Text(type.label) },
-                    modifier = Modifier.testTag("online_cal_filter_${type.name}"),
-                )
-            }
-        }
-
-        CalendarGrid(
-            eventsByDay = eventsByDay,
-            todayEpochDay = todayEpochDay,
-            selectedDay = selectedDay,
-            mode = mode,
-            onSelectDay = { selectedDay = it },
-            onModeChange = { mode = it },
-            onPrevious = {
-                val anchor = LocalDate.ofEpochDay(selectedDay)
-                selectedDay = if (mode == OnlineCalendarViewMode.WEEK) {
-                    anchor.minusWeeks(1).toEpochDay()
-                } else {
-                    anchor.minusMonths(1).withDayOfMonth(1).toEpochDay()
-                }
-            },
-            onNext = {
-                val anchor = LocalDate.ofEpochDay(selectedDay)
-                selectedDay = if (mode == OnlineCalendarViewMode.WEEK) {
-                    anchor.plusWeeks(1).toEpochDay()
-                } else {
-                    anchor.plusMonths(1).withDayOfMonth(1).toEpochDay()
-                }
-            },
-        )
-
-        ScheduleList(
-            model = filtered,
-            selectedDay = selectedDay,
-            todayEpochDay = todayEpochDay,
-            zoneId = zoneId,
-            expandedKeys = expandedKeys,
-            onToggleExpand = { key ->
-                expandedKeys = if (key in expandedKeys) expandedKeys - key else expandedKeys + key
-            },
-            onOpenActivity = { activityId ->
-                activities.firstOrNull { it.id == activityId }?.let(onOpenActivity)
-            },
-        )
-    }
-}
-
-@Composable
-private fun CalendarGrid(
-    eventsByDay: Map<Long, List<OnlineCalendarEvent>>,
-    todayEpochDay: Long,
-    selectedDay: Long,
-    mode: OnlineCalendarViewMode,
-    onSelectDay: (Long) -> Unit,
-    onModeChange: (OnlineCalendarViewMode) -> Unit,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
-) {
-    val anchor = LocalDate.ofEpochDay(selectedDay)
-    val days = remember(anchor, mode) {
-        if (mode == OnlineCalendarViewMode.WEEK) {
-            val monday = anchor.minusDays(anchor.dayOfWeek.value - 1L)
-            (0 until 7).map { monday.plusDays(it.toLong()) }
-        } else {
-            val month = YearMonth.from(anchor)
-            val first = month.atDay(1)
-            val leading = first.dayOfWeek.value - 1
-            val blanks = (0 until leading).map { null }
-            val daysInMonth = (1..month.lengthOfMonth()).map { first.withDayOfMonth(it) }
-            val trailing = (7 - (leading + month.lengthOfMonth()) % 7) % 7
-            blanks + daysInMonth + List(trailing) { null }
-        }
-    }
-    val monthLabel = YearMonth.from(anchor).format(DateTimeFormatter.ofPattern("yyyy年M月"))
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onPrevious, modifier = Modifier.testTag("online_cal_prev")) {
-                Icon(Icons.Default.ChevronLeft, contentDescription = if (mode == OnlineCalendarViewMode.WEEK) "上一周" else "上一月")
-            }
-            Text(monthLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            IconButton(onClick = onNext, modifier = Modifier.testTag("online_cal_next")) {
-                Icon(Icons.Default.ChevronRight, contentDescription = if (mode == OnlineCalendarViewMode.WEEK) "下一周" else "下一月")
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val schedule = remember(filtered) { filtered.known.groupBy { it.dayEpochDay } }
+    Column(modifier.fillMaxWidth().background(c.paper), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        CalendarFullScreenLink(online = true)
+        Row {
             OnlineCalendarViewMode.entries.forEach { entry ->
-                FilterChip(
-                    selected = mode == entry,
-                    onClick = { onModeChange(entry) },
-                    label = { Text(entry.label) },
-                    modifier = Modifier.testTag("online_cal_mode_${entry.name}"),
-                )
+                CalendarTab(entry.label, "online_cal_mode_${entry.name}", mode == entry) { mode = entry }
             }
         }
-
-        // 在窄屏上让星期和日期同步滚动，避免相邻日期的点击区域重叠。
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val gridWidth = maxOf(maxWidth, 48.dp * 7)
-            Column(Modifier.horizontalScroll(rememberScrollState()).width(gridWidth)) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    listOf("一", "二", "三", "四", "五", "六", "日").forEach { label ->
-                        Text(
-                            label,
-                            modifier = Modifier.weight(1f),
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            OnlineCalendarEventType.entries.forEach { type ->
+                val active = type.name in enabled
+                val shape = RoundedCornerShape(9.dp)
+                Row(Modifier.weight(if (type.label.length > 2) 1.45f else 1f)
+                    .heightIn(min = 36.dp).testTag("online_cal_filter_${type.name}")
+                    .background(if (active) c.card else Color.Transparent, shape)
+                    .then(if (active) Modifier.border(1.dp, c.line, shape) else Modifier.drawBehind {
+                        drawRoundRect(c.line, cornerRadius = CornerRadius(9.dp.toPx()),
+                            style = Stroke(width = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(
+                                floatArrayOf(4.dp.toPx(), 3.dp.toPx()),
+                            )))
+                    }).toggleable(active) {
+                        enabled = if (it) enabled + type.name else enabled - type.name
+                    }, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    EventMark(type)
+                    Text(type.label, color = if (active) c.ink else c.muted, fontSize = 12.sp,
+                        textDecoration = if (active) TextDecoration.None else TextDecoration.LineThrough,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+                }
+            }
+        }
+        CalendarGrid(selectedDay, todayEpochDay, mode == OnlineCalendarViewMode.WEEK, "online",
+            { selectedDay = it }) { day ->
+            schedule[day].orEmpty().flatMap { it.events }.map { it.type }.distinct().forEach { EventMark(it) }
+        }
+        @Composable
+        fun eventRow(event: OnlineCalendarEvent) {
+            val activity = byId[event.activityId]
+            val canOpen = activity != null && !event.predicted && !event.canceled
+            Row(Modifier.fillMaxWidth().calendarRule(c.line)
+                .clickable(enabled = canOpen) { activity?.let(onOpenActivity) }.padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                CalendarArt(true, event.summary + event.orderItems.joinToString { it.name })
+                Column(Modifier.weight(1f)) {
+                    Text(merchantNames[event.merchantId] ?: "商家已删除", fontWeight = FontWeight.Bold, color = c.ink)
+                    if (event.summary.isNotBlank()) Text(event.summary, color = c.muted, fontSize = 13.sp)
+                    if (event.orderItems.isNotEmpty()) {
+                        Text(event.orderItems.joinToString("、") { "${it.name}×${it.quantity}" }, color = c.ink)
+                        Text("待收 ${event.orderItems.sumOf { it.quantity }} 件", color = c.green, fontSize = 13.sp)
                     }
                 }
-
-                // 每周一行；月历 6 行，周历 1 行。
-                days.chunked(7).forEach { week ->
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        week.forEach { day ->
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (day != null) {
-                                    val epochDay = day.toEpochDay()
-                                    val isToday = epochDay == todayEpochDay
-                                    val isSelected = epochDay == selectedDay
-                                    val events = eventsByDay[epochDay].orEmpty()
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .testTag("online_day_$epochDay")
-                                            .semantics {
-                                                selected = isSelected
-                                                contentDescription = buildString {
-                                                    append("${day.monthValue}月${day.dayOfMonth}日")
-                                                    if (isToday) append("，今天")
-                                                    events.groupingBy { it.type }.eachCount().forEach { (type, count) ->
-                                                        append("，${type.label}${count}项")
-                                                    }
-                                                }
-                                            }
-                                            .clickable { onSelectDay(epochDay) }
-                                            .padding(4.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        if (isSelected) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(28.dp)
-                                                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50)),
-                                            )
-                                        }
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            Text(
-                                                day.dayOfMonth.toString(),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                color = when {
-                                                    isSelected -> MaterialTheme.colorScheme.onPrimary
-                                                    isToday -> MaterialTheme.colorScheme.primary
-                                                    else -> MaterialTheme.colorScheme.onSurface
-                                                },
-                                            )
-                                            if (events.isNotEmpty()) {
-                                                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                    events.distinctBy { it.type }.forEach { event ->
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .size(6.dp)
-                                                                .background(eventColor(event.type), RoundedCornerShape(50)),
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                Column(horizontalAlignment = Alignment.End) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        EventMark(event.type)
+                        Text(event.type.label, color = c.green, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                    when {
+                        event.canceled -> Text("本期取消", color = c.hot)
+                        event.estimated || event.predicted -> Text("预计", color = c.muted)
+                    }
+                    event.epochMillis?.let { Text(formatLocalTimeShort(it, zoneId).orEmpty(), color = c.muted) }
+                    event.etaEndEpochDay?.let { Text("至 ${calendarStamp(it)}", color = c.muted, fontSize = 12.sp) }
+                }
+                if (canOpen) Text("›", color = c.muted)
+            }
+        }
+        CalendarHeading(selectedDay, todayEpochDay)
+        if (schedule[selectedDay].isNullOrEmpty()) {
+            Text("这天没有符合筛选的日程", Modifier.fillMaxWidth().testTag("online_cal_empty")
+                .calendarRule(c.line).padding(vertical = 18.dp).wrapContentWidth(), color = c.muted)
+        }
+        schedule.forEach { (day, groups) ->
+            if (day != null && day >= selectedDay) {
+                if (day != selectedDay) CalendarHeading(day, todayEpochDay)
+                groups.forEach { group ->
+                    Column(Modifier.testTag("online_cal_group_${group.merchantId}_$day")) {
+                        group.events.forEach { eventRow(it) }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ScheduleList(
-    model: OnlineCalendarModel,
-    selectedDay: Long,
-    todayEpochDay: Long,
-    zoneId: ZoneId,
-    expandedKeys: Set<String>,
-    onToggleExpand: (String) -> Unit,
-    onOpenActivity: (String) -> Unit,
-) {
-    val visibleGroups = model.known.filter { it.dayEpochDay == selectedDay }
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (visibleGroups.isEmpty() && model.pendingTime.isEmpty() && model.shipPending.isEmpty()) {
-            Text(
-                "所选条件下暂无线上日程",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("online_cal_empty"),
-            )
+        if (filtered.pendingTime.isNotEmpty()) {
+            Text("时间待定", color = c.ink, fontWeight = FontWeight.Bold)
+            filtered.pendingTime.forEach { eventRow(it) }
         }
-
-        visibleGroups.forEach { group ->
-            DayGroupCard(
-                group = group,
-                todayEpochDay = todayEpochDay,
-                zoneId = zoneId,
-                expanded = group.key in expandedKeys,
-                onToggleExpand = { onToggleExpand(group.key) },
-                onOpenActivity = onOpenActivity,
-            )
-        }
-
-        if (model.pendingTime.isNotEmpty()) {
-            Text("时间待定", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            model.pendingTime.forEach { event ->
-                PendingEventCard(event = event, onOpenActivity = onOpenActivity)
-            }
-        }
-
-        if (model.shipPending.isNotEmpty()) {
-            Text("发货待定", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            model.shipPending.forEach { event ->
-                PendingEventCard(event = event, onOpenActivity = onOpenActivity)
-            }
+        if (filtered.shipPending.isNotEmpty()) {
+            Text("发货待定", color = c.ink, fontWeight = FontWeight.Bold)
+            filtered.shipPending.forEach { eventRow(it) }
         }
     }
 }
-
-@Composable
-private fun DayGroupCard(
-    group: OnlineCalendarGroup,
-    todayEpochDay: Long,
-    zoneId: ZoneId,
-    expanded: Boolean,
-    onToggleExpand: () -> Unit,
-    onOpenActivity: (String) -> Unit,
-) {
-    val dayLabel = group.dayEpochDay?.let { HomeGroupSummary.mealDayLabel(it, todayEpochDay) } ?: "时间待定"
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("online_cal_group_${group.merchantId}_${group.dayEpochDay}"),
-    ) {
-        JinchiCard(onClick = null, modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column {
-                    Text(
-                        dayLabel,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        group.merchantName ?: "商家已删除",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                TextButton(
-                    onClick = onToggleExpand,
-                    modifier = Modifier.testTag("online_cal_toggle_${group.dayEpochDay}_${group.merchantId}"),
-                ) {
-                    Text(
-                        if (expanded) "收起" else "展开 ${group.events.size} 项",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-
-            if (expanded) {
-                group.events.forEach { event ->
-                    EventRow(event = event, zoneId = zoneId, onOpenActivity = onOpenActivity)
-                }
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    group.events.distinctBy { it.type }.forEach { event ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier.size(8.dp).background(eventColor(event.type), RoundedCornerShape(50)),
-                            )
-                            Text(event.type.label, style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-            }
-        }
-        }
-    }
-}
-
-@Composable
-private fun PendingEventCard(
-    event: OnlineCalendarEvent,
-    onOpenActivity: (String) -> Unit,
-) {
-    JinchiCard(
-        onClick = { onOpenActivity(event.activityId) },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = Modifier.size(8.dp).background(eventColor(event.type), RoundedCornerShape(50)))
-                Text(event.type.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Text(
-                event.summary.ifBlank { "线上团购" },
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            if (event.orderItems.isNotEmpty()) {
-                Text(
-                    event.orderItems.joinToString("、") { "${it.name}×${it.quantity}" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun EventRow(event: OnlineCalendarEvent, zoneId: ZoneId, onOpenActivity: (String) -> Unit) {
-    val clickable = !event.predicted && !event.canceled
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (clickable) Modifier.clickable { onOpenActivity(event.activityId) } else Modifier),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(modifier = Modifier.size(8.dp).background(eventColor(event.type), RoundedCornerShape(50)))
-        Column(Modifier.weight(1f)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    event.type.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                when {
-                    event.canceled -> Text(
-                        "本期取消",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    event.predicted -> Text(
-                        "预计",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Text(
-                event.summary.ifBlank { "线上团购" },
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
-            if (event.orderItems.isNotEmpty()) {
-                Text(
-                    event.orderItems.joinToString("、") { "${it.name}×${it.quantity}" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        event.epochMillis?.let { millis ->
-            Text(
-                formatLocalTimeShort(millis, zoneId).orEmpty(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        event.etaEndEpochDay?.let { end ->
-            Text(
-                "至 ${LocalDate.ofEpochDay(end).format(DateTimeFormatter.ofPattern("M月d日"))}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun eventColor(type: OnlineCalendarEventType) = when (type) {
-    OnlineCalendarEventType.OPEN -> MaterialTheme.colorScheme.secondary
-    OnlineCalendarEventType.CUTOFF -> MaterialTheme.colorScheme.onSurfaceVariant
-    OnlineCalendarEventType.SHIP -> MaterialTheme.colorScheme.primary
-    OnlineCalendarEventType.RECEIPT -> MaterialTheme.colorScheme.tertiary
-}
-
-private val OnlineCalendarGroup.key: String
-    get() = "${dayEpochDay ?: "pending"}|$merchantId"

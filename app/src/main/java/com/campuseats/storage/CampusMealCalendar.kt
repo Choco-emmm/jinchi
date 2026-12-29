@@ -10,11 +10,12 @@ import java.time.LocalDate
 
 /** 日历只选一个时间范围，周从周一开始。 */
 enum class CampusCalendarViewMode(val label: String) {
-    ALL("全部"), TODAY("今天"), TOMORROW("明天"), AFTER_TOMORROW("后天"), WEEK("本周"), MONTH("本月");
+    NEAR("近三天"), ALL("全部"), TODAY("今天"), TOMORROW("明天"), AFTER_TOMORROW("后天"), WEEK("周历"), MONTH("月历");
 
     fun range(todayEpochDay: Long): LongRange? {
         val today = LocalDate.ofEpochDay(todayEpochDay)
         return when (this) {
+            NEAR -> todayEpochDay..(todayEpochDay + 2)
             ALL -> null
             TODAY -> todayEpochDay..todayEpochDay
             TOMORROW -> (todayEpochDay + 1)..(todayEpochDay + 1)
@@ -27,8 +28,8 @@ enum class CampusCalendarViewMode(val label: String) {
 
 /** 活动在日历上的展示状态：文字标签 + 图形（颜色）双重区分。 */
 enum class CampusCalendarStatus(val label: String) {
-    BOOKABLE("可订"),
-    JOINED("已跟"),
+    BOOKABLE("可订中"),
+    JOINED("已跟团"),
     CLOSED("已结束"),
     UPCOMING("待开订"),
     CUTOFF("已截单"),

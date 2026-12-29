@@ -257,8 +257,8 @@ class GroupBuyInboxAndCalendarUxTest {
         rule.onNodeWithTag("calendar_card_today").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("calendar_card_tomorrow").assertDoesNotExist()
 
-        // 仍可切换到「全部」查看其他日期。
-        rule.onNodeWithTag("calendar_quick_all").performScrollTo().performClick()
+        // 近三天切换日期时只显示对应餐次。
+        rule.onNodeWithTag("calendar_quick_明天").performScrollTo().performClick()
         rule.onNodeWithTag("calendar_card_tomorrow").performScrollTo().assertIsDisplayed()
     }
 
@@ -281,14 +281,14 @@ class GroupBuyInboxAndCalendarUxTest {
             )
         }
 
-        // 首次打开选中今天，事件流只展示今天的门店；「全部日期」入口已删除。
+        // 从今天起连续列出后续日程。
         rule.onNodeWithTag("online_day_$today").assertIsSelected()
         rule.onNodeWithText("今日贝果店").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("明日吐司店").assertDoesNotExist()
+        rule.onNodeWithText("明日吐司店").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("online_cal_all_days").assertDoesNotExist()
         rule.onNodeWithText("全部日期").assertDoesNotExist()
 
-        // 点明天才切到明日日程。
+        // 选中明天后排除今天。
         rule.onNodeWithTag("online_day_${today + 1}").performScrollTo().performClick()
         rule.onNodeWithTag("online_day_${today + 1}").assertIsSelected()
         rule.onNodeWithTag("online_day_$today").assertIsNotSelected()
