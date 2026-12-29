@@ -124,11 +124,17 @@ class CampusListDraftStore(private val directory: File) {
         atomicWrite(File(directory, "$id.json"), backupJson.encodeToString(draft))
     }
 
-    private fun listLocked(): List<CampusListDraft> {
-        val order = readOrder().withIndex().associate { it.value to it.index }
-        return directory.listFiles().orEmpty()
+    private fun listLocked(strict: Boolean = false): List<CampusListDraft> {
+        val ids = if (strict && orderFile.exists()) backupJson.decodeFromString<List<String>>(orderFile.readText()) else readOrder()
+        val order = ids.withIndex().associate { it.value to it.index }
+        val files = directory.listFiles()
+        check(!strict || !directory.exists() || files != null) { "无法读取食单草稿目录" }
+        return files.orEmpty()
             .filter { it.extension == "json" && it.name != ORDER_FILE }
-            .mapNotNull { f -> runCatching { backupJson.decodeFromString<CampusListDraft>(f.readText()) to f.lastModified() }.getOrNull() }
+            .mapNotNull { f ->
+                val result = runCatching { backupJson.decodeFromString<CampusListDraft>(f.readText()) to f.lastModified() }
+                if (strict) result.getOrThrow().also { check(fileOf(it.first.id) == f) } else result.getOrNull()
+            }
             .sortedWith(
                 compareBy<Pair<CampusListDraft, Long>> { order[it.first.id] ?: Int.MAX_VALUE }
                     .thenBy { it.first.sortOrder }
@@ -138,6 +144,22 @@ class CampusListDraftStore(private val directory: File) {
     }
 
     suspend fun list(): List<CampusListDraft> = withContext(Dispatchers.IO) { synchronized(lock) { listLocked() } }
+
+    internal suspend fun backupDrafts() = withContext(Dispatchers.IO) {
+        synchronized(lock) { listLocked(strict = true) }
+    }
+
+    internal suspend fun restore(entries: List<CampusListDraft>, replace: Boolean) = withContext(Dispatchers.IO) {
+        synchronized(lock) {
+            val local = listLocked().associateBy { it.id }
+            val incoming = entries.associateBy { it.id }
+            if (replace) {
+                (local.keys - incoming.keys).forEach { check(fileOf(it)?.delete() == true) }
+            }
+            entries.filter { replace || it.id !in local }.forEach(::write)
+            writeOrder(if (replace) incoming.keys.toList() else (local.keys + incoming.keys).toList())
+        }
+    }
 
     suspend fun save(draft: CampusListDraft) = withContext(Dispatchers.IO) {
         synchronized(lock) { write(draft) }

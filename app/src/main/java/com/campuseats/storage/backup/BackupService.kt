@@ -1,6 +1,8 @@
 package com.campuseats.storage.backup
 
 import androidx.room.withTransaction
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import com.campuseats.campus.CampusFollowStore
 import com.campuseats.core.Clock
 import com.campuseats.foodart.FoodArtChoice
@@ -221,7 +223,65 @@ class BackupService(
     /** 个人追更清单读写端口；为 null 时备份文件不携带也不写回追更记录。 */
     private val followStore: CampusFollowStore? = null,
     private val currentVersion: AppVersion = AppVersion.current,
+    private val listStores: PersonalFoodListStores? = null,
 ) {
+    internal var onAfterClearBeforeCommit: suspend () -> Unit = {}
+
+    internal fun withListStores(stores: PersonalFoodListStores) = BackupService(
+        database, clock, merchants, profiles, keywords, preferences, photoPort, followStore, currentVersion, stores,
+    )
+
+    suspend fun exportPersonalBackup(): BackupFile {
+        checkNotNull(listStores) { "个人食单存储未初始化" }
+        return exportFull().portableLists()
+    }
+
+    suspend fun importPersonalBackupIncremental(file: BackupFile): ImportSummary {
+        requireSupportedSchema(file)
+        require(file.mode == BackupMode.PERSONAL_FOOD_LIST_BACKUP) { "请选择个人食单备份" }
+        val data = file.portableLists()
+        validateLists(data)
+        val stores = checkNotNull(listStores)
+        return database.withTransaction {
+            val before = stores.read()
+            val follows = followStore?.backupFollows().orEmpty()
+            try {
+                val mapped = data.remapMerchants(
+                    merchantDao.getAllMerchants().map { it.id }.toSet(),
+                    catalogImportDao.all().map { it.toDto() },
+                )
+                val result = mergeFull(mapped, emptyMap())
+                data.localProfile?.let { if (preferences?.readLocalProfile() == null) preferences?.writeLocalProfile(it) }
+                result
+            } catch (failure: Throwable) {
+                withContext(NonCancellable) {
+                    runCatching { stores.write(before, true) }.onFailure { if (it !== failure) failure.addSuppressed(it) }
+                    runCatching { followStore?.replaceAll(follows) }.onFailure { if (it !== failure) failure.addSuppressed(it) }
+                }
+                throw failure
+            }
+        }
+    }
+
+    private fun validateLists(file: BackupFile) {
+        file.personalLists?.validate()
+        require(file.personalLists == null || listStores != null) { "个人食单存储未初始化" }
+        require(file.personalLists == null || file.followedLists.isEmpty() || followStore != null) { "追更存储未初始化" }
+        if (file.personalLists != null) {
+            val ids = file.merchants.map { it.id }.toSet()
+            require(file.catalogImports.all { it.merchantId in ids } &&
+                file.catalogImports.distinctBy { it.workId to it.entryId }.size == file.catalogImports.size &&
+                file.groups.distinctBy { it.id }.size == file.groups.size &&
+                ids.none { it.isBlank() }
+            ) { "食单来源关联损坏" }
+        }
+        require(file.followedLists.distinctBy { it.workId }.size == file.followedLists.size &&
+            file.followedLists.none { it.workId.isBlank() } &&
+            file.merchants.distinctBy { it.id }.size == file.merchants.size &&
+            file.priceCheckPlans.distinctBy { it.id }.size == file.priceCheckPlans.size
+        ) { "备份标识重复或缺失" }
+    }
+
     private val merchantDao get() = database.merchantDao()
     private val contacts = MerchantContactRepository(database)
     private val groupDao get() = database.customGroupDao()
@@ -404,8 +464,9 @@ class BackupService(
                 snapshotDao.all().filter { it.itemId in exportedIds }.map { it.toDto() }
             },
             // 个人追更清单与多来源采纳出处随全量备份带走；模板导出两段均为空，不外发。
-            followedLists = followStore?.list().orEmpty(),
-            catalogImports = catalogImportDao.all().map { it.toDto() },
+            personalLists = listStores?.read()?.portable(),
+            followedLists = followStore?.backupFollows().orEmpty(),
+            catalogImports = catalogImportDao.all().filter { it.merchantId in merchantIds }.map { it.toDto() },
         )
     }
 
@@ -447,6 +508,8 @@ class BackupService(
         val mealEntities = mealDao.getAllRecords().associateBy { it.id }
         val orderEntities = orderDao.getAllOrders().associateBy { it.id }
         return base.copy(
+            personalLists = listStores?.read(),
+            notifyHosting = preferences?.readNotifyHosting(),
             meals = base.meals.map { dto ->
                 dto.copy(localPhotoPaths = mealEntities[dto.id]?.photoPaths.orEmpty())
             },
@@ -531,7 +594,8 @@ class BackupService(
         )
     }
 
-    private fun requireSupportedSchema(file: BackupFile) {        require(file.schemaVersion in BACKUP_SCHEMA_MIN_SUPPORTED..BACKUP_SCHEMA_VERSION) {
+    private fun requireSupportedSchema(file: BackupFile) {
+        require(file.schemaVersion in BACKUP_SCHEMA_MIN_SUPPORTED..BACKUP_SCHEMA_VERSION) {
             "备份文件版本 ${file.schemaVersion} 高于当前应用支持的版本 ${BACKUP_SCHEMA_VERSION}，请升级应用后再导入"
         }
     }
@@ -589,17 +653,7 @@ class BackupService(
         mode: FullImportMode,
         store: BackupFileStore,
     ): ImportSummary {
-        val sanitized = stripUntrustedLocalPaths(file)
-        requireSupportedSchema(sanitized)
-        require(sanitized.mode == BackupMode.FULL) { "这是规则包，请从导入食单打开" }
-        val snapshotName = writeRollbackSnapshot(store)
-        val summary = when (mode) {
-            FullImportMode.MERGE -> mergeFull(sanitized, emptyMap()).copy(snapshotName = snapshotName)
-            FullImportMode.RESTORE -> restoreFull(sanitized, emptyMap(), trustLocalPaths = false)
-                .copy(snapshotName = snapshotName)
-        }
-        persistPreferences(sanitized)
-        return summary
+        return importArchive(BackupArchive(file), mode, store)
     }
 
     /** 全量备份导入（自动识别 `.zip` 归档与纯文本 `.json`）：解压图片并落地前强制留存无损回滚快照。 */
@@ -609,28 +663,39 @@ class BackupService(
         store: BackupFileStore,
     ): ImportSummary {
         val archive = BackupArchiveCodec.decodeAuto(bytes, ::decode)
-        val sanitized = stripUntrustedLocalPaths(archive.file)
-        requireSupportedSchema(sanitized)
-        require(sanitized.mode == BackupMode.FULL) { "这是规则包，请从导入食单打开" }
-        val snapshotName = writeRollbackSnapshot(store)
-        val summary = when (mode) {
-            FullImportMode.MERGE -> mergeFull(sanitized, archive.images).copy(snapshotName = snapshotName)
-            FullImportMode.RESTORE -> restoreFull(sanitized, archive.images, trustLocalPaths = false)
-                .copy(snapshotName = snapshotName)
+        return importArchive(archive, mode, store)
+    }
+
+    private suspend fun importArchive(
+        archive: BackupArchive,
+        mode: FullImportMode,
+        store: BackupFileStore,
+        local: Boolean = false,
+    ): ImportSummary {
+        val file = if (local) archive.file else stripUntrustedLocalPaths(archive.file)
+        requireSupportedSchema(file)
+        require(file.mode != BackupMode.PERSONAL_FOOD_LIST_BACKUP) { PERSONAL_LIST_ERROR }
+        require(file.mode == BackupMode.FULL) { "这是规则包，请从导入食单打开" }
+        validateLists(file)
+        if (mode == FullImportMode.RESTORE) {
+            return guardedRestore(store) { snapshot ->
+                restoreFull(file, archive.images, trustLocalPaths = local).copy(snapshotName = snapshot)
+            }
         }
-        persistPreferences(sanitized)
-        return summary
+        val snapshot = writeRollbackSnapshot(store)
+        val summary = mergeFull(file, archive.images)
+        persistPreferences(file)
+        return summary.copy(snapshotName = snapshot.name)
     }
 
     /**
      * 一键清空全部本机业务数据：先落盘并读回校验一份回滚快照，再清空 Room 全部数据表与备份关联偏好。
      * 返回新留存的回滚快照名，误操作时可通过 [restoreSnapshot] 完整退回。
      */
-    suspend fun clearAllData(store: BackupFileStore): String {
-        val safetySnapshot = writeRollbackSnapshot(store)
-        database.withTransaction {
-            database.clearAllTables()
-        }
+    suspend fun clearAllData(store: BackupFileStore): String = guardedRestore(store) { name ->
+        database.clearAllTables()
+        listStores?.write(PersonalFoodListBackup(emptyList(), emptyList(), emptyList()), true)
+        followStore?.replaceAll(emptyList())
         preferences?.let { prefStore ->
             prefStore.writeFoodArtChoices(emptyList())
             prefStore.writeSpaceConfigs(emptyList())
@@ -640,7 +705,7 @@ class BackupService(
             prefStore.writeDishAlternatives(emptyList())
             prefStore.writeNotifyHosting(NotifyHostingDto())
         }
-        return safetySnapshot
+        name
     }
 
     /** 列出本地已留存的回滚快照名（最新在后）。 */
@@ -653,13 +718,7 @@ class BackupService(
     suspend fun restoreSnapshot(name: String, store: BackupFileStore): ImportSummary {
         val text = store.readSnapshot(name)
             ?: throw IllegalArgumentException("找不到该备份快照：$name")
-        val file = decode(text)
-        requireSupportedSchema(file)
-        // 先留退路：把当前库整份快照落盘并读回校验，失败则中止，绝不改动库内容。
-        val safetySnapshot = writeRollbackSnapshot(store)
-        val summary = restoreFull(file, emptyMap(), trustLocalPaths = true).copy(snapshotName = safetySnapshot)
-        persistPreferences(file)
-        return summary
+        return importArchive(BackupArchive(decode(text)), FullImportMode.RESTORE, store, local = true)
     }
 
     /** 外部导入统一剥离未受信任的本机文件路径字段，避免外部 JSON 伪造或劫持本机私有目录引用。 */
@@ -699,15 +758,55 @@ class BackupService(
      * 导入前把当前库导成全量快照并落盘；读回校验通过前绝不改动库内容。
      * 增量合并与清空恢复共用同一道回滚保底。
      */
-    private suspend fun writeRollbackSnapshot(store: BackupFileStore): String {
+    private data class VerifiedSnapshot(val name: String, val file: BackupFile)
+
+    private suspend fun writeRollbackSnapshot(store: BackupFileStore): VerifiedSnapshot {
         val snapshot = exportFullSnapshot()
         val snapshotText = encode(snapshot)
-        val snapshotName = store.writeSnapshot("rollback-${clock.nowEpochMillis()}.json", snapshotText)
+        fun checksum(text: String) = java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+        val expected = checksum(snapshotText)
+        val snapshotName = store.writeSnapshot("rollback-${clock.nowEpochMillis()}-${java.util.UUID.randomUUID()}.json", snapshotText)
         val readback = store.readSnapshot(snapshotName)
         require(!readback.isNullOrBlank()) { "回滚快照写入失败，已中止导入" }
         val parsedSnapshot = runCatching { decode(readback) }.getOrNull()
         requireNotNull(parsedSnapshot) { "回滚快照读回校验失败，已中止导入" }
-        return snapshotName
+        // 字节内容与解码后的全部字段双重比对，包含各集合的顺序与计数。
+        require(checksum(readback).contentEquals(expected) && parsedSnapshot == snapshot) { "回滚快照内容校验失败，已中止导入" }
+        validateLists(parsedSnapshot)
+        return VerifiedSnapshot(snapshotName, parsedSnapshot)
+    }
+
+    // 保持 Room 事务直到文件和偏好写完。失败时 Room 原样撤销（包括未导出的本地列）。
+    private suspend fun <T> guardedRestore(store: BackupFileStore, write: suspend (String) -> T): T {
+        var verified: VerifiedSnapshot? = null
+        try {
+            return database.withTransaction {
+                val snapshot = writeRollbackSnapshot(store)
+                verified = snapshot
+                val result = write(snapshot.name)
+                onAfterClearBeforeCommit()
+                result
+            }
+        } catch (failure: Throwable) {
+            verified?.file?.let { original ->
+                withContext(NonCancellable) {
+                    suspend fun recover(action: suspend () -> Unit) {
+                        runCatching { action() }.onFailure { if (it !== failure) failure.addSuppressed(it) }
+                    }
+                    recover { restoreFollowedLists(original) }
+                    recover { original.personalLists?.let { listStores?.write(it, true) } }
+                    recover { preferences?.writeFoodArtChoices(original.foodArtChoices) }
+                    recover { persistPreferences(original) }
+                    recover { preferences?.writeLocalProfile(original.localProfile) }
+                    recover {
+                        if (original.mealTarget == null && preferences?.readMealTarget() != null) {
+                            preferences?.writeMealTarget(StoredMealTarget(null, null))
+                        }
+                    }
+                }
+            }
+            throw failure
+        }
     }
 
     private suspend fun mergeFull(
@@ -715,7 +814,8 @@ class BackupService(
         archiveImages: Map<String, ByteArray>,
     ): ImportSummary {
         val summary = ImportSummary()
-        val groupIdMap = mergeGroups(file.groups, summary)
+        val stableIds = file.mode == BackupMode.PERSONAL_FOOD_LIST_BACKUP || file.personalLists != null
+        val groupIdMap = mergeGroups(file.groups, summary, stableIds)
         val knownPlaceIds = placeDao.getAll().map { it.id }.toMutableSet()
         mergePlaces(file.places, knownPlaceIds)
 
@@ -726,7 +826,7 @@ class BackupService(
 
         for (dto in file.merchants) {
             val match = existingMerchants.firstOrNull { it.id == dto.id }
-                ?: existingMerchants.firstOrNull { candidate ->
+                ?: if (stableIds) null else existingMerchants.firstOrNull { candidate ->
                     normalizeName(candidate.name) == normalizeName(dto.name) &&
                         sameCampus(candidate, dto) &&
                         sharesPlatform(candidate.id, dto, file, existingChannels)
@@ -787,7 +887,7 @@ class BackupService(
         }
         insertMenuItems(file.menuItems) { merchantIdMap[it] }
         mergeMeals(file, merchantIdMap, archiveImages, summary, knownPlaceIds)
-        mergePlans(file, merchantIdMap, summary)
+        mergePlans(file, merchantIdMap, groupIdMap, summary)
         // 父表先于子表：先合并取餐点，再补商家默认取餐点、推测规律与发团来源，最后合并活动 / 订单。
         mergePickupPoints(file, summary)
         mergeMerchantDefaultPickupPoints(newlyAddedMerchants)
@@ -798,7 +898,13 @@ class BackupService(
         mergePantry(file, merchantIdMap)
         mergeTracked(file, merchantIdMap, summary)
         mergeCatalogImports(file, merchantIdMap, summary)
-        mergeFollowedLists(file)
+        file.personalLists?.let { listStores?.write(it, false) }
+        if (stableIds) {
+            val existing = followStore?.backupFollows().orEmpty().map { it.workId }.toSet()
+            file.followedLists.filterNot { it.workId in existing }.forEach { followStore?.save(it) }
+        } else {
+            mergeFollowedLists(file)
+        }
         preferences?.let { store ->
             val incoming = file.foodArtChoices.validChoices(merchantIdMap.keys, file.pantryItems).map { choice ->
                 val target = choice.target
@@ -857,6 +963,8 @@ class BackupService(
             restoreCatalogImports(file)
         }
         restoreFollowedLists(file)
+        file.personalLists?.let { listStores?.write(it, true) }
+        persistPreferences(file)
         preferences?.writeFoodArtChoices(
             file.foodArtChoices.validChoices(file.merchants.map { it.id }.toSet(), file.pantryItems),
         )
@@ -894,20 +1002,26 @@ class BackupService(
     private suspend fun mergeGroups(
         dtos: List<GroupDto>,
         summary: ImportSummary,
+        stableIds: Boolean,
     ): Map<String, String> {
         val existing = groupDao.getAllGroups().toMutableList()
         val map = mutableMapOf<String, String>()
         for (dto in dtos) {
             val match = existing.firstOrNull { it.id == dto.id }
-                ?: existing.firstOrNull { normalizeName(it.name) == normalizeName(dto.name) }
+                ?: if (stableIds) null else existing.firstOrNull { normalizeName(it.name) == normalizeName(dto.name) }
             if (match != null) {
                 map[dto.id] = match.id
                 summary.skipped++
                 continue
             }
+            // 分组名有唯一索引。同名不同 ID 必须保留各自的查价范围。
+            val baseName = dto.name.trim()
+            val availableName = generateSequence(1) { it + 1 }
+                .map { if (it == 1) baseName else "$baseName（$it）" }
+                .first { name -> existing.none { it.name == name } }
             val entity = CustomGroupEntity(
                 id = dto.id,
-                name = dto.name.trim(),
+                name = availableName,
                 sortOrder = dto.sortOrder,
                 createdAtEpochMillis = clock.nowEpochMillis(),
             )
@@ -1038,6 +1152,7 @@ class BackupService(
     private suspend fun mergePlans(
         file: BackupFile,
         merchantIdMap: Map<String, String>,
+        groupIdMap: Map<String, String>,
         summary: ImportSummary,
     ) {
         val existing = planDao.getAllPlans().map { it.id }.toSet()
@@ -1051,7 +1166,7 @@ class BackupService(
                 name = dto.name.trim(),
                 triggerMinuteOfDay = dto.triggerMinuteOfDay,
                 repeatDayMask = daysToDayMask(parseDays(dto.repeatDays)),
-                groupId = dto.groupId,
+                groupId = dto.groupId?.let { groupIdMap[it] ?: it },
                 merchantIds = dto.merchantIds.mapNotNull { merchantIdMap[it] ?: it }.distinct(),
                 silentWhenLogged = dto.silentWhenLogged,
                 enabled = dto.enabled,
@@ -1279,7 +1394,7 @@ class BackupService(
         val existingIds = existing.map { it.id }.toSet()
         val existingKeys = existing.map { normalizeName(it.name) }.toSet()
         for (dto in file.pickupPoints) {
-            if (dto.id in existingIds || normalizeName(dto.name) in existingKeys) {
+            if (dto.id in existingIds || (file.personalLists == null && normalizeName(dto.name) in existingKeys)) {
                 summary.skipped++
                 continue
             }

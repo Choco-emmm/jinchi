@@ -150,6 +150,14 @@ class CampusFollowStore(private val directory: File) {
         }.sortedByDescending { it.followedAtEpochMillis }
     }
 
+    internal suspend fun backupFollows() = withContext(Dispatchers.IO) {
+        val files = directory.listFiles()
+        check(!directory.exists() || files != null) { "无法读取追更目录" }
+        files.orEmpty().filter { it.extension == "json" }.map { file ->
+            json.decodeFromString<FollowedList>(file.readText()).also { check(fileFor(it.workId) == file) }
+        }.sortedByDescending { it.followedAtEpochMillis }
+    }
+
     suspend fun get(workId: String): FollowedList? = withContext(Dispatchers.IO) {
         val file = fileFor(workId)
         if (!file.exists()) null else runCatching { json.decodeFromString<FollowedList>(file.readText()) }.getOrNull()
@@ -271,7 +279,7 @@ class CampusFollowStore(private val directory: File) {
 
     /** 清空本机全部追更清单（清空恢复 / 回滚路径使用）；空目录安全返回。 */
     suspend fun clearAll() = withContext(Dispatchers.IO) {
-        directory.listFiles().orEmpty().filter { it.extension == "json" }.forEach { it.delete() }
+        directory.listFiles().orEmpty().filter { it.extension == "json" }.forEach { check(it.delete()) { "追更文件清理失败" } }
         Unit
     }
 

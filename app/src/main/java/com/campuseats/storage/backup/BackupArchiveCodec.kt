@@ -50,6 +50,17 @@ object BackupArchiveCodec {
         bytes: ByteArray,
         decodeJson: (String) -> BackupFile,
     ): BackupArchive {
+        // ZipInputStream 读完本地条目就会结束，丢失整个中央目录时仍可能返回完整 JSON。
+        val buffer = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val end = (bytes.size - 22 downTo maxOf(0, bytes.size - 65557)).firstOrNull { offset ->
+            buffer.getInt(offset) == 0x06054b50 &&
+                offset + 22 + (buffer.getShort(offset + 20).toInt() and 0xffff) == bytes.size
+        }
+        requireNotNull(end) { "备份压缩包不完整" }
+        val directorySize = buffer.getInt(end + 12)
+        require(directorySize in 46..end && buffer.getInt(end - directorySize) == 0x02014b50) {
+            "备份压缩包目录损坏"
+        }
         var jsonText: String? = null
         val images = linkedMapOf<String, ByteArray>()
 
@@ -61,7 +72,7 @@ object BackupArchiveCodec {
                     if (!normalized.contains("..")) {
                         val content = readEntryBytes(zis)
                         if (normalized == BACKUP_JSON_ENTRY) {
-                            jsonText = content.toString(StandardCharsets.UTF_8)
+                            jsonText = content.decodeToString(throwOnInvalidSequence = true)
                         } else if (normalized.isNotEmpty()) {
                             images[normalized] = content
                         }
@@ -86,7 +97,7 @@ object BackupArchiveCodec {
         decodeArchive(bytes, decodeJson)
     } else {
         BackupArchive(
-            file = decodeJson(bytes.toString(StandardCharsets.UTF_8)),
+            file = decodeJson(bytes.decodeToString(throwOnInvalidSequence = true)),
             images = emptyMap(),
         )
     }

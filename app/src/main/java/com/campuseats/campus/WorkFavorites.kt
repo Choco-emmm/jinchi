@@ -64,6 +64,15 @@ class WorkFavoriteStore(private val directory: File) {
         }
     }
 
+    internal suspend fun backupWorks() = withContext(Dispatchers.IO) {
+        synchronized(lock) {
+            val files = directory.listFiles()
+            check(!directory.exists() || files != null) { "无法读取作品收藏目录" }
+            files.orEmpty().filter { it.name.startsWith("work-") && it.extension == "json" }
+                .map(::read).sortedByDescending { it.savedAtEpochMillis }
+        }
+    }
+
     suspend fun get(workId: String): SavedPublicWork? = withContext(Dispatchers.IO) {
         synchronized(lock) { fileFor(workId).takeIf { it.exists() }?.let(::read) }
     }
@@ -104,6 +113,16 @@ class WorkFavoriteStore(private val directory: File) {
         if (old?.statusCode == SavedPublicWork.ACTIVE &&
             work.contentVersion >= checkNotNull(old.contentVersion)
         ) work.summary(checkNotNull(old.savedAtEpochMillis)) else old
+    }
+
+    internal suspend fun restore(entries: List<SavedPublicWork>, replace: Boolean) {
+        if (replace) {
+            val keep = entries.map { it.workId }.toSet()
+            list().filterNot { it.workId in keep }.forEach { check(remove(it.workId)) }
+        }
+        entries.forEach { entry ->
+            update(entry.workId) { local -> if (replace) entry else local ?: entry }
+        }
     }
 
     suspend fun remove(workId: String): Boolean = withContext(Dispatchers.IO) {

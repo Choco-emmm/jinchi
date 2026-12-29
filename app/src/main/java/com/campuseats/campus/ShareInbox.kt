@@ -9,7 +9,7 @@ internal const val SHARE_URL = "https://jinchi.choconote.cn/s/#"
 private val marked = Regex("""今吃食单【([A-Za-z0-9_-]{23})】|(?<![A-Za-z0-9./])https://jinchi[.]choconote[.]cn/s/#([A-Za-z0-9_-]{23})(?![A-Za-z0-9_/-])""")
 
 internal fun shareCodes(text: String): List<String> {
-    if (text.length > 65536) return emptyList()
+    if (text.length > 65536 || com.campuseats.storage.backup.PERSONAL_FOOD_LIST_BACKUP in text) return emptyList()
     parseShopCode(text)?.let { return listOf(it) }
     return marked.findAll(text).mapNotNull { match ->
         parseShopCode(match.groupValues[1].ifEmpty { match.groupValues[2] })

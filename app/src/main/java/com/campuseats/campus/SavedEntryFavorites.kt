@@ -47,7 +47,7 @@ data class SavedEntryFavorite(
 }
 
 @Serializable
-private data class SavedEntryState(
+data class SavedEntryState(
     val key: SavedEntryKey,
     val favorite: SavedEntryFavorite? = null,
     val taste: SavedEntryTaste? = null,
@@ -95,6 +95,26 @@ class SavedEntryFavoriteStore(private val directory: File) {
         rows.firstOrNull { it.key == key } ?: SavedEntryState(key)
     }
 
+    internal suspend fun backupRows() = withRows { it }
+
+    internal suspend fun restoreRows(entries: List<SavedEntryState>, replace: Boolean) {
+        withRows { rows ->
+            val next = if (replace) entries else {
+                val merged = rows.associateBy { it.key }.toMutableMap()
+                for (entry in entries) {
+                    val local = merged[entry.key]
+                    merged[entry.key] = when {
+                        local == null -> entry
+                        local.legacyMigrated -> local
+                        else -> local.copy(favorite = local.favorite ?: entry.favorite, taste = local.taste ?: entry.taste)
+                    }
+                }
+                merged.values.toList()
+            }
+            if (next != rows) writeRows(next)
+        }
+    }
+
     private suspend fun update(key: SavedEntryKey, change: (SavedEntryState) -> SavedEntryState) {
         withRows { rows ->
             val empty = SavedEntryState(key)
@@ -103,17 +123,21 @@ class SavedEntryFavoriteStore(private val directory: File) {
             if (old == next) return@withRows
             val updated = rows.associateBy { it.key }.toMutableMap()
             if (next == empty) updated.remove(key) else updated[key] = next
-            directory.mkdirs()
-            val temp = File.createTempFile("saved-entry-", ".tmp", directory)
-            try {
-                temp.writeText(Json.encodeToString(updated.values.toList()))
-                Files.move(
-                    temp.toPath(), file.toPath(),
-                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
-                )
-            } finally {
-                temp.delete()
-            }
+            writeRows(updated.values.toList())
+        }
+    }
+
+    private fun writeRows(rows: List<SavedEntryState>) {
+        directory.mkdirs()
+        val temp = File.createTempFile("saved-entry-", ".tmp", directory)
+        try {
+            temp.writeText(Json.encodeToString(rows))
+            Files.move(
+                temp.toPath(), file.toPath(),
+                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
+            )
+        } finally {
+            temp.delete()
         }
     }
 
