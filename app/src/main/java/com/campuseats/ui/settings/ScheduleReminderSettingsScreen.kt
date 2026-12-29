@@ -42,12 +42,14 @@ import com.campuseats.ui.components.JinchiSectionCard
 import com.campuseats.ui.pricecheck.PriceCheckPlanListContent
 
 /**
- * 「定时与提醒」设置页：统一承接每日临期汇总通知、每日定时生成 AI 采购建议与查价计划。
- * 三类设置项均从通知捕获设置页迁出；本页只做动作分发，不直接调度闹钟。
+ * 「定时与提醒」统一管理团餐提醒、临期汇总、采购建议与查价计划。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScheduleReminderSettingsScreen(
+    groupBuyRemindersMasterEnabled: Boolean,
+    onToggleGroupBuyReminders: (Boolean) -> Unit,
+    needsReminderPermission: Boolean,
     expirySummaryEnabled: Boolean,
     expirySummaryHour: Int,
     expirySummaryMinute: Int,
@@ -91,6 +93,21 @@ fun ScheduleReminderSettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            SettingsCard(title = "团餐提醒总开关") {
+                PreferenceToggleRow(
+                    description = "关闭后，今吃只暂停发送团餐提醒。微信静音设置不变，消息捕获照常运行，仍可在应用内查看团餐和配送进度。",
+                    checked = groupBuyRemindersMasterEnabled,
+                    onToggle = onToggleGroupBuyReminders,
+                    switchTag = "group_buy_reminders_master_switch",
+                )
+                if (needsReminderPermission) {
+                    Text(
+                        "系统通知权限未开启，今吃无法发送提醒。可在系统设置中允许通知。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
             SettingsCard(title = "团餐配送提醒") {
                 val context = androidx.compose.ui.platform.LocalContext.current
                 val alerts = remember(context) { com.campuseats.delivery.DeliveryAlertPreferences(context) }

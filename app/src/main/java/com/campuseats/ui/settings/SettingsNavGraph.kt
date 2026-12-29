@@ -565,7 +565,20 @@ internal fun NavGraphBuilder.scheduleAndPreferenceDestinations(
 ) {
     composable(AppRoutes.SETTINGS_SCHEDULE) {
         val preferences = currentPreferences()
+        val gateway = container.notificationGateway
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        var needsReminder by remember(gateway) { mutableStateOf(gateway.needsReminderPermission()) }
+        LaunchedEffect(lifecycle, gateway) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                needsReminder = gateway.needsReminderPermission()
+            }
+        }
         ScheduleReminderSettingsScreen(
+            groupBuyRemindersMasterEnabled = preferences.groupBuyRemindersMasterEnabled,
+            onToggleGroupBuyReminders = { enabled ->
+                scope.launch { container.preferencesRepository.setGroupBuyRemindersMasterEnabled(enabled) }
+            },
+            needsReminderPermission = needsReminder,
             expirySummaryEnabled = preferences.expirySummaryEnabled,
             expirySummaryHour = preferences.expirySummaryHour,
             expirySummaryMinute = preferences.expirySummaryMinute,

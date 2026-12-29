@@ -63,6 +63,7 @@ private val LEGACY_DELIVERY_BLOCK_WORDS: Set<String> =
 data class UserPreferences(
     val defaultReminderLeadMinutes: Int = 10,
     val calendarSyncEnabled: Boolean = false,
+    val groupBuyRemindersMasterEnabled: Boolean = true,
     val dndEnabled: Boolean = false,
     val l2BaseUrl: String = "",
     val l2ModelName: String = "",
@@ -291,6 +292,7 @@ class UserPreferencesRepository(
         UserPreferences(
             defaultReminderLeadMinutes = prefs[KEY_REMINDER_LEAD_MINUTES] ?: 10,
             calendarSyncEnabled = prefs[KEY_CALENDAR_SYNC_ENABLED] ?: false,
+            groupBuyRemindersMasterEnabled = prefs[KEY_GROUP_BUY_REMINDERS_MASTER_ENABLED] ?: true,
             dndEnabled = prefs[KEY_DND_ENABLED] ?: false,
             l2BaseUrl = prefs[KEY_L2_BASE_URL] ?: "",
             l2ModelName = prefs[KEY_L2_MODEL_NAME] ?: "",
@@ -713,6 +715,10 @@ class UserPreferencesRepository(
     suspend fun updateDefaultReminderLeadMinutes(minutes: Int) {
         require(minutes in 0..120) { "提前提醒分钟数需在 0 到 120 之间" }
         dataStore.edit { it[KEY_REMINDER_LEAD_MINUTES] = minutes }
+    }
+
+    suspend fun setGroupBuyRemindersMasterEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_GROUP_BUY_REMINDERS_MASTER_ENABLED] = enabled }
     }
 
     suspend fun setCalendarSyncEnabled(enabled: Boolean) {
@@ -1795,6 +1801,8 @@ class UserPreferencesRepository(
         private val KEY_LAST_UPDATE_CHECK = longPreferencesKey("last_update_check_epoch_millis")
         private val KEY_DISMISSED_UPDATE_VERSION_CODE = intPreferencesKey("dismissed_update_version_code")
         private val KEY_CACHED_UPDATE_MANIFEST = stringPreferencesKey("cached_update_manifest_json")
+        private val KEY_GROUP_BUY_REMINDERS_MASTER_ENABLED =
+            booleanPreferencesKey("group_buy_reminders_master_enabled")
         private val KEY_EXPIRY_SUMMARY_ENABLED = booleanPreferencesKey("expiry_summary_enabled")
         private val KEY_EXPIRY_SUMMARY_HOUR = intPreferencesKey("expiry_summary_hour")
         private val KEY_EXPIRY_SUMMARY_MINUTE = intPreferencesKey("expiry_summary_minute")

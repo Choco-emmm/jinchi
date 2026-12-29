@@ -189,6 +189,7 @@ class GroupBuyReminderTrigger(
         }
         val byId = all.associateBy { it.id }
         val message = GroupBuyReminderPlanner.summarize(bucket, inBucket, byId)
+        if (!GroupBuyReminderGate.canNotify(preferences.observePreferences().first())) return Result.Dismissed
         reminderPort.notifyNow(message)
         return Result.Notified(bucket, message.activityIds)
     }
