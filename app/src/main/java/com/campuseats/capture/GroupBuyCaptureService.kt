@@ -2611,7 +2611,7 @@ class GroupBuyCaptureService(
 
     private fun inferMissingMealSlotFromRules(
         nowMillis: Long,
-        zone: ZoneId,
+        zone: java.time.ZoneId,
         targetEpochDay: Long,
         rules: List<BookingWindowRule>,
     ): CampusMealSlot? {

@@ -313,12 +313,13 @@ class DraftRecoveryUiTest {
         compose.setContent { CampusEatsApp(container) }
         openCreatorCenter()
 
-        waitAndScrollToText("投稿与审核").assertIsDisplayed()
-        waitAndScrollToText("投稿 · 泰式打抛饭").assertIsDisplayed()
-        waitAndScrollToText("投稿 · 二食堂").assertIsDisplayed()
-        waitAndScrollToText("投稿 · 未命名食单草稿").assertIsDisplayed()
-        waitAndScrollToText("投稿 · 柳园早茶").assertIsDisplayed()
-        waitAndScrollToText("投稿 · 正常食单草稿").assertIsDisplayed()
+        // 已按 Q4 移除「我的食单」内重复的旧版「投稿与审核」列表；验证所有空标题草稿直接安全渲染在「我的食单」中。
+        compose.onNodeWithText("投稿与审核").assertDoesNotExist()
+        waitAndScrollToText("泰式打抛饭").assertIsDisplayed()
+        waitAndScrollToText("二食堂").assertIsDisplayed()
+        waitAndScrollToText("未命名食单草稿").assertIsDisplayed()
+        waitAndScrollToText("柳园早茶").assertIsDisplayed()
+        waitAndScrollToText("正常食单草稿").assertIsDisplayed()
 
         assertThat(serviceCalls.filter { it == "works/submit" }).isEmpty()
     }

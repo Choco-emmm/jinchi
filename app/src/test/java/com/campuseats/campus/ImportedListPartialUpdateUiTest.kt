@@ -169,11 +169,16 @@ class ImportedListPartialUpdateUiTest {
         return committed.rows
     }
 
-    private fun mountLists(container: AppContainer, messages: MutableList<String> = mutableListOf()) {
+    private fun mountLists(
+        container: AppContainer,
+        messages: MutableList<String> = mutableListOf(),
+        startSection: String? = null,
+    ) {
         compose.setThemedContent {
             CampusListsHost(
                 container = container,
-                startInCreator = false,
+                startInCreator = startSection == "create",
+                startSection = startSection ?: "discover",
                 onMerchant = {},
                 onUpdate = {},
                 onBack = {},
@@ -487,7 +492,7 @@ class ImportedListPartialUpdateUiTest {
         val container = newContainer(service)
         val localId = runBlocking { importAndFollow(container, v1, v1Delivery).single().merchantId }
         val messages = mutableListOf<String>()
-        mountLists(container, messages)
+        mountLists(container, messages, startSection = "create")
 
         compose.waitForTag("my_food_lists_more").performClick()
         compose.waitForTag("my_food_lists_menu_imported").performClick()
@@ -540,7 +545,7 @@ class ImportedListPartialUpdateUiTest {
         val service = catalogService({ listOf(v2) }, { mapOf(v2.id to v2Delivery) })
         val container = newContainer(service)
         val localId = runBlocking { importAndFollow(container, v1, v1Delivery).single().merchantId }
-        mountLists(container)
+        mountLists(container, startSection = "create")
 
         compose.waitForTag("my_food_lists_more").performClick()
         compose.waitForTag("my_food_lists_menu_imported").performClick()
@@ -586,9 +591,8 @@ class ImportedListPartialUpdateUiTest {
             ))
             container.campusFollowStore.follow(onlyV2, onlyV2Delivery, 1L, FollowMode.IMPORT_ONLY)
         }
-        mountLists(container)
+        mountLists(container, startSection = "imported")
 
-        compose.waitForText("已导入").performClick()
         compose.waitForText("已导入食单")
         compose.waitForText("已下架合集 · 甲")
         compose.waitForText("仅导入合集 · 乙")

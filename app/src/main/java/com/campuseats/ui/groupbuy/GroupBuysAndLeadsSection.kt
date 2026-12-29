@@ -893,7 +893,7 @@ fun GroupBuysAndLeadsSection(
                                 todayCutoffActivities.forEach { act ->
                                     val mName = calendarMerchantNames[act.merchantId] ?: "未知商家"
                                     val cutText = act.cutoffAtEpochMillis?.let {
-                                        val prefix = if (act.cutoffIsEstimated || act.timeSource == TimeSource.HISTORY_INFERRED) "按规律截单" else "截单"
+                                        val prefix = if (act.cutoffIsEstimated || act.timeSource == TimeSource.HISTORY || act.timeSource == TimeSource.ESTIMATE) "按规律截单" else "截单"
                                         "$prefix ${compactTimeText(it, zoneId)}"
                                     }.orEmpty()
                                     Row(
@@ -2100,7 +2100,7 @@ private fun ActivityCard(
         minutesLeft != null && minutesLeft in 0..30 && activity.acceptsReminders && campus
     val timeAndLocationLine = buildString {
         if (cutoff != null) {
-            val cutoffLabel = if (activity.cutoffIsEstimated || activity.timeSource == TimeSource.HISTORY_INFERRED) {
+            val cutoffLabel = if (activity.cutoffIsEstimated || activity.timeSource == TimeSource.HISTORY || activity.timeSource == TimeSource.ESTIMATE) {
                 "按规律截单"
             } else {
                 "截单"

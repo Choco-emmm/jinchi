@@ -104,7 +104,7 @@ object GroupBuyTimeParser {
     private val SHIPPING_KEYWORDS = arrayOf(
         "发货", "预计发出", "发出快递", "制作时间", "现制作",
         "快递", "顺丰", "包邮", "邮费", "起送", "次日达",
-        "左右到", "左右发出",
+        "左右发出",
     )
     private val ADJACENT_PM_MARKER = Regex("""(?:下午|晚上|今晚|傍晚|晚间|晚)\s*$""")
 

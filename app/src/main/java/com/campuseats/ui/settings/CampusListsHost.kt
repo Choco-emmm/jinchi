@@ -328,7 +328,7 @@ internal fun CampusListsHost(
                 .onSuccess { pendingShareCodeCount = it }
             val currentOwner = author?.id
             if (currentOwner != null) {
-                runCatchingUnlessCancelled { container.campusRuleSyncService.pendingCount(currentOwner) }
+                runCatchingUnlessCancelled { container.campusRuleSyncService.pendingDiffs(currentOwner).size }
                     .onSuccess { pendingSyncWorks = it }
             } else {
                 pendingSyncWorks = 0

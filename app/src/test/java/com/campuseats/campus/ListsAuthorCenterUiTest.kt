@@ -153,8 +153,8 @@ class ListsAuthorCenterUiTest {
 
         compose.waitForTag("profile_creator").performScrollTo().performClick()
 
-        // 无创作经历：收为制作入口，保留登录可选。
-        compose.onNodeWithText("制作食单").assertIsDisplayed()
+        // 无创作经历：只留统一的新建食单入口。
+        compose.onNodeWithText("新建食单").assertIsDisplayed()
         compose.waitForText("还没有本机食单草稿").assertIsDisplayed()
 
         // 没有未读依据：不展示反馈/作品数字角标。

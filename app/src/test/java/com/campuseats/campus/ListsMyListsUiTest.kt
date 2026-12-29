@@ -114,14 +114,13 @@ class ListsMyListsUiTest {
             id
         }
         compose.setThemedContent {
-            CampusListsHost(container = container, startInCreator = false, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+            CampusListsHost(container = container, startInCreator = false, startSection = "imported", onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
         }
 
-        compose.waitForText("已导入").performClick()
         compose.waitForText("已导入食单").assertIsDisplayed()
-        compose.waitForText("仅关注食单").assertIsDisplayed()
-        compose.onNodeWithText("已落地合集 · 甲").assertIsDisplayed()
-        compose.onNodeWithText("仅关注合集 · 乙").assertIsDisplayed()
+        compose.waitForText("仅关注食单").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("已落地合集 · 甲").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("仅关注合集 · 乙").performScrollTo().assertIsDisplayed()
         // 仅关注条目提供追更预览与取消关注；已导入条目可回到本机商家。
         compose.onAllNodesWithText("取消关注").assertCountEquals(1)
         compose.onNodeWithText("本机老店 · 第2版").performScrollTo().assertIsDisplayed()
@@ -166,9 +165,8 @@ class ListsMyListsUiTest {
             id
         }
         compose.setThemedContent {
-            CampusListsHost(container = container, startInCreator = false, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+            CampusListsHost(container = container, startInCreator = false, startSection = "imported", onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
         }
-        compose.waitForText("已导入").performClick()
         compose.waitForText("已导入食单").assertIsDisplayed()
         compose.waitForText("仅关注食单").assertIsDisplayed()
         compose.waitForText("待处理")
@@ -186,9 +184,8 @@ class ListsMyListsUiTest {
         val container = newContainer(service)
         retainValidPack(container, "rules.json", "午餐档")
         compose.setThemedContent {
-            CampusListsHost(container = container, startInCreator = false, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+            CampusListsHost(container = container, startInCreator = false, startSection = "imported", onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
         }
-        compose.waitForText("已导入").performClick()
         compose.waitForText("继续导入 rules.json").performClick()
         // 既有差异预览打开，但本机商家库与待处理条目都未被提交。
         compose.waitForText("确认导入").assertIsDisplayed()
@@ -205,9 +202,8 @@ class ListsMyListsUiTest {
         val container = newContainer(service)
         retainValidPack(container, "rules.json", "午餐档")
         compose.setThemedContent {
-            CampusListsHost(container = container, startInCreator = false, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+            CampusListsHost(container = container, startInCreator = false, startSection = "imported", onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
         }
-        compose.waitForText("已导入").performClick()
         compose.waitForText("继续导入 rules.json").performClick()
         compose.waitForText("确认导入").assertIsDisplayed()
         compose.onNodeWithText("取消").performClick()
@@ -216,7 +212,7 @@ class ListsMyListsUiTest {
         }
         assertThat(runBlocking { container.backupService.exportFull().merchants }).isEmpty()
         assertThat(runBlocking { container.pendingListImports.entries() }).hasSize(1)
-        compose.onNodeWithText("已导入").performClick()
+        compose.waitForTag("campus_lists_back").performClick()
         compose.onNodeWithText("继续导入 rules.json", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
     }
 
@@ -247,9 +243,8 @@ class ListsMyListsUiTest {
             id
         }
         compose.setThemedContent {
-            CampusListsHost(container = container, startInCreator = false, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+            CampusListsHost(container = container, startInCreator = false, startSection = "imported", onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
         }
-        compose.waitForText("已导入").performClick()
         compose.waitForText("待处理")
         // 待处理条目先于导入及关注列表加载，自动核对期间清理按钮也暂不可用。
         compose.waitForText("已落地合集 · 甲")
