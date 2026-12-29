@@ -1654,11 +1654,20 @@ internal fun ImportedLists(
         }
     }
 
+    var catalogAvailable by remember { mutableStateOf<Boolean?>(null) }
+
     suspend fun load() {
-        reloadPending()
-        loadPrivateNotices()
         follows = container.campusFollowStore.list()
-        works = runCatching { container.campusListService.catalog() }.getOrElse { works }
+        reloadPending()
+        try {
+            works = container.campusListService.catalog()
+            catalogAvailable = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            catalogAvailable = false
+        }
+        loadPrivateNotices()
         follows = follows.mapNotNull { followed ->
             works.firstOrNull { it.id == followed.workId }?.let { work ->
                 runCatching { container.campusFollowStore.refreshMetadata(work) }.getOrNull() ?: followed
@@ -1692,6 +1701,7 @@ internal fun ImportedLists(
         busy = true
         scope.launch {
             try {
+                if (force) load()
                 val outcome = container.catalogFollowCheckService.check(force)
                 when (outcome) {
                     is CatalogCheckOutcome.Checked -> {
@@ -1723,10 +1733,19 @@ internal fun ImportedLists(
 
     LaunchedEffect(container) { runCheck(false) }
 
+    val activeFollows = follows.filter { it.followsUpdates }
+    val pendingWorks = activeFollows.filter { follow ->
+        val work = works.firstOrNull { it.id == follow.workId } ?: return@filter false
+        follow.hasUpdate(work.contentVersion) && (
+            follow.pendingChanges && follow.adoptedVersion == work.contentVersion ||
+                catalogNotices.any { it.workId == work.id && it.latestVersion == work.contentVersion }
+            )
+    }
+
     fun checkStatusLabel(): String = when (checkStatus) {
         FollowCheckStatus.Idle, FollowCheckStatus.Loading -> "正在核对…"
         FollowCheckStatus.Checked ->
-            if (catalogNotices.isEmpty()) "已核对，暂无更新" else "发现 ${catalogNotices.size} 条更新"
+            if (pendingWorks.isEmpty()) "已核对，暂无更新" else "发现 ${pendingWorks.size} 份更新"
         FollowCheckStatus.Reused -> "沿用近期核对结果"
         FollowCheckStatus.Failed -> checkError?.ifBlank { "检查失败，已保留本机资料" } ?: "检查失败，已保留本机资料"
         FollowCheckStatus.Skipped -> "自动检查已停用，可手动检查"
@@ -1750,6 +1769,14 @@ internal fun ImportedLists(
             } finally {
                 busy = false
             }
+        }
+    }
+
+    fun openPreview(follow: FollowedList, work: CatalogWork) {
+        runAction {
+            val delivery = container.campusListService.select(work, work.merchants.map { it.id })
+            preview = container.campusCatalogUpdateService.preview(follow, work, delivery)
+            selection = CatalogUpdateSelection()
         }
     }
 
@@ -1859,19 +1886,13 @@ internal fun ImportedLists(
             }
         }
     }
-    val activeFollows = follows.filter { it.followsUpdates }
-    if (prefs.catalogInAppMarkersEnabled && catalogNotices.isNotEmpty()) {
-        Text("更新提醒", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
-        catalogNotices.forEach { notice ->
-            val scopeDesc = when (notice.scopeKind) {
-                FollowScopeKind.WHOLE_WORK -> ""
-                FollowScopeKind.SELECTED_ENTRIES -> " · 条目 ${notice.entryId}"
-                FollowScopeKind.SELECTED_DISHES -> " · ${notice.entryId} · ${notice.dishName}"
-            }
-            Text(
-                "《${notice.workName}》 · 第${notice.latestVersion}版（已采用第${notice.adoptedVersion}版）$scopeDesc",
-                style = MaterialTheme.typography.bodySmall,
-            )
+    Text("待处理更新", style = MaterialTheme.typography.titleMedium)
+    if (catalogAvailable == false) Text("目录暂时无法连接，已保留本机资料和采纳进度。")
+    pendingWorks.forEach { follow ->
+        val work = works.first { it.id == follow.workId }
+        Text("《${work.name}》 · ${work.author} · 第${work.contentVersion}版 · ${followScopeLabel(follow.scope)}")
+        TextButton(enabled = !busy, onClick = { openPreview(follow, work) }) {
+            Text(if (follow.pendingChanges) "继续处理余项" else "查看变化")
         }
     }
     // 已导入本机的食单：条目已落地到商家库，可回到商家查看、预览更新或取消关注；
@@ -1883,12 +1904,16 @@ internal fun ImportedLists(
             val followed = activeFollows.firstOrNull { it.workId == work.workId }
             Text("${work.name} · ${work.author}", style = MaterialTheme.typography.titleMedium)
             Text("${work.school} ${work.campus}")
+            if (followed == null) Text("仅导入 · 不提醒更新")
+            if (catalogAvailable == true && works.none { it.id == work.workId }) {
+                Text("原作已下架或不可见 · 本机已导入资料仍保留")
+            }
             if (followed != null) {
                 FollowedListInlineBlock(
                     followed = followed,
                     latest = works.firstOrNull { it.id == followed.workId },
                     busy = busy,
-                    markersEnabled = prefs.catalogInAppMarkersEnabled,
+                    markersEnabled = prefs.catalogInAppMarkersEnabled && followed in pendingWorks,
                     onPreviewUpdate = {
                         runAction {
                             val latest = works.firstOrNull { it.id == followed.workId } ?: return@runAction
@@ -1940,7 +1965,7 @@ internal fun ImportedLists(
                 followed = followed,
                 latest = latest,
                 busy = busy,
-                markersEnabled = prefs.catalogInAppMarkersEnabled,
+                markersEnabled = prefs.catalogInAppMarkersEnabled && followed in pendingWorks,
                 onPreviewUpdate = {
                     runAction {
                         val latestWork = latest ?: return@runAction
@@ -2012,9 +2037,11 @@ private fun FollowedListInlineBlock(
     if (markersEnabled && latest != null && followed.hasUpdate(latest.contentVersion)) {
         Text(if (latest.contentVersion == followed.adoptedVersion) "本版还有未采纳的变化" else "发现更新 · 第${latest.contentVersion}版")
         Button(enabled = !busy, onClick = onPreviewUpdate) { Text("查看更新") }
+    } else if (latest != null && latest.contentVersion > followed.adoptedVersion && !followed.isSkipped(latest.contentVersion)) {
+        TextButton(enabled = !busy, onClick = onPreviewUpdate) { Text("手动核对差异") }
     } else if (latest != null && latest.contentVersion == followed.adoptedVersion &&
         followed.mode != FollowMode.FOLLOW_ONLY) {
-        TextButton(enabled = !busy, onClick = onPreviewUpdate) { Text("核对联系方式") }
+        TextButton(enabled = !busy, onClick = onPreviewUpdate) { Text(if (followed.pendingChanges) "核对剩余变化" else "核对联系方式") }
     }
     TextButton(enabled = !busy, onClick = onUnfollow) { Text("取消关注") }
 }
@@ -2118,16 +2145,17 @@ internal fun CatalogUpdateDialog(
                 Text("原版次与本机记录逐一比对；只采纳勾选的条目或字段，未勾选的不改动本机，作者移除的商家不会删除本机资料。")
 
                 if (preview.hasChanges) {
-                    TextButton(enabled = !busy, onClick = {
-                        onSelectionChange(CatalogUpdateSelection(
-                            addedEntryIds = preview.added.map { it.first }.toSet(),
-                            updatedFields = preview.updated.associate { entry ->
-                                entry.entryId to entry.cleanChanges.map { it.field }.toSet()
-                            }.filterValues { it.isNotEmpty() },
-                        ))
-                    }) { Text("选中无冲突更新") }
+                    val safe = preview.safeSelection()
+                    TextButton(enabled = !busy && !safe.isEmpty, onClick = {
+                        onSelectionChange(safe)
+                    }) { Text("采纳全部无冲突项（选中后确认）") }
+                    Text("联系方式需单独勾选。确认移除只结束追更，本机资料、备注和绑定均保留。")
                 }
                 preview.added.forEach { (id, merchant) ->
+                    if (id in preview.blockedAdditions) {
+                        Text("新增 · ${merchant.name} 与本机资料重复或需核对，不自动关联", color = MaterialTheme.colorScheme.error)
+                        return@forEach
+                    }
                     val checked = id in selection.addedEntryIds
                     Row(Modifier.fillMaxWidth().toggleable(checked, !busy, Role.Checkbox) {
                         onSelectionChange(selection.copy(addedEntryIds = if (it) selection.addedEntryIds + id else selection.addedEntryIds - id))
@@ -2139,7 +2167,18 @@ internal fun CatalogUpdateDialog(
 
                 preview.updated.forEach { entry ->
                     Text("修改 · ${entry.name}", style = MaterialTheme.typography.bodyLarge)
-                    entry.cleanChanges.forEach { change ->
+                    val safeFields = preview.safeSelection().updatedFields[entry.entryId].orEmpty()
+                    if (safeFields.size > 1) {
+                        TextButton(enabled = !busy, onClick = {
+                            val fields = selection.updatedFields[entry.entryId].orEmpty() + safeFields
+                            onSelectionChange(selection.copy(updatedFields = selection.updatedFields + (entry.entryId to fields)))
+                        }) { Text("选中这家无冲突项") }
+                    }
+                    entry.cleanChanges.forEach field@{ change ->
+                        if (change.field !in CampusCatalogUpdateService.SUPPORTED_UPDATE_FIELDS) {
+                            Text("${change.field.label}：${change.oldValue} → ${change.newValue}（需手动核对）")
+                            return@field
+                        }
                         val fields = selection.updatedFields[entry.entryId].orEmpty()
                         val checked = change.field in fields
                         Row(Modifier.fillMaxWidth().toggleable(checked, !busy, Role.Checkbox) {
@@ -2154,7 +2193,8 @@ internal fun CatalogUpdateDialog(
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = false, null, enabled = false)
                             Text(
-                                "冲突 · ${change.field.label}：${change.oldValue} → ${change.newValue}（本机已修改，保留本机）",
+                                "冲突 · ${change.field.label}：${change.oldValue} → ${change.newValue}（本机已修改，保留本机）" +
+                                    change.localValue?.let { " 本机：$it" }.orEmpty() + "",
                                 color = MaterialTheme.colorScheme.error,
                             )
                         }
@@ -2171,6 +2211,13 @@ internal fun CatalogUpdateDialog(
                     }
                 }
 
+                val contacts = preview.updated.filter {
+                    ShareableField.CONTACTS in selection.updatedFields[it.entryId].orEmpty()
+                }
+                if (contacts.isNotEmpty()) {
+                    Text("仅重新获取《${preview.work.name}》第${preview.latest.contentVersion}版以下商家的联系方式：" +
+                        contacts.joinToString("、") { "${it.name}（${it.entryId}）" })
+                }
                 if (!preview.hasChanges) Text("这一版与原版次内容一致。")
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2179,7 +2226,7 @@ internal fun CatalogUpdateDialog(
                     TextButton(enabled = !busy, onClick = onCancel) { Text("稍后") }
                 }
                 if (onSkip != null && preview.hasChanges) {
-                    TextButton(enabled = !busy, onClick = onSkip) { Text("跳过此版") }
+                    TextButton(enabled = !busy, onClick = onSkip) { Text("跳过本版") }
                 }
             }
         }

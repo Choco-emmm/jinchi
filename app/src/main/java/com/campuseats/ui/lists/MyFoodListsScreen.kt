@@ -381,7 +381,7 @@ fun MyFoodListsScreen(
             Text("我的记录", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = ink)
             RecordRow("已导入 ${importedCount} 家", tag = "my_food_lists_shortcut_imported", ink = ink, muted = muted, onClick = onOpenImported)
             RecordRow("待处理分享 ${pendingCount} 项", tag = "my_food_lists_shortcut_pending", ink = ink, muted = muted, onClick = onOpenPending)
-            RecordRow("关注更新", tag = "my_food_lists_shortcut_updates", ink = ink, muted = muted, onClick = onOpenUpdates)
+            RecordRow("待处理更新", tag = "my_food_lists_shortcut_updates", ink = ink, muted = muted, onClick = onOpenUpdates)
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),

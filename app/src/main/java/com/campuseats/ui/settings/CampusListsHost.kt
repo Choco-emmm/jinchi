@@ -1045,7 +1045,7 @@ internal fun CampusListsHost(
                         onOpenMerge = { draft, work -> openMerge(draft, work) },
                         onOpenImported = { section = Section.IMPORTED },
                         onOpenPending = { section = Section.IMPORTED },
-                        onOpenUpdates = onUpdate,
+                        onOpenUpdates = { section = Section.IMPORTED },
                         onOpenBackup = onOpenBackup,
                         onOpenDraftBackup = { showDraftBackupDialog = true },
                         modifier = Modifier.weight(1f),

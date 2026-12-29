@@ -295,6 +295,7 @@ data class CatalogFieldChange(
     val field: ShareableField,
     val oldValue: String,
     val newValue: String,
+    val localValue: String? = null,
 )
 
 data class CatalogUpdatedEntry(
@@ -319,12 +320,23 @@ data class CatalogUpdatePreview(
     val added: List<Pair<String, RulePackMerchant>>,
     val updated: List<CatalogUpdatedEntry>,
     val removed: List<CatalogRemovedEntry>,
+    val blockedAdditions: Set<String> = emptySet(),
 ) {
     /** 存在冲突字段的条目；其余为可直接采纳的普通修改条目。 */
     val conflicts: List<CatalogUpdatedEntry> get() = updated.filter { it.conflictFields.isNotEmpty() }
 
     /** 无冲突、可直接采纳修改的条目。 */
     val cleanUpdates: List<CatalogUpdatedEntry> get() = updated.filter { it.conflictFields.isEmpty() }
+
+    fun safeSelection() = CatalogUpdateSelection(
+        addedEntryIds = added.map { it.first }.toSet() - blockedAdditions,
+        updatedFields = updated.associate { entry ->
+            entry.entryId to entry.cleanChanges.map { it.field }.filter {
+                it in CampusCatalogUpdateService.SUPPORTED_UPDATE_FIELDS && it != ShareableField.CONTACTS
+            }.toSet()
+        }.filterValues { it.isNotEmpty() },
+        removedEntryIds = removed.map { it.entryId }.toSet(),
+    )
 
     val hasChanges get() = added.isNotEmpty() || updated.isNotEmpty() || removed.isNotEmpty()
 
@@ -369,6 +381,7 @@ data class CampusUpdateOutcome(
 
 internal fun buildCatalogUpdatePreview(
     work: CatalogWork, baseline: CatalogDelivery, latest: CatalogDelivery,
+    includeDisabled: Boolean = false,
 ): CatalogUpdatePreview {
     require(baseline.id == work.id && latest.id == work.id)
     val oldEntries = baseline.entryIds.zip(baseline.content.merchants).toMap()
@@ -385,6 +398,7 @@ internal fun buildCatalogUpdatePreview(
         val changes = ShareableField.entries.mapNotNull fieldChange@{ field ->
             if (field == ShareableField.CONTACTS) {
                 val state = latest.contactStates[id] ?: return@fieldChange null
+                if (!includeDisabled && state.status == CatalogContactState.DISABLED) return@fieldChange null
                 if (state.revision.isBlank() || state == baseline.contactStates[id]) return@fieldChange null
                 val label = when (state.status) {
                     CatalogContactState.AVAILABLE -> "确认后获取文字联系方式"
@@ -397,7 +411,7 @@ internal fun buildCatalogUpdatePreview(
             }
             val oldValue = oldSnap.canonicalFieldValue(field)
             val newValue = newSnap.canonicalFieldValue(field)
-            if (oldValue == newValue) null else CatalogFieldChange(field, oldValue, newValue)
+            if (oldValue == newValue) null else CatalogFieldChange(field, oldSnap.formatField(field), newSnap.formatField(field))
         }
         if (changes.isEmpty()) null else CatalogUpdatedEntry(id, new.name, old, new, changes)
     }
@@ -421,7 +435,7 @@ class CampusCatalogUpdateService(
 
     suspend fun preview(followed: FollowedList, work: CatalogWork, latest: CatalogDelivery): CatalogUpdatePreview {
         val delivery = followed.scoped(latest)
-        val base = buildCatalogUpdatePreview(work, followed.scoped(followed.baseline), delivery)
+        val base = buildCatalogUpdatePreview(work, followed.scoped(followed.baseline), delivery, includeDisabled = true)
         val contactOnly = latest.contentVersion == followed.adoptedVersion && !followed.pendingChanges
         return enrichConflicts(if (contactOnly) base.copy(added = emptyList(), removed = emptyList()) else base, contactOnly)
     }
@@ -449,11 +463,24 @@ class CampusCatalogUpdateService(
             val oldSnap = ShareableMerchantSnapshot.fromWorkMerchant(adoptedByEntry[entry.entryId] ?: entry.old)
             val conflictFields = entry.changes.filter {
                 if (it.field == ShareableField.CONTACTS) !localSnap.contacts.containsAll(oldSnap.contacts)
-                else localSnap.canonicalFieldValue(it.field) != oldSnap.canonicalFieldValue(it.field)
+                else it.field != ShareableField.MESSAGE_ACCESS &&
+                    localSnap.canonicalFieldValue(it.field) != oldSnap.canonicalFieldValue(it.field)
+            }.map { change ->
+                if (change.field == ShareableField.CONTACTS) change
+                else change.copy(localValue = localSnap.formatField(change.field))
             }
             entry.copy(conflictFields = conflictFields)
         }
-        return preview.copy(updated = updated)
+        val blocked = if (preview.added.isEmpty()) emptySet() else {
+            val ids = preview.added.map { it.first }
+            val subset = preview.latest.copy(
+                entryIds = ids, content = preview.latest.content.copy(merchants = preview.added.map { it.second }),
+            )
+            previewCatalog(subset).merchants.mapIndexedNotNull { index, diff ->
+                ids[index].takeIf { diff.status != TemplateDiffStatus.ADD || it in localByEntry }
+            }.toSet()
+        }
+        return preview.copy(updated = updated, blockedAdditions = blocked)
     }
 
     /** 主动跳过指定版本：不改已采用版本、基线与关注状态（spec 108）。 */
@@ -474,7 +501,7 @@ class CampusCatalogUpdateService(
         require(work.contentVersion == latest.contentVersion && work.id == latest.id)
         require(latest.content.merchants.all { it.contacts.isEmpty() })
         require(followed.scoped(latest).entryIds == latest.entryIds)
-        val diff = buildCatalogUpdatePreview(work, followed.scoped(followed.baseline), latest)
+        val diff = buildCatalogUpdatePreview(work, followed.scoped(followed.baseline), latest, includeDisabled = true)
         val selectedIds = diff.updated.filter { entry ->
             ShareableField.CONTACTS in selection.updatedFields[entry.entryId].orEmpty() &&
                 entry.changes.any { it.field == ShareableField.CONTACTS }
@@ -537,7 +564,7 @@ class CampusCatalogUpdateService(
         work: CatalogWork, latest: CatalogDelivery, selection: CatalogUpdateSelection,
         followed: FollowedList,
     ): StagedApply {
-        val preview = buildCatalogUpdatePreview(work, followed.scoped(followed.baseline), latest)
+        val preview = buildCatalogUpdatePreview(work, followed.scoped(followed.baseline), latest, includeDisabled = true)
         val mapping = database.catalogImportDao().forWork(work.id).associate { it.entryId to it.merchantId }
         val resultAdded = mutableListOf<String>()
         val resultUpdated = mutableListOf<String>()
@@ -556,11 +583,23 @@ class CampusCatalogUpdateService(
                 content = latest.content.copy(merchants = merchants),
             )
             val imp = previewCatalog(subset)
-            commitCatalog(subset, imp)
-            resultAdded += selectedAdded.map { it.second.name }
-            conflicts += imp.merchants.filter { d ->
-                d.sourceId in ids && (d.status == TemplateDiffStatus.SKIP || d.status == TemplateDiffStatus.AMBIGUOUS)
-            }.map { d -> "新增 ${d.sourceId}：与本机商家重名或需确认，未自动覆盖" }
+            val safeIds = imp.merchants.mapIndexedNotNull { index, diff ->
+                ids[index].takeIf { diff.status == TemplateDiffStatus.ADD && it !in mapping }
+            }.toSet()
+            val safe = selectedAdded.filter { it.first in safeIds }
+            selectedAdded.filterNot { it.first in safeIds }.forEach {
+                conflicts += "新增 ${it.second.name}：与本机商家重复或需确认，未自动关联"
+            }
+            if (safe.isNotEmpty()) {
+                val clean = subset.copy(
+                    entryIds = safe.map { it.first },
+                    content = subset.content.copy(merchants = safe.map { it.second }),
+                )
+                val reviewed = previewCatalog(clean)
+                check(reviewed.merchants.all { it.status == TemplateDiffStatus.ADD })
+                commitCatalog(clean, reviewed)
+                resultAdded += safe.map { it.second.name }
+            }
         }
 
         // 测试用失败钩子：模拟 staged 中途失败，验证事务回退。
@@ -621,19 +660,17 @@ class CampusCatalogUpdateService(
             }
         }
 
-        // Removals are informational by default. Explicitly selected removals only delete the import
-        // mapping; local merchants and their group/source bindings are intentionally never deleted.
+        // 确认移除只结束追更，保留导入出处、商家与绑定。
         selection.removedEntryIds.forEach { id ->
             val entry = preview.removed.firstOrNull { it.entryId == id }
             if (entry != null) {
                 resultRemoved += entry.name
-                database.catalogImportDao().delete(work.id, id)
             }
         }
 
         val skipped = preview.added.filter { it.first !in selection.addedEntryIds }.map { "新增 ${it.second.name}" } +
             preview.updated.filter { entry ->
-                val selected = selection.updatedFields[entry.entryId].orEmpty()
+                val selected = appliedFields[entry.entryId].orEmpty()
                 selected.isEmpty() || selected != entry.changes.map { it.field }.toSet()
             }.map { "修改 ${it.name}" } +
             preview.removed.filter { it.entryId !in selection.removedEntryIds }.map { "移除 ${it.name}（本机商家与绑定保留）" }
@@ -641,7 +678,7 @@ class CampusCatalogUpdateService(
         val history = FollowHistoryEntry(
             fromVersion = followed.adoptedVersion, toVersion = latest.contentVersion,
             adoptedAtEpochMillis = now,
-            added = preview.added.filter { it.first in selection.addedEntryIds }.map { it.second.name },
+            added = resultAdded,
             updated = resultUpdated.distinct(),
             removed = resultRemoved.distinct(),
             skipped = skipped.distinct(),
@@ -650,8 +687,8 @@ class CampusCatalogUpdateService(
         // 作者已移除的范围内条目：结束该条目追更（本机资料、备注与群绑定保留）；
         // 后续同名重建带新标识，不在已结束集合内，不继承该关注。
         val inScopeEntries = followed.scope.coveredEntryIds().ifEmpty { followed.baseline.entryIds.toSet() }
-        val newlyEndedEntries = preview.removed.map { it.entryId }.toSet().intersect(inScopeEntries)
-        val imported = database.catalogImportDao().forWork(work.id).map { it.entryId }.toSet()
+        val newlyEndedEntries = preview.removed.map { it.entryId }.toSet().intersect(inScopeEntries).intersect(selection.removedEntryIds)
+        val imported = database.catalogImportDao().forWork(work.id).map { it.entryId }.toSet() - mapping.keys
         val baseline = adoptedBaseline(
             followed.scoped(followed.baseline), latest, selection.addedEntryIds.intersect(imported),
             selection.removedEntryIds, appliedFields,
