@@ -123,6 +123,7 @@ internal fun DiscoverLists(
     onSavedConsumed: () -> Unit = {},
     readerScroll: androidx.compose.foundation.ScrollState = rememberScrollState(),
     onCreateList: () -> Unit = {},
+    onLocateFeedback: (suspend (String, FeedbackItem) -> Boolean)? = null,
 ) {
     val locations = container.preferencesRepository.browseLocations
     var home by remember(locations) { mutableStateOf<SavedHomeLocation?>(null) }
@@ -851,6 +852,8 @@ internal fun DiscoverLists(
                     }
                 }
             },
+            feedbackOwner = activeAuthor?.id?.takeIf { ownWork != null },
+            onLocateFeedback = onLocateFeedback,
             onEditOwnWork = if (activeAuthor != null && ownWork != null) {
                 { onEditWork(activeAuthor.id, ownWork) }
             } else null,
@@ -1210,6 +1213,8 @@ private fun GuideDetailPane(
     onUnfollow: () -> Unit,
     onCopyDraft: () -> Unit,
     onPreview: (List<String>) -> Unit,
+    feedbackOwner: String?,
+    onLocateFeedback: (suspend (String, FeedbackItem) -> Boolean)?,
     onEditOwnWork: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
@@ -1337,6 +1342,11 @@ private fun GuideDetailPane(
         }
 
         if (onEditOwnWork != null) {
+            if (feedbackOwner != null && onLocateFeedback != null) {
+                WorkFeedback(container.authorAccount, feedbackOwner, work.id) { item ->
+                    onLocateFeedback(feedbackOwner, item)
+                }
+            }
             Button(
                 enabled = !busy,
                 onClick = onEditOwnWork,
@@ -1501,6 +1511,11 @@ private fun GuideDetailPane(
                     ShareShopButton(container, work, merchant, onMessage)
                     Checkbox(checked, null)
                 }
+            }
+            if (onEditOwnWork == null) {
+                com.campuseats.ui.lists.ReaderFeedbackMenu(
+                    container.campusListService, work.id, work.name, merchant.id, merchant.name, onMessage,
+                )
             }
             val entry = item
             val info = listOfNotNull(entry?.floor, entry?.publicIntro, entry?.ruleNote,

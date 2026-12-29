@@ -33,8 +33,15 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import com.campuseats.campus.CampusListService
+import com.campuseats.campus.submitFeedback
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -252,6 +259,8 @@ fun FoodListReaderPreviewScreen(
     selectedRecommendationIds: Set<String>? = null,
     savedEntryFavoriteStore: SavedEntryFavoriteStore? = null,
     savedSourceId: String? = draft.id,
+    feedbackService: CampusListService? = null,
+    onFeedbackMessage: (String) -> Unit = {},
 ) {
     BackHandler(onBack = onExit)
 
@@ -412,12 +421,12 @@ fun FoodListReaderPreviewScreen(
                         )
                     }
                     items(group.items, key = { it.itemKey }) { entry ->
-                        PreviewEntryCard(entry, savedEntryFavoriteStore, savedSourceId, model.title)
+                        PreviewEntryCard(entry, savedEntryFavoriteStore, savedSourceId, model.title, draft, feedbackService, onFeedbackMessage)
                     }
                 }
             } else {
                 items(model.orderedEntries, key = { it.itemKey }) { entry ->
-                    PreviewEntryCard(entry, savedEntryFavoriteStore, savedSourceId, model.title)
+                    PreviewEntryCard(entry, savedEntryFavoriteStore, savedSourceId, model.title, draft, feedbackService, onFeedbackMessage)
                 }
             }
         }
@@ -542,10 +551,18 @@ private fun PreviewEntryCard(
     store: SavedEntryFavoriteStore?,
     sourceId: String?,
     title: String,
+    draft: CampusListDraft,
+    feedbackService: CampusListService?,
+    onFeedbackMessage: (String) -> Unit,
 ) {
     val (kind, id, name) = when (entry) {
         is ReaderPreviewEntry.Merchant -> {
             ReaderPreviewMerchantCard(entry.value)
+            val workId = draft.workId
+            val entryId = draft.entryIds[entry.value.key]
+            if (feedbackService != null && !workId.isNullOrBlank() && !entryId.isNullOrBlank()) {
+                ReaderFeedbackMenu(feedbackService, workId, title, entryId, entry.value.name, onFeedbackMessage)
+            }
             Triple(entry.value.savedKind, entry.value.key, entry.value.name)
         }
         is ReaderPreviewEntry.Recommendation -> {
@@ -557,4 +574,74 @@ private fun PreviewEntryCard(
         val key = SavedEntryKey(kind, "food-list:$sourceId", id)
         SavedEntryActions(store, SavedEntryFavorite(key, name, title.ifBlank { "未命名食单" }))
     }
+}
+
+@Composable
+internal fun ReaderFeedbackMenu(
+    service: CampusListService,
+    workId: String,
+    title: String,
+    entryId: String,
+    merchantName: String,
+    onMessage: (String) -> Unit,
+): Unit = key(workId, entryId) {
+    val scope = rememberCoroutineScope()
+    var expanded by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var failed by remember { mutableStateOf(false) }
+    var sending by remember { mutableStateOf(false) }
+    androidx.compose.foundation.layout.Box {
+        TextButton(onClick = { expanded = true }, modifier = Modifier.testTag("reader_more_$entryId")) {
+            Text("更多")
+        }
+        DropdownMenu(expanded, { expanded = false }) {
+            DropdownMenuItem(text = { Text("反馈给作者") }, onClick = {
+                expanded = false
+                open = true
+            })
+        }
+    }
+    fun close() {
+        open = false
+        message = ""
+        failed = false
+    }
+    if (open) AlertDialog(
+        onDismissRequest = { if (!sending) close() },
+        title = { Text("反馈给作者") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("《$title》 · $merchantName")
+                Text("仅发给这份食单的作者，不公开你的身份。联系方式问题请单独举报给管理员。")
+                OutlinedTextField(
+                    value = message, onValueChange = { message = it },
+                    enabled = !sending, minLines = 3, maxLines = 6,
+                    label = { Text("纠错或补充") },
+                    modifier = Modifier.testTag("reader_feedback_message"),
+                )
+                if (failed) Text("发送失败，请重试", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !sending && message.isNotBlank(), onClick = {
+                sending = true
+                failed = false
+                scope.launch {
+                    try {
+                        service.submitFeedback(workId, entryId, message)
+                        close()
+                        onMessage("反馈已私下发送给作者")
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        failed = true
+                    } finally {
+                        sending = false
+                    }
+                }
+            }) { Text(if (sending) "发送中…" else if (failed) "重试" else "发送") }
+        },
+        dismissButton = { TextButton(enabled = !sending, onClick = { close() }) { Text("取消") } },
+    )
 }

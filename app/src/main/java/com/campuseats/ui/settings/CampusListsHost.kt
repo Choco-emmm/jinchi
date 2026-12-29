@@ -47,6 +47,7 @@ import com.campuseats.campus.PartialSubmitOutcome
 import com.campuseats.campus.SavedPublicWork
 import com.campuseats.storage.backup.ListRecommendation
 import com.campuseats.campus.adoptFeedback
+import com.campuseats.campus.works
 import com.campuseats.campus.DraftMergeSelection
 import com.campuseats.campus.DraftUpdatePreview
 import com.campuseats.campus.applyDraftMerge
@@ -124,6 +125,7 @@ internal fun CampusListsHost(
     var editing by remember { mutableStateOf<CampusListDraft?>(null) }
     var publishingDraft by remember { mutableStateOf<CampusListDraft?>(null) }
     var publishingShowStatus by remember { mutableStateOf(false) }
+    var feedbackFocus by remember { mutableStateOf<String?>(null) }
     var editorTarget by remember { mutableStateOf<String?>(null) }
     var publishingWork by remember { mutableStateOf<AuthorWork?>(null) }
     var exportDraft by remember { mutableStateOf<CampusListDraft?>(null) }
@@ -594,16 +596,19 @@ internal fun CampusListsHost(
         FoodListEditorScreen(
             controller = autosaveController,
             recommendationContainer = container,
+            initialFocusEntryKey = feedbackFocus,
             initialFixTarget = editorTarget,
             onFixTargetOpened = { editorTarget = null },
             catalog = activeEditorCatalog,
             onBack = {
+                feedbackFocus = null
                 editing = null
                 catalog = null
                 draftRefresh++
                 syncRefresh++
             },
             onShareAndPublish = { latestDraft ->
+                feedbackFocus = null
                 publishingShowStatus = false
                 publishingDraft = latestDraft
                 publishingWork = myPublishedWorks.firstOrNull { it.id == latestDraft.workId }
@@ -839,6 +844,24 @@ internal fun CampusListsHost(
                             onOpenDraft = { draft ->
                                 section = Section.CREATOR
                                 edit(draft)
+                            },
+                            onLocateFeedback = locate@{ owner, item ->
+                                val work = authorAccount.works(owner).singleOrNull { it.id == item.workId }
+                                    ?: return@locate false
+                                val revisions = store.list().filter {
+                                    it.owner == owner && it.workId == work.id && it.restoredFromVersion == null
+                                }
+                                val draft = findRevisionDraft(revisions, owner, work.id, work.contentVersion)
+                                    ?: revisions.firstOrNull() ?: work.correction(owner)
+                                val focus = feedbackEntryKey(owner, work, draft, item)
+                                    ?: return@locate false
+                                val loaded = container.backupService.rulePackCatalog()
+                                check(authorAccount.author.value?.id == owner)
+                                catalog = draft.resume(loaded)
+                                feedbackFocus = focus
+                                editing = draft
+                                section = Section.CREATOR
+                                true
                             },
                             onEditWork = { owner, work ->
                                 section = Section.CREATOR

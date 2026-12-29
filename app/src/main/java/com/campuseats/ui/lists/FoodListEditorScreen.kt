@@ -122,6 +122,7 @@ fun FoodListEditorScreen(
     initialFixTarget: String? = null,
     onFixTargetOpened: () -> Unit = {},
     recommendationContainer: AppContainer? = null,
+    initialFocusEntryKey: String? = null,
 ) {
     val draft by controller.currentDraft.collectAsState()
     val saveState by controller.saveState.collectAsState()
@@ -178,6 +179,21 @@ fun FoodListEditorScreen(
 
     val sectionGroups = remember(draft) { FoodListSections.groupedEntries(draft, includeEmptySections = true) }
     val normalizedSections = remember(draft.sections) { FoodListSections.normalizedSections(draft.sections) }
+    androidx.compose.runtime.LaunchedEffect(controller, initialFocusEntryKey) {
+        val target = initialFocusEntryKey ?: return@LaunchedEffect
+        // Cover, scope and recommendation heading precede the entry rows.
+        var index = if (saveState == FoodListSaveState.FAILED && !lastError.isNullOrBlank()) 4 else 3
+        for (group in sectionGroups) {
+            if (normalizedSections.isNotEmpty()) index++
+            val offset = group.entries.indexOfFirst { it.entryKey == target }
+            if (offset >= 0) {
+                editorListState.scrollToItem(index + offset)
+                break
+            }
+            index += group.entries.size
+            if (group.entries.isEmpty() && group.sectionName != null) index++
+        }
+    }
     val totalCount = draft.merchants.size + draft.recommendations.size
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -421,7 +437,7 @@ fun FoodListEditorScreen(
                 items(flatEntries, key = { it.entryKey }) { entry ->
                     when (entry) {
                         is FoodListEntry.MerchantEntry -> MerchantRecommendationCard(
-                            localId = entry.localId,
+                            localId = entry.localId, focused = entry.entryKey == initialFocusEntryKey,
                             merchant = entry.merchant,
                             onClick = { editingMerchantKey = entry.localId },
                         )
@@ -455,7 +471,7 @@ fun FoodListEditorScreen(
                         items(group.entries, key = { it.entryKey }) { entry ->
                             when (entry) {
                                 is FoodListEntry.MerchantEntry -> MerchantRecommendationCard(
-                                    localId = entry.localId,
+                                    localId = entry.localId, focused = entry.entryKey == initialFocusEntryKey,
                                     merchant = entry.merchant,
                                     onClick = { editingMerchantKey = entry.localId },
                                 )
@@ -972,6 +988,7 @@ private fun ScopeRowCard(
 
 @Composable
 private fun MerchantRecommendationCard(
+    focused: Boolean,
     localId: String,
     merchant: RulePackMerchant,
     onClick: () -> Unit,
@@ -988,8 +1005,8 @@ private fun MerchantRecommendationCard(
     }
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = if (focused) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
