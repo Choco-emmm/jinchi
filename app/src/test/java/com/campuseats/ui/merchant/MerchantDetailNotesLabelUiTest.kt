@@ -1,7 +1,10 @@
 package com.campuseats.ui.merchant
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.campuseats.storage.MerchantStance
 import com.campuseats.testutil.TestFixtures
 import com.campuseats.testutil.setThemedContent
@@ -40,6 +43,7 @@ class MerchantDetailNotesLabelUiTest {
             )
         }
 
+        composeRule.onNodeWithTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.onNodeWithText("只在本机").assertExists()
     }
 }

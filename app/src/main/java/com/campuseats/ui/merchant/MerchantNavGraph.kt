@@ -332,6 +332,10 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             existingMerchants = existingMerchants,
             canteens = places.filter { it.isCanteen },
             storefronts = places.filter { it.merchantId == null },
+            aiNotes = currentPreferences().aiIncludeMerchantNotes,
+            onAiNotes = { enabled ->
+                scope.launch { container.preferencesRepository.setAiIncludeMerchantNotes(enabled) }
+            },
             onViewExistingMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
             visionDecision = currentVisionDecision(),
             onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
@@ -415,6 +419,10 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
         val recentInboxForMerchant by remember(merchantId) {
             container.durableInboxRepository.observeRecentEntries(merchantId)
         }.collectAsState(initial = emptyList())
+        val menuItemsForMerchant by remember(merchantId) {
+            container.menuItemRepository.observeMenu(merchantId)
+        }.collectAsState(initial = emptyList())
+        val author by container.authorAccount.author.collectAsState()
         val trackedEditor = remember(merchantId) { TrackedItemsEditorController() }
 
         val defaultRecordsSlot: @Composable (String) -> Unit = { merchantId ->
@@ -441,6 +449,39 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
 
         MerchantDetailScreen(
             savedEntryFavoriteStore = container.savedEntryFavoriteStore,
+            onLogMeal = { navController.navigate(AppRoutes.newMealRecord(merchantId)) },
+            hasMenuItems = menuItemsForMerchant.isNotEmpty(),
+            aiNotes = preferences.aiIncludeMerchantNotes,
+            onAiNotes = { enabled ->
+                scope.launch { container.preferencesRepository.setAiIncludeMerchantNotes(enabled) }
+            },
+            activityStripSlot = { mid ->
+                MerchantActivityStrips(
+                    merchantId = mid,
+                    activities = groupBuyActivities,
+                    ordersByActivity = ordersByActivity,
+                    nowEpochMillis = container.clock.nowEpochMillis(),
+                    zoneId = container.clock.zoneId(),
+                    importedOrderIds = pantryTracked.importedOrderIds,
+                    onOpenActivity = { activity ->
+                        navController.navigate(AppRoutes.groupActivityDetail(activity.id))
+                    },
+                )
+            },
+            useAsListReasonSheet = { reason, dismiss ->
+                com.campuseats.ui.settings.FavoriteTargets(
+                    container = container,
+                    item = com.campuseats.ui.settings.localFavorite(
+                        "merchant",
+                        merchantId,
+                        profile?.merchant?.name.orEmpty(),
+                    ),
+                    owner = author?.id,
+                    onMessage = showMessage,
+                    onDismiss = dismiss,
+                    initialReason = reason,
+                )
+            },
             shareAction = {
                 com.campuseats.ui.settings.LocalShopShareButton(container, merchantId, importedCatalogForMerchant, showMessage)
             },
@@ -819,6 +860,10 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                 canteens = places.filter { it.isCanteen },
                 storefronts = places.filter { it.merchantId == null },
                 linkedPlace = linkedPlace,
+                aiNotes = currentPreferences().aiIncludeMerchantNotes,
+                onAiNotes = { enabled ->
+                    scope.launch { container.preferencesRepository.setAiIncludeMerchantNotes(enabled) }
+                },
                 onViewExistingMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
                 visionDecision = currentVisionDecision(),
                 onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
@@ -1087,6 +1132,21 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                 onBack = { navController.popBackStack() },
                 mealHistory = current.mealHistory,
                 availableDrafts = availableDrafts,
+                onLogMeal = {
+                    val item = current.entry.item
+                    val draft = MealRecordDraft(
+                        merchantId = item.merchantId,
+                        merchantNameSnapshot = current.merchantName?.takeIf { item.merchantId == null },
+                        itemNames = listOf(item.name),
+                        stall = current.placeName,
+                    )
+                    onPrefillMeal(draft)
+                    if (item.merchantId != null) {
+                        navController.navigate(AppRoutes.newMealRecord(item.merchantId))
+                    } else {
+                        navController.navigate(AppRoutes.newUnboundMealRecord())
+                    }
+                },
                 onWriteReasonToDraft = { draftId, reason ->
                     scope.launch {
                         val item = current.entry.item
