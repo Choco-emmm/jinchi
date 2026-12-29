@@ -1,9 +1,7 @@
 package com.campuseats.ui.merchant
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -75,17 +73,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import com.campuseats.ui.theme.PosterPalette
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.campuseats.R
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.GroupAssignMode
@@ -668,52 +663,6 @@ internal fun MerchantDirectory(
             if (!selectionMode) {
                 item("primary") {
                     DirectoryHeader(false, switchToPlaces, onBack, actions, openSquare)
-                    if (!selectionMode) {
-                        val school = preferredSchool.orEmpty().trim()
-                        val campus = preferredCampus.orEmpty().trim()
-                        val campusShort = campus.removeSuffix("校区").ifBlank { "校园" }
-                        val place = listOf(school, campus).filter { it.isNotBlank() }.joinToString(" · ")
-                        if (place.isNotBlank()) {
-                        Card(
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = PosterPalette.posterYellow),
-                            border = BorderStroke(1.dp, PosterPalette.ink),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 2.dp, bottom = 6.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable(onClick = openSquare)
-                                .testTag("merchant_campus_lists_banner"),
-                        ) {
-                            Box(Modifier.fillMaxWidth()) {
-                                Column(
-                                    modifier = Modifier.padding(start = 14.dp, top = 7.dp, bottom = 7.dp, end = 76.dp),
-                                    verticalArrangement = Arrangement.spacedBy(1.dp),
-                                ) {
-                                    Text(
-                                        "${campusShort}食单",
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = PosterPalette.ink,
-                                    )
-                                    Text(
-                                        "$place · 去逛逛 →",
-                                        fontSize = 11.5.sp,
-                                        color = PosterPalette.merchantBannerText,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Image(
-                                    painter = painterResource(R.drawable.jubao_loaf),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).size(56.dp),
-                                )
-                            }
-                        }
-                        }
-                    }
                 }
                 stickyHeader {
                     DirectorySearch("merchant", "搜索商家、商品或群名", filter.query) {

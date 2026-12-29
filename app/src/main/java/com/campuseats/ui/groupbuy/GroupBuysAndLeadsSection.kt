@@ -854,6 +854,78 @@ fun GroupBuysAndLeadsSection(
         } else when (segment) {
             ActivityListSegment.BOOKABLE -> {
                 if (activeFilteredActivities.isNotEmpty()) timeline(activeFilteredActivities)
+                val todayEpochDay = java.time.Instant.ofEpochMilli(nowEpochMillis).atZone(zoneId).toLocalDate().toEpochDay()
+                val todayCutoffActivities = filteredActivities.filter { act ->
+                    val cut = act.cutoffAtEpochMillis ?: return@filter false
+                    val cutDay = java.time.Instant.ofEpochMilli(cut).atZone(zoneId).toLocalDate().toEpochDay()
+                    !act.isClosed && cutDay == todayEpochDay && cut <= nowEpochMillis
+                }
+                if (todayCutoffActivities.isNotEmpty()) {
+                    var todayCutoffExpanded by remember { mutableStateOf(false) }
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                        modifier = Modifier.fillMaxWidth().testTag("groupbuy_today_cutoff_section"),
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { todayCutoffExpanded = !todayCutoffExpanded }
+                                    .testTag("groupbuy_today_cutoff_toggle")
+                                    .padding(vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "今日已截单 ${todayCutoffActivities.size} 场",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = if (todayCutoffExpanded) "收起" else "展开",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (todayCutoffExpanded) {
+                                todayCutoffActivities.forEach { act ->
+                                    val mName = calendarMerchantNames[act.merchantId] ?: "未知商家"
+                                    val cutText = act.cutoffAtEpochMillis?.let {
+                                        val prefix = if (act.cutoffIsEstimated || act.timeSource == TimeSource.HISTORY_INFERRED) "按规律截单" else "截单"
+                                        "$prefix ${compactTimeText(it, zoneId)}"
+                                    }.orEmpty()
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                text = listOfNotNull(mName, act.mealSlot?.displayName).joinToString(" · "),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                            if (cutText.isNotBlank()) {
+                                                Text(
+                                                    text = cutText,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        TextButton(
+                                            onClick = { activityActions.onOpenActivity(act) },
+                                            modifier = Modifier.testTag("groupbuy_edit_rule_${act.id}"),
+                                        ) {
+                                            Text("改截单规律")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 dismissedSection()
             }
             ActivityListSegment.HISTORY -> timeline(filteredActivities)
@@ -2028,8 +2100,12 @@ private fun ActivityCard(
         minutesLeft != null && minutesLeft in 0..30 && activity.acceptsReminders && campus
     val timeAndLocationLine = buildString {
         if (cutoff != null) {
-            append("截单 ${compactTimeText(cutoff, zoneId)}")
-            if (activity.cutoffIsEstimated) append("(预)")
+            val cutoffLabel = if (activity.cutoffIsEstimated || activity.timeSource == TimeSource.HISTORY_INFERRED) {
+                "按规律截单"
+            } else {
+                "截单"
+            }
+            append("$cutoffLabel ${compactTimeText(cutoff, zoneId)}")
         } else {
             append(GroupBuyTimes.cutoffMissingLabel(activity.bookingState))
         }

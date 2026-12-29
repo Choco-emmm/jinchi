@@ -489,9 +489,8 @@ class ImportedListPartialUpdateUiTest {
         val messages = mutableListOf<String>()
         mountLists(container, messages)
 
-        compose.waitForText("创作中心").performClick()
-        compose.waitForText("我的记录")
-        compose.waitForTag("my_food_lists_shortcut_updates").performScrollTo().performClick()
+        compose.waitForTag("my_food_lists_more").performClick()
+        compose.waitForTag("my_food_lists_menu_imported").performClick()
 
         compose.waitForText("《午餐合集》 · 作者甲 · 第2版 · 整份食单")
         compose.waitForNode(hasText("查看变化") and isEnabled())
@@ -543,8 +542,8 @@ class ImportedListPartialUpdateUiTest {
         val localId = runBlocking { importAndFollow(container, v1, v1Delivery).single().merchantId }
         mountLists(container)
 
-        compose.waitForText("创作中心").performClick()
-        compose.waitForTag("my_food_lists_shortcut_updates").performScrollTo().performClick()
+        compose.waitForTag("my_food_lists_more").performClick()
+        compose.waitForTag("my_food_lists_menu_imported").performClick()
         compose.waitForNode(hasText("查看变化") and isEnabled())
         compose.onNodeWithText("查看变化").performScrollTo().performClick()
         compose.waitForNode(hasText("跳过本版") and isEnabled())

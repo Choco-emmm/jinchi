@@ -2205,7 +2205,15 @@ class GroupBuyCaptureService(
             (slot.openMinuteOfDay == null && slot.cutoffMinuteOfDay == null && slot.pickupMinuteOfDay == null)
 
         val rawMealSlot = if (isCampusMeal) {
-            explicitTextSlot ?: windowMatch?.slot ?: MealIdentity.pickupSlot(slot?.pickupMinuteOfDay)
+            explicitTextSlot
+                ?: windowMatch?.slot
+                ?: MealIdentity.pickupSlot(slot?.pickupMinuteOfDay)
+                ?: inferMissingMealSlotFromRules(
+                    nowMillis = clock.nowEpochMillis(),
+                    zone = zone,
+                    targetEpochDay = today,
+                    rules = merchant.bookingWindowRules,
+                )
         } else null
         val matchedRule = merchant.bookingWindowRules.singleOrNull { it.isConfigured && it.slot == rawMealSlot }
         val matchedBookingRule = matchedRule?.takeIf {
@@ -2599,6 +2607,35 @@ class GroupBuyCaptureService(
                 },
             )
         )
+    }
+
+    private fun inferMissingMealSlotFromRules(
+        nowMillis: Long,
+        zone: ZoneId,
+        targetEpochDay: Long,
+        rules: List<BookingWindowRule>,
+    ): CampusMealSlot? {
+        val configured = rules.filter { it.isConfigured }
+        if (configured.isEmpty()) return null
+        val receivedZdt = Instant.ofEpochMilli(nowMillis).atZone(zone)
+        val dayOffset = (targetEpochDay - receivedZdt.toLocalDate().toEpochDay()).toInt()
+        val nowMinute = receivedZdt.hour * 60 + receivedZdt.minute
+        val offsetMatches = configured.filter { rule ->
+            val open = rule.openMinuteOfDay ?: return@filter false
+            val cutoff = rule.cutoffMinuteOfDay ?: return@filter false
+            val effectiveOffset = if (rule.openDayOffset > 0) rule.openDayOffset else if (open > cutoff) 1 else 0
+            effectiveOffset == dayOffset
+        }
+        offsetMatches.map { it.slot }.distinct().singleOrNull()?.let { return it }
+        val pool = offsetMatches.ifEmpty { configured }
+        val best = pool.mapNotNull { rule ->
+            val open = rule.openMinuteOfDay ?: return@mapNotNull null
+            val distance = kotlin.math.abs(open - nowMinute).let { minOf(it, 1440 - it) }
+            if (distance <= 90) rule to distance else null
+        }
+        if (best.isEmpty()) return null
+        val minDistance = best.minOf { it.second }
+        return best.filter { it.second == minDistance }.map { it.first.slot }.distinct().singleOrNull()
     }
 
     private companion object {

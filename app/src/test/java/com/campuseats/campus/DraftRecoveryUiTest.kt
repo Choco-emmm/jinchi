@@ -295,8 +295,8 @@ class DraftRecoveryUiTest {
         assertThat(allMerchants.map { it.merchant.id }).containsExactly(seeded.merchantId)
         assertThat(serviceCalls.filter { it == "works/submit" || it.startsWith("works/") }).isEmpty()
 
-        // 5. 返回再重新进入创作中心（模拟重载），所有草稿仍可访问。
-        compose.waitForTag("campus_lists_back").performClick()
+        // 5. 返回再重新进入我的食单（模拟重载），所有草稿仍可访问。
+        compose.waitForTag("my_food_lists_back").performClick()
         compose.waitForTag("profile_creator").performScrollTo().performClick()
         compose.waitForTag("my_food_lists_list")
         waitAndScrollToText("单品午餐合集").assertIsDisplayed()
