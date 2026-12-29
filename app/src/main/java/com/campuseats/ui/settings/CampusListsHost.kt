@@ -17,13 +17,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -54,6 +53,7 @@ import com.campuseats.campus.applyDraftMerge
 import com.campuseats.campus.buildDraftUpdatePreview
 import com.campuseats.campus.catalog
 import com.campuseats.campus.findRevisionDraft
+import com.campuseats.campus.hasUpdate
 import com.campuseats.campus.select
 import com.campuseats.campus.submitPartialRevision
 import com.campuseats.core.AppContainer
@@ -88,7 +88,7 @@ private inline fun <T> runCatchingUnlessCancelled(block: () -> T): Result<T> =
         Result.failure(failure)
     }
 
-private enum class Section(val label: String) { DISCOVER("发现"), IMPORTED("已导入"), CREATOR("创作中心") }
+private enum class Section { DISCOVER, IMPORTED, CREATOR }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -149,6 +149,16 @@ internal fun CampusListsHost(
     var myFavorites by remember { mutableStateOf(emptyList<FavoriteMenuItem>()) }
     var myImportedCount by remember { mutableIntStateOf(0) }
     var myPendingCount by remember { mutableIntStateOf(0) }
+    var pendingShareCodeCount by remember { mutableIntStateOf(0) }
+    var pendingUpdateCount by remember { mutableIntStateOf(0) }
+    var pendingNoticeCount by remember { mutableIntStateOf(0) }
+    var pendingSyncWorks by remember { mutableIntStateOf(0) }
+    var pendingSyncStaged by remember { mutableIntStateOf(0) }
+    // 二级页返回目标：从「我的食单」/「已导入与更新」进入对应页面时记录来路。
+    var importedReturn by remember { mutableStateOf<Section?>(null) }
+    var discoverReturn by remember { mutableStateOf<Section?>(null) }
+    var showAccountDialog by remember { mutableStateOf(false) }
+    var showSyncDialog by remember { mutableStateOf(false) }
     val editorMenuItems by container.menuItemRepository.observeAllMenuItems().collectAsState(initial = emptyList())
     val editorPlaces by container.placeRepository.observePlaces().collectAsState(initial = emptyList())
 
@@ -300,10 +310,30 @@ internal fun CampusListsHost(
         if (section == Section.CREATOR || embedded) {
             runCatchingUnlessCancelled { container.workFavoriteStore.list() }
                 .onSuccess { mySavedWorks = it }
-            runCatchingUnlessCancelled { container.database.catalogImportDao().all().size }
-                .onSuccess { myImportedCount = it }
+            runCatchingUnlessCancelled { container.database.catalogImportDao().all() }
+                .onSuccess { imports ->
+                    myImportedCount = imports.size
+                    runCatchingUnlessCancelled { container.campusListService.catalog() }
+                        .onSuccess { works ->
+                            val byId = works.associateBy { it.id }
+                            pendingUpdateCount = imports.count { imp ->
+                                val w = byId[imp.workId]
+                                w != null && w.contentVersion > imp.contentVersion
+                            }
+                        }
+                }
             runCatchingUnlessCancelled { container.pendingListImports.entries().size }
                 .onSuccess { myPendingCount = it }
+            runCatchingUnlessCancelled { container.pendingShareCodes.entries().size }
+                .onSuccess { pendingShareCodeCount = it }
+            val currentOwner = author?.id
+            if (currentOwner != null) {
+                runCatchingUnlessCancelled { container.campusRuleSyncService.pendingCount(currentOwner) }
+                    .onSuccess { pendingSyncWorks = it }
+            } else {
+                pendingSyncWorks = 0
+                pendingSyncStaged = 0
+            }
         }
     }
 
@@ -804,14 +834,36 @@ internal fun CampusListsHost(
         return
     }
 
+    var showSharesDialog by remember { mutableStateOf(false) }
+    val showOuterTopBar = !embedded && section != Section.CREATOR
+    val outerTitle = when (section) {
+        Section.IMPORTED -> "已导入与更新"
+        else -> "发现食单"
+    }
+    val outerBack: () -> Unit = {
+        when (section) {
+            Section.IMPORTED -> {
+                val target = importedReturn
+                importedReturn = null
+                if (target != null) section = target else onBack()
+            }
+            Section.DISCOVER -> {
+                val target = discoverReturn
+                discoverReturn = null
+                if (target != null) section = target else onBack()
+            }
+            Section.CREATOR -> onBack()
+        }
+    }
+
     Scaffold(
-        contentWindowInsets = if (embedded) androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)
+        contentWindowInsets = if (embedded || section == Section.CREATOR) androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)
             else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,
         topBar = {
-            if (!embedded) TopAppBar(
-                title = { Text("食单") },
+            if (showOuterTopBar) TopAppBar(
+                title = { Text(outerTitle) },
                 navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.testTag("campus_lists_back")) {
+                    IconButton(onClick = outerBack, modifier = Modifier.testTag("campus_lists_back")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
@@ -819,13 +871,6 @@ internal fun CampusListsHost(
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            if (!embedded) {
-                TabRow(selectedTabIndex = section.ordinal) {
-                    Section.entries.forEach { item ->
-                        Tab(selected = section == item, onClick = { section = item }, text = { Text(item.label) })
-                    }
-                }
-            }
             when (section) {
                 Section.DISCOVER -> {
                     val readerScroll = rememberScrollState()
@@ -867,9 +912,10 @@ internal fun CampusListsHost(
                                 section = Section.CREATOR
                                 editPublishedWork(owner, work)
                             },
-                            onImported = { section = Section.IMPORTED },
+                            onImported = { importedReturn = Section.DISCOVER; section = Section.IMPORTED },
                             onImportSuccess = { state ->
                                 importSuccessJson = Json.encodeToString(state)
+                                importedReturn = Section.DISCOVER
                                 section = Section.IMPORTED
                             },
                             pendingResume = pendingResume,
@@ -886,10 +932,12 @@ internal fun CampusListsHost(
                         onResumeCode = { code ->
                             container.shareInbox.open(code)
                             resumeCode = true
+                            discoverReturn = Section.IMPORTED
                             section = Section.DISCOVER
                         },
                         onResumePending = { entry ->
                             pendingResume = entry
+                            discoverReturn = Section.IMPORTED
                             section = Section.DISCOVER
                         },
                     )
@@ -916,6 +964,18 @@ internal fun CampusListsHost(
                     } else {
                         emptyList()
                     }
+                    LaunchedEffect(author?.id, publicationRefresh) {
+                        val owner = author?.id ?: return@LaunchedEffect
+                        runCatchingUnlessCancelled { authorAccount.works(owner) }
+                            .onSuccess { loaded ->
+                                myPublishedWorks = loaded
+                                myWorksOwner = owner
+                                runCatchingUnlessCancelled {
+                                    container.campusRuleSyncService.syncWorks(owner, loaded)
+                                }
+                                syncRefresh++
+                            }
+                    }
                     val mergedItems = remember(mine, activeWorks, author?.id, catalogWorks) {
                         mergeMyFoodLists(
                             drafts = mine,
@@ -923,6 +983,22 @@ internal fun CampusListsHost(
                             ownerId = author?.id,
                             catalogWorks = catalogWorks,
                         )
+                    }
+                    val todoParts = buildList {
+                        if (pendingUpdateCount > 0) add("有 $pendingUpdateCount 份食单可更新")
+                        if (myPendingCount + pendingShareCodeCount > 0) add("待处理分享 ${myPendingCount + pendingShareCodeCount} 项")
+                        if (pendingNoticeCount > 0) add("有 $pendingNoticeCount 条停用提醒")
+                        if (pendingSyncWorks > 0) add("有 $pendingSyncWorks 份食单可同步商家改动")
+                    }
+                    val todoText = todoParts.joinToString(" · ").takeIf { it.isNotEmpty() }
+                    val openTodo: () -> Unit = {
+                        when {
+                            pendingUpdateCount > 0 || myPendingCount + pendingShareCodeCount > 0 || pendingNoticeCount > 0 -> {
+                                importedReturn = Section.CREATOR
+                                section = Section.IMPORTED
+                            }
+                            pendingSyncWorks > 0 -> showSyncDialog = true
+                        }
                     }
 
                     MyFoodListsScreen(
@@ -1002,6 +1078,7 @@ internal fun CampusListsHost(
                         },
                         onOpenSavedWork = { id ->
                             savedToOpen = id
+                            discoverReturn = Section.CREATOR
                             section = Section.DISCOVER
                         },
                         onCreateQuickDraft = { name ->
@@ -1043,16 +1120,38 @@ internal fun CampusListsHost(
                             publishingWork = work
                         },
                         onOpenMerge = { draft, work -> openMerge(draft, work) },
-                        onOpenImported = { section = Section.IMPORTED },
-                        onOpenPending = { section = Section.IMPORTED },
-                        onOpenUpdates = { section = Section.IMPORTED },
+                        onOpenImported = { importedReturn = Section.CREATOR; section = Section.IMPORTED },
+                        onOpenPending = { importedReturn = Section.CREATOR; section = Section.IMPORTED },
+                        onOpenUpdates = { importedReturn = Section.CREATOR; section = Section.IMPORTED },
                         onOpenBackup = onOpenBackup,
                         onOpenDraftBackup = { showDraftBackupDialog = true },
+                        onOpenShares = { importedReturn = Section.CREATOR; section = Section.IMPORTED },
+                        onOpenAccount = { showAccountDialog = true },
+                        todoBannerText = todoText,
+                        onOpenTodo = openTodo,
                         modifier = Modifier.weight(1f),
-                        headerContent = {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                AuthorAccountSection(container, login) { login = false }
-                                if (author != null) {
+                    )
+
+                    if (showAccountDialog || login) {
+                        AlertDialog(
+                            onDismissRequest = { showAccountDialog = false; login = false },
+                            title = { Text("作者账号") },
+                            text = {
+                                Column(Modifier.verticalScroll(rememberScrollState())) {
+                                    AuthorAccountSection(container, login) { login = false }
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { showAccountDialog = false; login = false }) { Text("完成") }
+                            },
+                        )
+                    }
+                    if (showSyncDialog && author != null) {
+                        AlertDialog(
+                            onDismissRequest = { showSyncDialog = false },
+                            title = { Text("同步本机商家改动") },
+                            text = {
+                                Column(Modifier.verticalScroll(rememberScrollState())) {
                                     PendingRuleSyncSection(
                                         account = container.authorAccount,
                                         syncService = container.campusRuleSyncService,
@@ -1062,55 +1161,12 @@ internal fun CampusListsHost(
                                         onMessage = onMessage,
                                     )
                                 }
-                            }
-                        },
-                        footerContent = {
-                            if (author != null) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    PublicationSection(
-                                        account = container.authorAccount,
-                                        drafts = mine,
-                                        onFirstSubmission = { draft ->
-                                            publishingShowStatus = draft.restoredFromVersion != null
-                                            publishingDraft = draft
-                                            publishingWork = activeWorks.firstOrNull { it.id == draft.workId }
-                                        },
-                                        onEdit = { edit(it) },
-                                        onLogin = { login = true },
-                                        refreshSignal = publicationRefresh,
-                                        onWorksLoaded = { owner, loaded ->
-                                            myPublishedWorks = loaded
-                                            myWorksOwner = owner
-                                            runCatchingUnlessCancelled {
-                                                container.campusRuleSyncService.syncWorks(owner, loaded)
-                                            }
-                                            syncRefresh++
-                                        },
-                                        onWorkSubmitted = { owner, draft, submitted ->
-                                            runCatchingUnlessCancelled {
-                                                container.campusRuleSyncService.recordSubmittedWork(owner, draft, submitted)
-                                            }
-                                            syncRefresh++
-                                        },
-                                        onAdoptFeedback = { ownerId, work, item ->
-                                            val base = store.list().firstOrNull { it.workId == work.id && it.owner == ownerId }
-                                                ?: work.correction(ownerId)
-                                            val updated = base.adoptFeedback(item)
-                                            if (updated != base) store.save(updated)
-                                            draftRefresh++
-                                            syncRefresh++
-                                        },
-                                    )
-                                }
-                            } else if (hasLocalDraft) {
-                                Text(
-                                    "登录后可投稿、修订食单并接收读者反馈；本机草稿不会自动发布。",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        },
-                    )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { showSyncDialog = false }) { Text("关闭") }
+                            },
+                        )
+                    }
                 }
             }
         }

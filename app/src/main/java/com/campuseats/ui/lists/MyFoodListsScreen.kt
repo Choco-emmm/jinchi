@@ -16,7 +16,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
@@ -94,10 +94,11 @@ import androidx.compose.foundation.Image
 
 /**
  * 我的食单：按第二轮原型重做。
- * - 顶栏返回 + 标题 + 搜索/新建；
+ * - 单顶栏：返回 + 标题 + 新建 `+` + 更多 `···` 管理菜单（已导入与更新、待处理分享、我的分享、作者账号、个人备份与恢复）；
+ * - 仅在有真实待办时于顶部显示一条紧凑待办提示条；
  * - 黄色「我的收藏」横幅（展开复用收藏集合）；
  * - 「我创建的 / 我收藏的」双列食单封面；
- * - 底部「我的记录」折叠低频入口（已导入、待处理、备份）。
+ * - 空态只保留 1 个「新建食单」主按钮。
  */
 @Composable
 fun MyFoodListsScreen(
@@ -117,6 +118,10 @@ fun MyFoodListsScreen(
     onOpenUpdates: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenDraftBackup: () -> Unit = {},
+    onOpenShares: () -> Unit = {},
+    onOpenAccount: () -> Unit = {},
+    todoBannerText: String? = null,
+    onOpenTodo: () -> Unit = {},
     modifier: Modifier = Modifier,
     headerContent: (@Composable () -> Unit)? = null,
     footerContent: (@Composable () -> Unit)? = null,
@@ -132,6 +137,7 @@ fun MyFoodListsScreen(
     workActions: (@Composable (AuthorWork) -> Unit)? = null,
 ) {
     var quickCreateOpen by remember { mutableStateOf(false) }
+    var moreMenuOpen by remember { mutableStateOf(false) }
     var showFavorites by remember { mutableStateOf(false) }
     var tabSaved by remember { mutableStateOf(false) }
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.4f
@@ -202,6 +208,61 @@ fun MyFoodListsScreen(
                 modifier = Modifier.size(38.dp).testTag("my_food_lists_create"),
             ) {
                 Icon(Icons.Default.Add, contentDescription = "新建食单", tint = ink)
+            }
+            Box {
+                IconButton(
+                    onClick = { moreMenuOpen = true },
+                    enabled = !busy,
+                    modifier = Modifier.size(38.dp).testTag("my_food_lists_more"),
+                ) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "更多", tint = ink)
+                }
+                DropdownMenu(
+                    expanded = moreMenuOpen,
+                    onDismissRequest = { moreMenuOpen = false },
+                ) {
+                    listOf(
+                        Triple("已导入与更新", "my_food_lists_menu_imported", onOpenImported),
+                        Triple("待处理分享", "my_food_lists_menu_pending", onOpenPending),
+                        Triple("我的分享", "my_food_lists_menu_shares", onOpenShares),
+                        Triple("作者账号", "my_food_lists_menu_account", onOpenAccount),
+                        Triple("个人备份与恢复", "my_food_lists_menu_backup", onOpenBackup),
+                    ).forEach { (label, tag, action) ->
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            onClick = {
+                                moreMenuOpen = false
+                                action()
+                            },
+                            modifier = Modifier.testTag(tag),
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!todoBannerText.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(HomeYellow)
+                    .clickable(onClick = onOpenTodo)
+                    .testTag("my_food_lists_action_banner")
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    todoBannerText,
+                    color = HomeInk,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text("›", color = HomeInk, fontSize = 18.sp)
             }
         }
 
@@ -302,19 +363,16 @@ fun MyFoodListsScreen(
                 ) {
                     Text("还没有本机食单草稿", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ink)
                     Text(
-                        "可以先制作一份，本机草稿无需登录即可继续编辑；保存草稿不会投稿或发布。",
+                        "可以先新建一份，本机草稿无需登录即可继续编辑；保存草稿不会投稿或发布。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = muted,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { quickCreateOpen = true },
-                            enabled = !busy,
-                            colors = ButtonDefaults.buttonColors(containerColor = HomeYellow, contentColor = HomeInk),
-                            modifier = Modifier.testTag("my_food_lists_empty_cta"),
-                        ) { Text("开始写第一份食单", fontWeight = FontWeight.Bold) }
-                        TextButton(onClick = onOpenFullEditor, enabled = !busy) { Text("制作食单") }
-                    }
+                    Button(
+                        onClick = { quickCreateOpen = true },
+                        enabled = !busy,
+                        colors = ButtonDefaults.buttonColors(containerColor = HomeYellow, contentColor = HomeInk),
+                        modifier = Modifier.testTag("my_food_lists_empty_cta"),
+                    ) { Text("新建食单", fontWeight = FontWeight.Bold) }
                 }
             } else if (filteredItems.isEmpty()) {
                 Column(modifier = Modifier.fillMaxWidth().testTag("my_food_lists_no_match")) {
@@ -370,27 +428,6 @@ fun MyFoodListsScreen(
                         }
                         if (rowItems.size == 1) Spacer(Modifier.weight(1f))
                     }
-                }
-            }
-        }
-
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text("我的记录", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = ink)
-            RecordRow("已导入 ${importedCount} 家", tag = "my_food_lists_shortcut_imported", ink = ink, muted = muted, onClick = onOpenImported)
-            RecordRow("待处理分享 ${pendingCount} 项", tag = "my_food_lists_shortcut_pending", ink = ink, muted = muted, onClick = onOpenPending)
-            RecordRow("待处理更新", tag = "my_food_lists_shortcut_updates", ink = ink, muted = muted, onClick = onOpenUpdates)
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                TextButton(onClick = onOpenBackup, modifier = Modifier.testTag("my_food_lists_shortcut_backup")) {
-                    Text("个人备份与恢复", color = muted)
-                }
-                TextButton(onClick = onOpenDraftBackup, modifier = Modifier.testTag("my_food_lists_shortcut_draft_backup")) {
-                    Text("草稿备份", color = muted)
                 }
             }
         }
@@ -493,22 +530,6 @@ private fun FavoritesBanner(places: Int, items: Int, onClick: () -> Unit) {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun RecordRow(label: String, tag: String, ink: Color, muted: Color, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .testTag(tag)
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, color = ink, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Text("›", color = muted, fontSize = 20.sp)
     }
 }
 
