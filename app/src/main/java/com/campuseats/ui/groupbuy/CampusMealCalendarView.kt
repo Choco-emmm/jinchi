@@ -111,7 +111,14 @@ internal fun CampusMealCalendarView(
                 Row(Modifier.fillMaxWidth().testTag("calendar_card_${activity.id}")
                     .clickable { onOpenActivity(activity) }.calendarRule(c.line).padding(vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CalendarArt(false, activity.summary)
+                    com.campuseats.ui.components.FoodArtImage(
+                        input = com.campuseats.foodart.FoodArtInput(
+                            merchantId = activity.merchantId,
+                            merchant = merchantNames[activity.merchantId].orEmpty(),
+                            dish = activity.summary,
+                        ),
+                        modifier = Modifier.size(46.dp),
+                    )
                     Column(Modifier.weight(1f)) {
                         Text(merchantNames[activity.merchantId] ?: "商家已删除", color = c.ink, fontWeight = FontWeight.Bold)
                         val cutoff = activity.cutoffAtEpochMillis?.let { "${formatLocalTimeShort(it, zoneId)} 截单" } ?: "截单待定"

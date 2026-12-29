@@ -966,8 +966,11 @@ fun GroupBuysAndLeadsSection(
                             if (todayCutoffExpanded) {
                                 todayCutoffActivities.forEach { act ->
                                     val mName = calendarMerchantNames[act.merchantId] ?: "未知商家"
+                                    val isRuleBased = act.cutoffIsEstimated ||
+                                        act.timeSource == TimeSource.HISTORY ||
+                                        act.timeSource == TimeSource.ESTIMATE
                                     val cutText = act.cutoffAtEpochMillis?.let {
-                                        val prefix = if (act.cutoffIsEstimated || act.timeSource == TimeSource.HISTORY || act.timeSource == TimeSource.ESTIMATE) "按规律截单" else "截单"
+                                        val prefix = if (isRuleBased) "按规律截单" else "截单"
                                         "$prefix ${compactTimeText(it, zoneId)}"
                                     }.orEmpty()
                                     Row(
@@ -988,7 +991,7 @@ fun GroupBuysAndLeadsSection(
                                                 )
                                             }
                                         }
-                                        val editable = act.cutoffIsEstimated && act.mealSlot != null &&
+                                        val editable = isRuleBased && act.mealSlot != null &&
                                             act.mealDateEpochDay != null && onUpdateCutoff != null
                                         TextButton(
                                             onClick = { if (editable) editRule = act else activityActions.onOpenActivity(act) },
@@ -1358,7 +1361,7 @@ private fun SegmentTabRow(
         ActivityListSegment.PENDING_VERIFICATION,
         ActivityListSegment.HISTORY,
     )
-    val scrollTabs = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f || pendingCount > 9
+    val scrollTabs = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
     Row(if (scrollTabs) Modifier.horizontalScroll(rememberScrollState()) else Modifier.fillMaxWidth()) {
         tabs.forEach { candidate ->
             val selected = segment == candidate
@@ -1385,8 +1388,9 @@ private fun SegmentTabRow(
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = if (!scrollTabs) Modifier.weight(1f, fill = false) else Modifier,
                     )
                     if (candidate == ActivityListSegment.PENDING_VERIFICATION && pendingCount > 0) {
                         Text(pendingCount.toString(), color = groupPaper().hot, fontSize = 10.sp,

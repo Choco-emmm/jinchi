@@ -112,7 +112,15 @@ internal fun OnlineGroupBuyCalendarView(
             Row(Modifier.fillMaxWidth().calendarRule(c.line)
                 .clickable(enabled = canOpen) { activity?.let(onOpenActivity) }.padding(vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                CalendarArt(true, event.summary + event.orderItems.joinToString { it.name })
+                com.campuseats.ui.components.FoodArtImage(
+                    input = com.campuseats.foodart.FoodArtInput(
+                        merchantId = event.merchantId,
+                        merchant = merchantNames[event.merchantId].orEmpty(),
+                        item = event.orderItems.firstOrNull()?.name.orEmpty(),
+                        dish = event.summary,
+                    ),
+                    modifier = Modifier.size(46.dp),
+                )
                 Column(Modifier.weight(1f)) {
                     Text(merchantNames[event.merchantId] ?: "商家已删除", fontWeight = FontWeight.Bold, color = c.ink)
                     if (event.summary.isNotBlank()) Text(event.summary, color = c.muted, fontSize = 13.sp)
