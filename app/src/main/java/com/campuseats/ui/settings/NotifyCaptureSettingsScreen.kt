@@ -131,8 +131,8 @@ fun NotifyCaptureSettingsScreen(
     onToggleTaobaoTakeout: (Boolean) -> Unit = {},
     /** 各外卖平台进行中待办计数（平台枚举名 → 笔数）；脱敏，不含订单正文。 */
     takeoutActiveCounts: Map<String, Int> = emptyMap(),
-    /** 二期实验门禁：淘宝闪购仍待隔离普通电商快递通知，仅在 Debug 包显示；美团已在正式版开放。 */
-    showExperimentalTaobao: Boolean = com.campuseats.BuildConfig.DEBUG,
+    /** 淘宝闪购外卖待办开关：默认已在正式版开放，仍保留参数供测试或宿主按需隐藏。 */
+    showExperimentalTaobao: Boolean = true,
     diagnosticAvailable: Boolean = false,
     diagnosticEnabledPackages: Set<String> = emptySet(),
     diagnosticEntryCount: Int = 0,
@@ -285,8 +285,8 @@ fun NotifyCaptureSettingsScreen(
                     )
                     if (showExperimentalTaobao) {
                         TakeoutPlatformRow(
-                            title = "淘宝闪购通知跟踪（二期）",
-                            subtitle = "待隔离淘宝普通电商快递通知后再实单开放",
+                            title = "淘宝闪购通知跟踪",
+                            subtitle = "覆盖接单、配送中与送达通知，自动过滤普通快递包裹；不自动记餐",
                             enabled = taobaoTakeoutEnabled,
                             activeCount = takeoutActiveCounts[com.campuseats.storage.ChannelPlatform.TAOBAO_SHANGOU.name] ?: 0,
                             switchTag = "takeout_platform_switch_taobao",

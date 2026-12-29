@@ -333,7 +333,7 @@ onOpenTriggerEditor = onOpenTriggerEditor,
                 }
             },
             takeoutActiveCounts = takeoutCounts.mapKeys { it.key.name },
-            showExperimentalTaobao = com.campuseats.BuildConfig.DEBUG,
+            showExperimentalTaobao = true,
             diagnosticAvailable = container.takeoutDiagnosticRecorder.isAvailable,
             diagnosticEnabledPackages = container.takeoutDiagnosticRecorder
                 .observeEnabledPackages()

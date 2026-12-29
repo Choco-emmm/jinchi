@@ -30,6 +30,14 @@ object TakeoutNotificationParser {
         "优惠券", "领券", "满减", "神券", "限时特惠", "活动推荐", "邀请评价", "写评价",
     )
 
+    /** 淘宝普通电商快递/包裹噪声词：未明确出现外卖/闪购/骑手线索时一律忽略，防止误建假单。 */
+    private val taobaoParcelNoiseKeywords = listOf(
+        "快递", "包裹", "菜鸟", "驿站", "丰巢", "快递柜",
+        "已签收", "已发货", "派送中", "派件中", "揽收", "中转", "分拨",
+        "韵达", "圆通", "中通", "申通", "顺丰", "极兔", "邮政", "京东物流",
+    )
+    private val taobaoTakeoutCueKeywords = listOf("闪购", "外卖", "骑手")
+
     /** 部分退款、餐损赔付或慢必赔：不得触发整单取消终态。 */
     private val partialRefundKeywords = listOf(
         "部分退款", "餐损", "慢必赔", "准时宝", "赔付", "红包退回", "退差价", "售后补偿", "补偿红包",
@@ -137,6 +145,12 @@ object TakeoutNotificationParser {
             return TakeoutParsedSignal(TakeoutSignalKind.UNKNOWN, platform = platform)
         }
         if (promoOrGuideKeywords.any { body.contains(it) }) {
+            return TakeoutParsedSignal(TakeoutSignalKind.UNKNOWN, platform = platform)
+        }
+        if (platform == ChannelPlatform.TAOBAO_SHANGOU &&
+            taobaoParcelNoiseKeywords.any { body.contains(it) } &&
+            taobaoTakeoutCueKeywords.none { body.contains(it) }
+        ) {
             return TakeoutParsedSignal(TakeoutSignalKind.UNKNOWN, platform = platform)
         }
 

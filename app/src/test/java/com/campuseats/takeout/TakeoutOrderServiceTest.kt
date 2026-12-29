@@ -249,6 +249,20 @@ class TakeoutOrderServiceTest {
     }
 
     @Test
+    fun `enabled taobao ignores ordinary parcel notice without persisting or calling AI`() = runTest {
+        preferences.setTakeoutPlatformEnabled(ChannelPlatform.TAOBAO_SHANGOU, true)
+        preferences.setAiTextParseEnabled(true)
+
+        val result = service().handle(
+            snapshot("【订单物流】", "您的包裹已放入菜鸟驿站，请凭取件码取件", PlatformPackages.TAOBAO),
+        )
+
+        assertThat(result).isInstanceOf(TakeoutApplyResult.NoChange::class.java)
+        assertThat(repository.getAll()).isEmpty()
+        assertThat(fakeL2.calls).isEmpty()
+    }
+
+    @Test
     fun `release gate allows meituan when enabled and still drops taobao`() = runTest {
         preferences.setTakeoutPlatformEnabled(ChannelPlatform.MEITUAN, true)
         preferences.setTakeoutPlatformEnabled(ChannelPlatform.TAOBAO_SHANGOU, true)

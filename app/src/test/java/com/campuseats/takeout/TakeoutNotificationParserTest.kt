@@ -178,4 +178,28 @@ class TakeoutNotificationParserTest {
             assertThat(signal.merchantName).isNull()
         }
     }
+
+    @Test
+    fun `taobao ignores ordinary e-commerce parcel notices without takeout cues`() {
+        listOf(
+            "【订单物流】" to "您的包裹已放入菜鸟驿站，请凭取件码取件",
+            "淘宝" to "顺丰快递已放入丰巢快递柜",
+            "【订单物流】" to "您的快递已到达南门菜鸟驿站",
+        ).forEach { (title, text) ->
+            val signal = TakeoutNotificationParser.classify(
+                title = title,
+                text = text,
+                platform = ChannelPlatform.TAOBAO_SHANGOU,
+            )
+            assertThat(signal.kind).isEqualTo(TakeoutSignalKind.UNKNOWN)
+        }
+
+        val flashBuyDrop = TakeoutNotificationParser.classify(
+            title = "【淘宝闪购】奶茶店",
+            text = "您的外卖已放入南门取餐架",
+            platform = ChannelPlatform.TAOBAO_SHANGOU,
+        )
+        assertThat(flashBuyDrop.kind).isEqualTo(TakeoutSignalKind.DROPPED_AT_PICKUP)
+        assertThat(flashBuyDrop.pickupPointRaw).isEqualTo("南门取餐架")
+    }
 }

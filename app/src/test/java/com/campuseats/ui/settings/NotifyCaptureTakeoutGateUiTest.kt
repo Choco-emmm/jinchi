@@ -19,12 +19,11 @@ class NotifyCaptureTakeoutGateUiTest {
     val rule = createComposeRule()
 
     @Test
-    fun releaseModeShowsMeituanAndHidesTaobaoAndDiagnosticControls() {
+    fun releaseModeShowsMeituanAndTaobaoAndHidesDiagnosticControls() {
         rule.setThemedContent {
             NotifyCaptureSettingsScreen(
                 permissionGranted = true,
                 ignoredSources = emptyList(),
-                showExperimentalTaobao = false,
                 diagnosticAvailable = false,
                 auditLogs = emptyList(),
                 zoneId = ZoneId.of("Asia/Shanghai"),
@@ -37,7 +36,7 @@ class NotifyCaptureTakeoutGateUiTest {
 
         rule.onNodeWithText("外卖待办").assertExists()
         rule.onNodeWithTag("takeout_platform_switch").assertExists()
-        rule.onNodeWithTag("takeout_platform_switch_taobao").assertDoesNotExist()
+        rule.onNodeWithTag("takeout_platform_switch_taobao").assertExists()
         rule.onNodeWithTag("takeout_diag_meituan_switch").assertDoesNotExist()
         rule.onNodeWithTag("takeout_diag_taobao_switch").assertDoesNotExist()
     }
