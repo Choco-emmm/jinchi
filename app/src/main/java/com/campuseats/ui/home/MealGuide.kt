@@ -25,6 +25,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.campuseats.R
+import com.campuseats.campus.*
+import kotlinx.coroutines.launch
 import com.campuseats.storage.*
 import com.campuseats.ui.components.InfoHintIcon
 import com.campuseats.ui.components.JinchiBowl
@@ -336,6 +338,9 @@ internal fun MealGuide(
                             }
                             Image(painterResource(R.drawable.jubao_loaf), null, Modifier.width(92.dp))
                         }
+                        if (step == OnboardingStep.SCENES && !replay) {
+                            LocalOnboardingLocations.current?.let { OnboardingLocation(it) }
+                        }
                         when (step) {
                             OnboardingStep.SCENES -> allOptions.forEach { option ->
                                 Choice(
@@ -565,4 +570,102 @@ private fun Choice(
             else Box(Modifier.size(22.dp).border(1.dp, colors.outline, CircleShape))
         }
     }
+}
+
+@Composable
+internal fun OnboardingLocation(store: BrowseLocationStore) {
+    var home by remember(store) { mutableStateOf<SavedHomeLocation?>(null) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(store) {
+        try {
+            home = store.open().location
+        } catch (_: java.io.IOException) {
+            error = true
+        }
+    }
+    if (error) Text("地点读写失败，可稍后在发现页设置")
+    val current = home ?: return
+    val label = when (current) {
+        SavedHomeLocation.Unset -> "选择常用地点（可选）"
+        SavedHomeLocation.Anywhere -> "只看不限地点的食单"
+        is SavedHomeLocation.Campus -> listOfNotNull(current.selection.school, current.selection.campus).joinToString(" · ")
+        is SavedHomeLocation.Region -> if (current.region == REGION_GZ_UNIVERSITY_TOWN) "广州大学城" else current.region
+    }
+    OutlinedButton(
+        onClick = { editing = true },
+        modifier = Modifier.fillMaxWidth().testTag("onboarding_location"),
+    ) { Text(label) }
+    if (!editing) return
+
+    var school by rememberSaveable { mutableStateOf("") }
+    var campus by rememberSaveable { mutableStateOf("") }
+    var region by rememberSaveable { mutableStateOf("") }
+    var mode by rememberSaveable { mutableStateOf("") }
+    fun save(value: SavedHomeLocation) {
+        if (saving) return
+        saving = true
+        scope.launch {
+            try {
+                store.updateHomeLocation(value)
+                home = value
+                error = false
+                editing = false
+            } catch (_: java.io.IOException) {
+                error = true
+                editing = false
+            } finally {
+                saving = false
+            }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = { if (!saving) editing = false },
+        title = { Text("在哪里找食单？") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("跳过后只看不限地点的食单，之后可在发现页补选。")
+                TextButton(onClick = { mode = SCOPE_SINGLE_CAMPUS }) { Text("学校 + 具体校区") }
+                TextButton(onClick = { mode = SCOPE_REGION }) { Text("其他地域") }
+                when (mode) {
+                    SCOPE_SINGLE_CAMPUS -> {
+                        OutlinedTextField(school, { school = it; campus = "" }, singleLine = true,
+                            label = { Text("学校") })
+                        OutlinedTextField(campus, { campus = it }, singleLine = true,
+                            label = { Text("具体校区") })
+                        if (school.trim() in GuangzhouUniversityTown.schools) {
+                            val choices = listOf(UNIVERSITY_TOWN_CAMPUS) +
+                                GuangzhouUniversityTown.otherCampuses[school.trim()].orEmpty()
+                            choices.forEach { name ->
+                                TextButton(onClick = { campus = name }) { Text(name) }
+                            }
+                        } else {
+                            GuangzhouUniversityTown.schools.filter { it.contains(school.trim()) }.forEach { name ->
+                                TextButton(onClick = { school = name; campus = "" }) { Text(name) }
+                            }
+                        }
+                    }
+                    SCOPE_REGION -> {
+                        OutlinedTextField(region, { region = it }, singleLine = true, label = { Text("自定义地域") })
+                        TextButton(onClick = { region = "广州大学城" }) { Text("广州大学城") }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !saving, onClick = { save(SavedHomeLocation.Anywhere) }) { Text("暂时跳过") }
+        },
+        confirmButton = {
+            val choice = when {
+                mode == SCOPE_SINGLE_CAMPUS && school.isNotBlank() && campus.isNotBlank() ->
+                    SavedHomeLocation.Campus(SelectedCampus(school.trim(), campus.trim()))
+                mode == SCOPE_REGION && region.isNotBlank() ->
+                    SavedHomeLocation.Region(if (region.trim() == "广州大学城") REGION_GZ_UNIVERSITY_TOWN else region.trim())
+                else -> null
+            }
+            Button(enabled = !saving && choice != null, onClick = { choice?.let(::save) }) { Text("保存地点") }
+        },
+    )
 }

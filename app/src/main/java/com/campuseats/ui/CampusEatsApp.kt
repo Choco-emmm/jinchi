@@ -209,7 +209,11 @@ fun CampusEatsApp(
     onSharedImagesConsumed: () -> Unit = {},
 ) {
     val externalReturn = rememberExternalReturnConfirmCoordinator(container.clock)
-    CompositionLocalProvider(LocalCalendarPermission provides container.calendarPermissionPort, LocalExternalReturnConfirm provides externalReturn) {
+    CompositionLocalProvider(
+        LocalCalendarPermission provides container.calendarPermissionPort,
+        LocalExternalReturnConfirm provides externalReturn,
+        com.campuseats.ui.home.LocalOnboardingLocations provides container.preferencesRepository.browseLocations,
+    ) {
         ProvideFoodArt(container.preferencesRepository) {
             CampusEatsContent(container, homeSlots, merchantRecordsSlot, sharedText, sharedImageUris, openGroupActivityId, openPurchaseAdvice, openedRulePackUri, onRulePackUriConsumed, onSharedTextConsumed, onSharedImagesConsumed)
         }
@@ -240,12 +244,6 @@ private fun CampusEatsContent(
             runCatching { container.preferencesRepository.migrateLegacyDeliveryBlockKeywords() }
             runCatching { container.legacyGroupMigrator.migrate() }
             runCatching { container.legacyFavoriteMigrator.migrate() }
-            if (openedRulePackUri == null && container.pendingListImports.readyFile() != null) {
-                navController.currentBackStackEntryFlow.first()
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
-                    if (navController.currentDestination?.route != AppRoutes.BACKUP) navController.navigate(AppRoutes.BACKUP)
-                }
-            }
         }
 
         LaunchedEffect(openedRulePackUri) {
@@ -453,6 +451,44 @@ private fun CampusEatsContent(
         }
         val keepAlivePending = !batteryOptimizationIgnored
         val receivedCodes = remember(sharedText) { sharedText?.let { com.campuseats.campus.shareCodes(it) }.orEmpty() }
+        val inbox = container.shareInbox
+        val queuedCodes by inbox.pending.collectAsState()
+        var checkedStartupShares by rememberSaveable { mutableStateOf(false) }
+
+        // 入站分享压在原目标上。只在冷启动恢复一次，避免离线失败后按返回又打开同一条。
+        LaunchedEffect(queuedCodes, loadedPreferences != null, openedRulePackUri, receivedCodes) {
+            if (openedRulePackUri != null) {
+                checkedStartupShares = true
+                return@LaunchedEffect
+            }
+            if (loadedPreferences == null) return@LaunchedEffect
+            val entry = navController.currentBackStackEntryFlow.first()
+            if (entry.destination.route == AppRoutes.CAMPUS_LISTS &&
+                entry.arguments?.getString("section") == "receive"
+            ) {
+                checkedStartupShares = true
+                return@LaunchedEffect
+            }
+            val startup = !checkedStartupShares
+            if (!startup && preferences.mealPlanning.onboardingCompleted) return@LaunchedEffect
+            val code = receivedCodes.singleOrNull()
+                ?: inbox.opening?.takeIf { startup }
+                ?: queuedCodes.singleOrNull()
+                ?: if (startup && queuedCodes.isEmpty() && receivedCodes.isEmpty()) {
+                    container.pendingShareCodes.entries().firstOrNull()
+                } else null
+            if (startup && code == null && container.pendingListImports.readyFile() != null &&
+                navController.currentDestination?.route != AppRoutes.BACKUP
+            ) {
+                navController.navigate(AppRoutes.BACKUP)
+            }
+            checkedStartupShares = true
+            if (code == null || com.campuseats.campus.parseShopCode(code) != code) return@LaunchedEffect
+
+            inbox.open(code)
+            navController.navigate(AppRoutes.campusListsSection("receive"))
+            navController.currentBackStackEntry?.savedStateHandle?.set("onboarding_share_preview", true)
+        }
         val sharedCandidates = remember(sharedText, quickImportText) {
             if (quickImportText == null && receivedCodes.isNotEmpty()) return@remember emptyList()
             (quickImportText ?: sharedText)?.let { ShareTextParser.parse(it) } ?: emptyList()
@@ -721,7 +757,7 @@ private fun CampusEatsContent(
         fun NavGraphBuilder.registerDestinations() {
             composable(AppRoutes.HOME) {
                 val connected by container.notificationListenerConnectionController.connectionState.collectAsState()
-                if (loadedPreferences == null) return@composable
+                if (loadedPreferences == null || !checkedStartupShares) return@composable
                 val firstSteps = rememberFirstSteps(
                     container, scope, preferences.mealPlanning.onboardingCompleted, activeMerchants,
                     hasRecords = mealRecords.isNotEmpty() || groupBuyActivities.isNotEmpty() ||
@@ -1156,6 +1192,12 @@ onShareableSaved = ruleSyncFeedback::onLocalSaved,
                         modifier = Modifier.weight(1f),
                     ) {
                         registerDestinations()
+                    }
+                    // 自动打开的分享从系统返回直接回到原目标，与接收页顶部返回一致。
+                    androidx.activity.compose.BackHandler(
+                        enabled = currentEntry?.savedStateHandle?.get<Boolean>("onboarding_share_preview") == true,
+                    ) {
+                        navController.popBackStack()
                     }
                     androidx.activity.compose.BackHandler(
                         enabled = captureHost.task.status != null && !captureHost.task.minimized,

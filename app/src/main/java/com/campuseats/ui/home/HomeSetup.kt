@@ -2,11 +2,14 @@ package com.campuseats.ui.home
 
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.campuseats.campus.BrowseLocationStore
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.*
 import com.campuseats.ui.AppRoutes
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+internal val LocalOnboardingLocations = staticCompositionLocalOf<BrowseLocationStore?> { null }
 
 internal data class FirstSteps(
     val welcome: Boolean,
