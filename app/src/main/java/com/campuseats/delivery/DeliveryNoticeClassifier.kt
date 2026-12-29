@@ -43,12 +43,7 @@ object DeliveryNoticeClassifier {
         target: DeliveryTarget,
         convention: DeliveryConvention,
     ): DeliveryClassification {
-        val rawBody = notice.body.trim().let { body ->
-            val sender = notice.senderName
-            if (sender != null && (body.startsWith("$sender:") || body.startsWith("$sender："))) {
-                body.drop(sender.length + 1).trim()
-            } else body
-        }
+        val rawBody = stripSenderPrefix(notice.body.trim(), notice.senderName)
         val hasImage = TriggerAttachmentKind.IMAGE in notice.attachments ||
             imageMarkers.any { rawBody.contains(it, ignoreCase = true) }
         val plainText = stripImageMarkers(rawBody)
@@ -160,6 +155,39 @@ object DeliveryNoticeClassifier {
         if (arrivedSignals.any { text.contains(it, ignoreCase = true) }) return DeliveryStage.ARRIVED
         if (enRouteSignals.any { text.contains(it, ignoreCase = true) }) return DeliveryStage.EN_ROUTE
         return DeliveryStage.UNKNOWN
+    }
+
+    private fun stripSenderPrefix(body: String, sender: String?): String {
+        if (sender != null && (body.startsWith("$sender:") || body.startsWith("$sender："))) {
+            return body.drop(sender.length + 1).trim()
+        }
+        return body
+    }
+
+    /**
+     * 绑定来源的配送跟踪旁路判定：是否存在已跟团未取餐活动由调用方判定。
+     * 仅当送餐员昵称命中、明确到餐 / 点位词命中或纯图片线索时放行到配送分类器；
+     * 不承担建团判定，调用方仍需先排除开团 / 价格菜单等建团信号。
+     */
+    internal fun looksLikeDeliveryClue(
+        body: String,
+        sender: String?,
+        courier: String?,
+        pointNames: List<String>,
+    ): Boolean {
+        val text = stripSenderPrefix(body.trim(), sender)
+        if (!courier.isNullOrBlank() && !sender.isNullOrBlank() &&
+            sender.trim().equals(courier.trim(), ignoreCase = true)
+        ) return true
+        if (imageMarkers.any { text.contains(it, ignoreCase = true) }) return true
+        val plain = stripImageMarkers(text)
+        val compact = plain.filterNot { it.isWhitespace() }
+        if (pointNames.any { name ->
+                val normalized = name.filterNot { it.isWhitespace() }
+                normalized.isNotEmpty() && compact.contains(normalized, ignoreCase = true)
+            }
+        ) return true
+        return detectStage(plain) != DeliveryStage.UNKNOWN
     }
 
     private fun stripImageMarkers(body: String): String {

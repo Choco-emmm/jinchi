@@ -48,7 +48,7 @@ internal fun GroupBuyActivity.deliveryWindow(events: List<DeliveryEvent>, zone: 
     }
     return DeliveryWindow(
         deliveryStartEpochMillis ?: original?.minus(TWO_HOURS) ?: at(hours.first),
-        eta?.plus(TWO_HOURS) ?: at(hours.second),
+        eta?.let { minOf(it + TWO_HOURS, at(hours.second)) } ?: at(hours.second),
         eta,
     )
 }
