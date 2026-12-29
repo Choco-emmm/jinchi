@@ -8,24 +8,25 @@ package com.campuseats.notify
  */
 class AndroidNotificationDismissPort : NotificationDismissPort {
 
-    override fun dismiss(request: NotificationDismissRequest): DismissOutcome {
-        val service = CampusEatsNotificationListenerService.boundService ?: return DismissOutcome.UNAVAILABLE
+    override fun dismiss(request: NotificationDismissRequest): DismissOutcome = dismissTracked(request).outcome
+
+    override fun dismissTracked(request: NotificationDismissRequest): DismissAttempt {
+        val service = CampusEatsNotificationListenerService.boundService ?: return DismissAttempt(DismissOutcome.UNAVAILABLE)
         val session = service.listenerSession
         if (session == 0L || (request.listenerSession != null && request.listenerSession != session)) {
-            return DismissOutcome.UNAVAILABLE
+            return DismissAttempt(DismissOutcome.UNAVAILABLE)
         }
-        val active = runCatching { service.activeNotifications }.getOrNull() ?: return DismissOutcome.UNAVAILABLE
-        val match = active.singleOrNull { it.key == request.key } ?: return DismissOutcome.NOT_PRESENT
+        val active = runCatching { service.activeNotifications }.getOrNull() ?: return DismissAttempt(DismissOutcome.UNAVAILABLE)
+        val match = active.singleOrNull { it.key == request.key } ?: return DismissAttempt(DismissOutcome.NOT_PRESENT)
         if (match.packageName != request.packageName || match.id != request.id || match.tag != request.tag ||
             (request.postTimeMillis != null && match.postTime != request.postTimeMillis) ||
             (match.notification.flags and android.app.Notification.FLAG_GROUP_SUMMARY) != 0
         ) {
-            return DismissOutcome.NOT_PRESENT
+            return DismissAttempt(DismissOutcome.NOT_PRESENT)
         }
         if (service !== CampusEatsNotificationListenerService.boundService || session != service.listenerSession) {
-            return DismissOutcome.UNAVAILABLE
+            return DismissAttempt(DismissOutcome.UNAVAILABLE)
         }
-        return runCatching { service.cancelNotification(request.key) }
-            .fold({ DismissOutcome.DISMISSED }, { DismissOutcome.UNAVAILABLE })
+        return service.requestDismiss(request.copy(postTimeMillis = match.postTime), session)
     }
 }

@@ -10,11 +10,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import com.campuseats.core.SystemClock
 
 /**
  * 系统通知监听薄适配：只负责把 [StatusBarNotification] 拆成纯数据
  * [NotificationSnapshot] 交给编排层；渠道判定、关键词识别与落盘全部在纯 Kotlin 编排层，
- * 本类不写任何业务规则，也从不改写或清除用户的通知。
+ * 收起请求与系统移除回调按同一通知实例关联。
  */
 class CampusEatsNotificationListenerService : NotificationListenerService() {
 
@@ -73,8 +75,46 @@ class CampusEatsNotificationListenerService : NotificationListenerService() {
         return null
     }
 
+    private fun StatusBarNotification.identity() =
+        NotificationDismissRequest(packageName, key, tag, id, postTime)
+
+    internal val dismissTracker by lazy {
+        NotificationDismissTracker((application as? CampusEatsApplication)?.container?.clock ?: SystemClock()) { target ->
+            checkNotNull(activeNotifications).any { it.identity() == target }
+        }
+    }
+
+    internal fun requestDismiss(request: NotificationDismissRequest, session: Long): DismissAttempt {
+        val ticket = dismissTracker.request(request) { key ->
+            check(boundService === this && session == listenerSession)
+            cancelNotification(key)
+        } ?: return DismissAttempt(DismissOutcome.NOT_PRESENT)
+        if (ticket.failed) return DismissAttempt(DismissOutcome.UNAVAILABLE, ticket.instanceId)
+        scope.launch {
+            delay(NotificationDismissTracker.TIMEOUT_MS)
+            dismissTracker.timeout(ticket)
+        }
+        // 即使回调先于审计插入，完成结果也会保留到写入之后。
+        return DismissAttempt(DismissOutcome.REQUESTED, ticket.instanceId) {
+            scope.launch {
+                val status = ticket.completion.await()
+                val container = (application as? CampusEatsApplication)?.container ?: return@launch
+                runCatching {
+                    container.captureAuditLogRepository.updateDismissStatusByInstance(ticket.instanceId, status)
+                }
+            }
+        }
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?, rankingMap: RankingMap?, reason: Int) {
+        if (sbn != null && boundService === this) {
+            dismissTracker.removed(sbn.identity(), reason == REASON_LISTENER_CANCEL)
+        }
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val notification = sbn?.notification ?: return
+        dismissTracker.posted(sbn.identity())
         val extras = notification.extras
         val expandedText = readExpandedText(extras)
         val flags = notification.flags
@@ -112,22 +152,31 @@ class CampusEatsNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onListenerConnected() {
+        boundService?.dismissTracker?.disconnect()
         listenerSession = sessions.incrementAndGet()
         boundService = this
         val container = (application as? CampusEatsApplication)?.container ?: return
         container.notificationListenerConnectionController.onConnected()
+        // 进程退出可能丢失超时任务。仅归档连接前的请求，不重发取消操作。
+        val connectedAt = container.clock.nowEpochMillis()
+        scope.launch {
+            delay(NotificationDismissTracker.TIMEOUT_MS)
+            runCatching { container.captureAuditLogRepository.expireDismissRequests(connectedAt) }
+        }
         scope.launch { runCatching { container.durableInboxConsumerService.recover() } }
     }
 
     override fun onDestroy() {
         if (boundService === this) boundService = null
         listenerSession = 0L
+        dismissTracker.disconnect()
         super.onDestroy()
     }
 
     override fun onListenerDisconnected() {
         if (boundService === this) boundService = null
         listenerSession = 0L
+        dismissTracker.disconnect()
         val container = (application as? CampusEatsApplication)?.container ?: return
         val component = ComponentName(packageName, javaClass.name)
         // Record the callback synchronously so a later onConnected wins over queued work.

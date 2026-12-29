@@ -3,6 +3,7 @@ package com.campuseats.storage
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.campuseats.notify.DismissStatus
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.google.common.truth.Truth.assertThat
@@ -33,6 +34,42 @@ class CaptureAuditLogRepositoryTest {
             .build()
         clock = FakeClock(1_760_000_000_000L)
         repository = CaptureAuditLogRepository(database, clock)
+    }
+
+    @Test
+    fun onlyPendingInstanceCanBeConfirmedAndTerminalResultsAreStable() = runTest {
+        for (instance in listOf("one", "two")) {
+            val row = repository.record(
+                null, null, null, null, "AutoPromoted", true,
+                dismissStatus = DismissStatus.REQUESTED.name, notificationInstanceId = instance,
+            )
+            assertThat(row.cleaned).isFalse()
+        }
+        repository.updateDismissStatusByInstance("one", DismissStatus.CONFIRMED)
+        repository.updateDismissStatusByInstance("one", DismissStatus.FAILED)
+        database.captureAuditLogDao().updateDismissStatusByInstance("two", "UNCONFIRMED", true)
+        repository.updateDismissStatusByInstance("two", DismissStatus.CONFIRMED)
+        val rows = repository.observeLogs().first().associateBy { it.notificationInstanceId }
+        assertThat(rows.getValue("one").cleaned).isTrue()
+        assertThat(rows.getValue("one").dismissStatus).isEqualTo("CONFIRMED")
+        assertThat(rows.getValue("two").dismissStatus).isEqualTo("UNCONFIRMED")
+        assertThat(database.captureAuditLogDao().getAll().count { it.cleaned }).isEqualTo(1)
+    }
+
+    @Test
+    fun recoveryExpiresOnlyRequestsBeforeReconnect() = runTest {
+        suspend fun request(id: String) = repository.record(
+            null, null, null, null, "AutoPromoted", false,
+            dismissStatus = "REQUESTED", notificationInstanceId = id,
+        )
+        request("old")
+        clock.advanceByMillis(1L)
+        val connectedAt = clock.nowEpochMillis()
+        request("new")
+        repository.expireDismissRequests(connectedAt)
+        val rows = repository.observeLogs().first().associateBy { it.notificationInstanceId }
+        assertThat(rows.getValue("old").dismissStatus).isEqualTo("UNCONFIRMED")
+        assertThat(rows.getValue("new").dismissStatus).isEqualTo("REQUESTED")
     }
 
     @After

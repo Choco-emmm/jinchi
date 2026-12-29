@@ -4,6 +4,7 @@ import com.campuseats.core.Clock
 import com.campuseats.core.VisionEnvironment
 import com.campuseats.delivery.DeliveryTrackingService
 import com.campuseats.parser.ParseMode
+import com.campuseats.notify.DismissAttempt
 import com.campuseats.notify.NotificationCollapseCoordinator
 import com.campuseats.notify.HostedBatchMessage
 import com.campuseats.notify.HostedBatchRequest
@@ -201,8 +202,8 @@ class DurableInboxConsumerService(
                             runCatching { preferences?.recordFirstCapturedGroupBuyActivity(firstId) }
                         }
                     }
-                    val (collapsed, collapseReason) = maybeCollapse(entry, outcome)
-                    writeAudit(entry, outcome, rejectReason = collapseReason, cleaned = collapsed)
+                    val (attempt, collapseReason) = maybeCollapse(entry, outcome)
+                    writeAudit(entry, outcome, rejectReason = collapseReason, attempt = attempt)
                 }
             }
         }
@@ -229,8 +230,8 @@ class DurableInboxConsumerService(
                             runCatching { preferences?.recordFirstCapturedGroupBuyActivity(firstId) }
                         }
                     }
-                    val (collapsed, collapseReason) = maybeCollapse(entry, outcome)
-                    writeAudit(entry, outcome, rejectReason = collapseReason, cleaned = collapsed)
+                    val (attempt, collapseReason) = maybeCollapse(entry, outcome)
+                    writeAudit(entry, outcome, rejectReason = collapseReason, attempt = attempt)
                 }
             }
             inbox.markDone(entry.id)
@@ -244,8 +245,8 @@ class DurableInboxConsumerService(
     private suspend fun maybeCollapse(
         entry: DurableInboxEntry,
         outcome: GroupBuyCaptureOutcome?,
-    ): Pair<Boolean, String?> {
-        val target = pendingDismissTargets.remove(entry.id) ?: return false to null
+    ): Pair<DismissAttempt?, String?> {
+        val target = pendingDismissTargets.remove(entry.id) ?: return null to null
         return collapseCoordinator.maybeCollapse(
             entry.sourceKey, outcome, target.request, target.isFolded, target.isGroupSummary,
         )
@@ -275,7 +276,7 @@ class DurableInboxConsumerService(
         entry: DurableInboxEntry,
         outcome: GroupBuyCaptureOutcome?,
         rejectReason: String?,
-        cleaned: Boolean = false,
+        attempt: DismissAttempt? = null,
     ) {
         val leadId = (outcome as? GroupBuyCaptureOutcome.LeadCreated)?.lead?.id
         val activityId = when (outcome) {
@@ -297,7 +298,8 @@ class DurableInboxConsumerService(
             title = entry.sourceKey,
             bodyPreview = entry.rawBody.takeUnless { outcome == GroupBuyCaptureOutcome.Ignored },
             outcome = outcomeLabel,
-            cleaned = cleaned,
+            cleaned = false,
+            dismissAttempt = attempt,
             leadId = leadId,
             activityId = activityId,
             rejectReason = rejectReason,

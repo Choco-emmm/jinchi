@@ -189,7 +189,7 @@ class NotificationCaptureOrchestrator(
             return NotificationHandleResult(decision, outcome)
         }
 
-        val (collapsed, collapseReason) = if (accepted.source == NotifySource.WECHAT_GROUP) {
+        val (attempt, collapseReason) = if (accepted.source == NotifySource.WECHAT_GROUP) {
             collapseCoordinator.maybeCollapse(
                 accepted.sourceKey, outcome,
                 NotificationDismissRequest(
@@ -200,7 +200,7 @@ class NotificationCaptureOrchestrator(
                 isGroupSummary = snapshot.isGroupSummary,
             )
         } else {
-            false to null
+            null to null
         }
 
         if (outcome is GroupBuyCaptureOutcome.AutoPromoted && outcome.createdCount > 0) {
@@ -227,7 +227,8 @@ class NotificationCaptureOrchestrator(
             title = accepted.sourceKey,
             bodyPreview = snapshot.text,
             outcome = outcome.auditOutcome,
-            cleaned = collapsed,
+            cleaned = false,
+            dismissAttempt = attempt,
             leadId = leadId,
             activityId = activityId,
             rejectReason = collapseReason,

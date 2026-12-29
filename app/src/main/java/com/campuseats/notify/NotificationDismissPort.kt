@@ -1,7 +1,24 @@
 package com.campuseats.notify
 
+enum class DismissStatus { REQUESTED, CONFIRMED, UNCONFIRMED, SKIPPED, FAILED }
+
+class DismissAttempt(
+    val outcome: DismissOutcome,
+    val instanceId: String? = null,
+    val afterRecord: () -> Unit = {},
+) {
+    val status = when (outcome) {
+        DismissOutcome.REQUESTED -> DismissStatus.REQUESTED
+        DismissOutcome.DISMISSED -> DismissStatus.CONFIRMED
+        DismissOutcome.NOT_PRESENT -> DismissStatus.SKIPPED
+        DismissOutcome.UNAVAILABLE -> DismissStatus.FAILED
+    }
+}
+
 /** 收起结果；用于审计记录保留 / 收起原因，不携带任何消息正文。 */
 enum class DismissOutcome {
+    REQUESTED,
+
     /** 精确匹配的通知已被收起。 */
     DISMISSED,
 
@@ -30,6 +47,8 @@ data class NotificationDismissRequest(
  * 通知已被替换或不存在时不得误收起其他通知。
  */
 interface NotificationDismissPort {
+    fun dismissTracked(request: NotificationDismissRequest): DismissAttempt = DismissAttempt(dismiss(request))
+
     fun dismiss(request: NotificationDismissRequest): DismissOutcome
 }
 
