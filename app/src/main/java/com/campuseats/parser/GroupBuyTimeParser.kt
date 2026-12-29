@@ -100,6 +100,12 @@ object GroupBuyTimeParser {
         "停止接龙", "停止接单", "停止报名", "截止报名",
         "前下单", "前可下单", "前接龙", "前可接龙", "前报名",
     )
+    /** 发货/履约语境关键词：命中且不含开团/截单词的分句属于发货参考日，不参与开团或截单日期锚定。 */
+    private val SHIPPING_KEYWORDS = arrayOf(
+        "发货", "预计发出", "发出快递", "制作时间", "现制作",
+        "快递", "顺丰", "包邮", "邮费", "起送", "次日达",
+        "左右到", "左右发出",
+    )
     private val ADJACENT_PM_MARKER = Regex("""(?:下午|晚上|今晚|傍晚|晚间|晚)\s*$""")
 
     /** 凌晨 / 半夜等明确夜间早段语境；出现时保留 00:00–06:00 时刻，不再防呆丢弃。 */
@@ -158,9 +164,15 @@ object GroupBuyTimeParser {
         val deliveryHeader = Regex("""(?:周|星期)[一二三四五六日天]\s*(?:配送|派送|自提|送达)""")
         val anchored = clauses.filter { deliveryHeader.containsMatchIn(it) }.singleOrNull()
         val sessionWords = Regex("开团|接龙|截单|截止|开订|配送|派送|自提|送达|取餐|午餐|晚餐|早餐|报名|预订")
-        val temporalClauses = if (anchored == null) clauses else clauses.filterNot {
+        val rawTemporalClauses = if (anchored == null) clauses else clauses.filterNot {
             DOT_DAY.containsMatchIn(it) && !sessionWords.containsMatchIn(it) && !WEEKDAY.containsMatchIn(it) &&
                 !MONTH_DAY.containsMatchIn(it) && !SINGLE_TIME.containsMatchIn(it)
+        }
+        // 发货/制作/物流/邮费分句中的日期属于发货参考日，不参与开团/截单全局锚点或输出开团场次。
+        val temporalClauses = rawTemporalClauses.filterNot { clause ->
+            containsAny(clause, *SHIPPING_KEYWORDS) &&
+                !containsAny(clause, *OPEN_KEYWORDS) &&
+                !containsAny(clause, *CUTOFF_KEYWORDS)
         }
         val anchor = temporalClauses.firstNotNullOfOrNull { resolveDate(it, today)?.date }
         val rawParsed = temporalClauses.flatMap { clause -> parseClause(clause, today, anchor, sendMinuteOfDay) }
