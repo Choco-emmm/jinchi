@@ -61,9 +61,11 @@ class DurableInboxAutoCollapseTest {
     private lateinit var orchestrator: NotificationCaptureOrchestrator
 
     private class RecordingDismissPort : NotificationDismissPort {
+        var fail = false
         val dismissed = mutableListOf<NotificationDismissRequest>()
         override fun dismiss(request: NotificationDismissRequest): DismissOutcome {
             dismissed += request
+            check(!fail)
             return DismissOutcome.DISMISSED
         }
     }
@@ -127,7 +129,7 @@ class DurableInboxAutoCollapseTest {
     private suspend fun seedBoundGroup(groupName: String) {
         val merchant = MerchantRepository(database, clock).createMerchant(
             MerchantDraft(
-                name = "阿梅煲仔饭",
+                name = "阿梅煲仔饭$groupName",
                 supplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
                 channels = emptyList(),
             ),
@@ -174,6 +176,7 @@ class DurableInboxAutoCollapseTest {
         assertThat(req.packageName).isEqualTo(PlatformPackages.WECHAT)
         assertThat(req.key).isEqualTo("wx-key-1")
         assertThat(req.tag).isEqualTo("wx-tag")
+        assertThat(req.postTimeMillis).isEqualTo(clock.nowEpochMillis())
         assertThat(req.id).isEqualTo(42)
 
         val logs = auditRepo.observeLogs().first()
@@ -194,6 +197,49 @@ class DurableInboxAutoCollapseTest {
         assertThat(dismissPort.dismissed).isEmpty()
         val logs = auditRepo.observeLogs().first()
         assertThat(logs.first().cleaned).isFalse()
+    }
+
+    @Test
+    fun delayedConsumptionRejectsUnsafeTargetsAndRevokedBindings() = runTest {
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode(NotificationGroupMode.AUTO_COLLAPSE.name)
+        val dao = database.watchSourceDao()
+        for (case in listOf("summary", "dm", "disabled", "renamed", "ambiguous", "unbind", "revoke")) {
+            val name = "午餐群$case"
+            seedBoundGroup(name)
+            val row = dao.getAll().single { it.sourceName == name }
+            val snapshot = wechatSnapshot(name, "今日午餐开团，煲仔饭 18 元，11:00 截单", key = case)
+            orchestrator.handle(snapshot.copy(isGroupSummary = case == "summary"))
+            when (case) {
+                "dm" -> dao.upsert(row.copy(sourceType = WatchSourceType.MERCHANT_DM))
+                "disabled" -> watchSources.setEnabled(row.id, false)
+                "renamed" -> dao.upsert(row.copy(sourceName = "改名群"))
+                "ambiguous" -> dao.upsert(row.copy(id = "duplicate"))
+                "unbind" -> watchSources.delete(row.id)
+                "revoke" -> preferences.setNotifyHostingEnabled(false)
+            }
+            consumer.processDue()
+            if (case in listOf("summary", "dm", "revoke")) {
+                assertThat(auditRepo.observeLogs().first().any { it.title == name }).isTrue()
+            }
+            assertThat(dismissPort.dismissed).isEmpty()
+        }
+    }
+
+    @Test
+    fun throwingPortDoesNotRetryOrLoseSuccessfulCapture() = runTest {
+        seedBoundGroup("午餐群")
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode(NotificationGroupMode.AUTO_COLLAPSE.name)
+        dismissPort.fail = true
+        orchestrator.handle(wechatSnapshot("午餐群", "今日午餐开团，煲仔饭 18 元，11:00 截单"))
+        consumer.processDue()
+        consumer.recover()
+        consumer.processDue()
+        assertThat(dismissPort.dismissed).hasSize(1)
+        val log = auditRepo.observeLogs().first().single()
+        assertThat(log.cleaned).isFalse()
+        assertThat(log.rejectReason).contains("收起端口不可用")
     }
 
     @Test

@@ -4,16 +4,14 @@ import com.campuseats.core.Clock
 import com.campuseats.core.VisionEnvironment
 import com.campuseats.delivery.DeliveryTrackingService
 import com.campuseats.parser.ParseMode
-import com.campuseats.notify.DismissOutcome
+import com.campuseats.notify.NotificationCollapseCoordinator
 import com.campuseats.notify.HostedBatchMessage
 import com.campuseats.notify.HostedBatchRequest
 import com.campuseats.notify.NotificationCaptureSink
 import com.campuseats.notify.NotificationDismissPort
 import com.campuseats.notify.NotificationDismissRequest
-import com.campuseats.notify.NotificationGroupMode
 import com.campuseats.notify.NotificationInboxEnqueuer
 import com.campuseats.notify.NoOpNotificationDismissPort
-import com.campuseats.notify.toNotificationPolicy
 import com.campuseats.reminder.GroupBuyReminderPort
 import com.campuseats.reminder.NoOpGroupBuyReminderPort
 import com.campuseats.storage.BoundSourceMatch
@@ -26,7 +24,6 @@ import com.campuseats.storage.WatchSource
 import com.campuseats.storage.WatchSourceRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
@@ -58,16 +55,16 @@ class DurableInboxConsumerService(
     /** 群消息托管偏好读取接缝：供持久化收件箱消费成功后按逐群档位执行精确自动收起。 */
     private val preferences: UserPreferencesRepository? = null,
     /** 系统通知精确收起端口；默认空实现，原通知保留。 */
-    private val dismissPort: NotificationDismissPort = NoOpNotificationDismissPort,
+    dismissPort: NotificationDismissPort = NoOpNotificationDismissPort,
 ) : NotificationInboxEnqueuer {
     private val processing = Mutex()
 
+    private val collapseCoordinator = NotificationCollapseCoordinator(preferences, watchSources, dismissPort)
+
     private data class PendingDismissTarget(
-        val packageName: String,
-        val key: String,
-        val tag: String?,
-        val id: Int,
+        val request: NotificationDismissRequest,
         val isFolded: Boolean,
+        val isGroupSummary: Boolean,
     )
 
     private val pendingDismissTargets = ConcurrentHashMap<String, PendingDismissTarget>()
@@ -83,10 +80,10 @@ class DurableInboxConsumerService(
                 pendingDismissTargets.clear()
             }
             pendingDismissTargets[entry.id] = PendingDismissTarget(
-                packageName = pkg,
-                key = key,
-                tag = request.notificationTag,
-                id = nid,
+                request = NotificationDismissRequest(
+                    pkg, key, request.notificationTag, nid, request.postTimeMillis, request.listenerSession,
+                ),
+                isGroupSummary = request.isGroupSummary,
                 isFolded = request.isFolded,
             )
         }
@@ -249,32 +246,9 @@ class DurableInboxConsumerService(
         outcome: GroupBuyCaptureOutcome?,
     ): Pair<Boolean, String?> {
         val target = pendingDismissTargets.remove(entry.id) ?: return false to null
-        if (outcome == null || outcome == GroupBuyCaptureOutcome.Ignored || outcome == GroupBuyCaptureOutcome.FulfillmentIgnored) {
-            return false to null
-        }
-        val prefs = preferences?.observePreferences()?.first() ?: return false to null
-        val hosting = prefs.toNotificationPolicy().hosting
-        if (!hosting.enabled || hosting.paused) return false to null
-        if (hosting.modeFor(entry.sourceKey) != NotificationGroupMode.AUTO_COLLAPSE) return false to null
-        if (target.isFolded) return false to null
-        val bound = watchSources?.resolveBound(entry.sourceKey)
-        if (bound !is BoundSourceMatch.Bound || !bound.source.enabled) return false to null
-        val source = bound.source
-        if (source.parseMode.usesAi) {
-            if (!prefs.aiGroupMessageEnabled) return false to null
-            if (source.parseMode == ParseMode.AI_HOSTED && !prefs.aiHostingEnabled) return false to null
-        }
-        val request = NotificationDismissRequest(
-            packageName = target.packageName,
-            key = target.key,
-            tag = target.tag,
-            id = target.id,
+        return collapseCoordinator.maybeCollapse(
+            entry.sourceKey, outcome, target.request, target.isFolded, target.isGroupSummary,
         )
-        return when (dismissPort.dismiss(request)) {
-            DismissOutcome.DISMISSED -> true to "已收起同一条通知"
-            DismissOutcome.NOT_PRESENT -> false to "通知已替换或不存在，保留原通知"
-            DismissOutcome.UNAVAILABLE -> false to "收起端口不可用，保留原通知"
-        }
     }
 
     private suspend fun handleFailure(entry: DurableInboxEntry, t: Throwable) {
