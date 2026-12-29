@@ -35,6 +35,7 @@ import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.setScrollableThemedContent
 import com.campuseats.testutil.waitForTag
+import com.campuseats.testutil.waitForText
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -137,7 +138,12 @@ class LeadConvertPrefillIntegrationTest {
             )
         }
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
-        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithTag("lead_card_0").performScrollTo().assertIsDisplayed()
+    }
+
+    private fun openSingleSlotTimes() {
+        composeRule.onNodeWithTag("lead_convert_0").assert(hasText("补餐段 ›")).performScrollTo().performClick()
+        composeRule.waitForText("修改日期与时间").performClick()
     }
 
     @Test
@@ -158,7 +164,7 @@ class LeadConvertPrefillIntegrationTest {
         )
         mount(lead)
 
-        composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
+        openSingleSlotTimes()
         // 三个独立字段预填，值与候选 Chip 归一化结果一致。
         composeRule.waitForTag("lead_slot_open_0").assert(hasText("11:00"))
         composeRule.onNodeWithTag("lead_slot_cutoff_0").assert(hasText("11:40"))
@@ -192,7 +198,7 @@ class LeadConvertPrefillIntegrationTest {
         )
         mount(lead)
 
-        composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
+        openSingleSlotTimes()
         // 人工改写取餐时刻 → 整场记人工来源。
         composeRule.onNodeWithTag("lead_slot_pickup_0").performTextReplacement("18:30")
         composeRule.onNodeWithTag("lead_batch_confirm").performClick()
@@ -241,8 +247,7 @@ class LeadConvertPrefillIntegrationTest {
         }
         mount(lead)
 
-        composeRule.onNodeWithText("已识别 1 个场次").assertIsDisplayed()
-        composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
+        openSingleSlotTimes()
 
         composeRule.waitForTag("lead_convert_recognized_slots")
             .assert(hasText("10/10 午餐 取餐 11:50", substring = true))
@@ -330,7 +335,7 @@ class LeadConvertPrefillIntegrationTest {
         assertThat(activities.observeActivities().first()).isEmpty()
 
         mount(lead)
-        composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("lead_convert_0").assert(hasText("核对场次 ›")).performScrollTo().performClick()
         // 两个候选场次都保留在弹窗里供确认，默认只勾第一场。
         composeRule.waitForTag("lead_slot_checkbox_0").assertIsOn()
         composeRule.onNodeWithTag("lead_slot_checkbox_1").assertIsOff()
