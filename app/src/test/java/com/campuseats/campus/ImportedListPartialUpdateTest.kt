@@ -1,6 +1,7 @@
 package com.campuseats.campus
 
 import com.campuseats.storage.backup.RULE_PACK_VERSION
+import com.campuseats.storage.backup.RulePackContact
 import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.update.AppVersion
 import com.google.common.truth.Truth.assertThat
@@ -35,7 +36,7 @@ class ImportedListPartialUpdateTest {
         version: Int,
         merchants: List<RulePackMerchant>,
         entryIds: List<String>,
-        contactStates: Map<String, CatalogContactStatus> = emptyMap(),
+        contactStates: Map<String, CatalogContactState> = emptyMap(),
     ) = CatalogDelivery(
         id = "w1",
         contentVersion = version,
@@ -58,15 +59,19 @@ class ImportedListPartialUpdateTest {
     fun previewExcludesDisabledContactsByDefault() {
         val base = delivery(
             version = 1,
-            merchants = listOf(merchant("商家A", "10:00 截单")),
+            merchants = listOf(
+                merchant("商家A", "10:00 截单").copy(
+                    contacts = listOf(RulePackContact(wechatId = "old_wx")),
+                ),
+            ),
             entryIds = listOf("e1"),
-            contactStates = mapOf("e1" to CatalogContactStatus(CatalogContactState.AVAILABLE, "r1")),
+            contactStates = mapOf("e1" to CatalogContactState(CatalogContactState.AVAILABLE, "r1")),
         )
         val latest = delivery(
             version = 2,
             merchants = listOf(merchant("商家A", "10:00 截单")),
             entryIds = listOf("e1"),
-            contactStates = mapOf("e1" to CatalogContactStatus(CatalogContactState.DISABLED, "r2")),
+            contactStates = mapOf("e1" to CatalogContactState(CatalogContactState.DISABLED, "r2")),
         )
 
         val defaultPreview = buildCatalogUpdatePreview(catalogWork(), base, latest)
@@ -79,7 +84,7 @@ class ImportedListPartialUpdateTest {
     @Test
     fun safeSelectionExcludesConflictsContactsAndBlockedAdditions() {
         val ruleChange = CatalogFieldChange(ShareableField.RULE_NOTE, "10:00 截单", "10:30 截单")
-        val conflictChange = CatalogFieldChange(ShareableField.NAME, "旧店名", "新店名", localValue = "我改的店名")
+        val conflictChange = CatalogFieldChange(ShareableField.BASIC_INFO, "旧店名", "新店名", localValue = "我改的店名")
         val contactChange = CatalogFieldChange(ShareableField.CONTACTS, "", "确认后获取文字联系方式")
         val preview = CatalogUpdatePreview(
             work = catalogWork(),

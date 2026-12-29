@@ -6,8 +6,8 @@ import com.campuseats.parser.TriggerAttachmentKind
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.DeliveryEvent
 import com.campuseats.storage.GroupBuyActivity
-import com.campuseats.storage.GroupBuyStatus
-import com.campuseats.storage.GroupBuyType
+import com.campuseats.storage.GroupBuyActivityMode
+import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.PickupPoint
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
@@ -34,12 +34,18 @@ class DeliveryReliabilityS626Test {
     ) = GroupBuyActivity(
         id = id,
         merchantId = "m1",
-        type = GroupBuyType.CAMPUS_GROUP_MEAL,
-        title = "午餐团",
-        status = GroupBuyStatus.OPEN,
+        activityMode = GroupBuyActivityMode.CAMPUS_GROUP_MEAL,
+        channelEntryId = null,
+        openAtEpochMillis = at(9, 0),
+        cutoffAtEpochMillis = at(10, 30),
+        cutoffIsEstimated = false,
+        pickupAtEpochMillis = pickupAt,
+        summary = "午餐团",
+        isClosed = false,
+        disposition = GroupBuyDisposition.JOINED,
+        manuallyEdited = false,
         mealDateEpochDay = day.toEpochDay(),
         mealSlot = mealSlot,
-        pickupAtEpochMillis = pickupAt,
         createdAtEpochMillis = at(9, 0),
         updatedAtEpochMillis = at(9, 0),
     )
@@ -55,7 +61,12 @@ class DeliveryReliabilityS626Test {
             id = "e1",
             activityId = lunch.id,
             stage = DeliveryStage.DELAYED,
+            pointId = null,
+            matchedAlias = null,
+            senderName = null,
+            evidenceKind = DeliveryEvidenceKind.TEXT,
             detail = "配送延迟30分钟",
+            sourceKey = null,
             recordedAtEpochMillis = at(11, 50),
         )
         val extended = lunch.deliveryWindow(listOf(delayEvent), zone)!!
@@ -74,9 +85,16 @@ class DeliveryReliabilityS626Test {
 
     @Test
     fun classifierDetectsDelayCancelAndImageOnlyClue() {
-        val own = PickupPoint(id = "p1", merchantId = "m1", name = "三饭楼下", aliases = emptyList())
+        val own = PickupPoint(
+            id = "p1",
+            name = "三饭楼下",
+            aliases = emptyList(),
+            sortOrder = 0,
+            createdAtEpochMillis = at(8, 0),
+            updatedAtEpochMillis = at(8, 0),
+        )
         val target = DeliveryTarget(joined = true, ownPoint = own, otherPoints = emptyList())
-        val convention = DeliveryConvention(mode = DeliveryMessageMode.CONFIRMED_CONVENTION)
+        val convention = DeliveryConvention(mode = DeliveryMessageMode.TEXT)
 
         val delayed = DeliveryNoticeClassifier.classify(
             DeliveryNotice("三饭楼下延迟20分钟到", null, emptySet(), at(11, 45)),
