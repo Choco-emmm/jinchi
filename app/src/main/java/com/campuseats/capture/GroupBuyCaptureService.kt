@@ -8,6 +8,7 @@ import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionRecognitionPolicy
 import com.campuseats.core.VisionSupport
 import com.campuseats.core.readVisionImage
+import com.campuseats.delivery.DeliveryNoticeClassifier
 import com.campuseats.notify.HostedBatchMessage
 import com.campuseats.notify.HostedBatchRequest
 import com.campuseats.notify.HostedBatchResult
@@ -380,6 +381,30 @@ class GroupBuyCaptureService(
     private suspend fun resolveSource(groupKey: String): WatchSource? =
         (watchSources?.resolveBound(groupKey) as? BoundSourceMatch.Bound)?.source
 
+    /**
+     * 配送跟踪旁路：绑定来源存在已跟团未取餐活动，且本条命中送餐员昵称 / 明确到餐点位词 / 图片线索。
+     * 仅用于把消息导向配送分类器；带开团、预订、价格或菜单信号的正文一律不旁路，建团门槛保持不变。
+     */
+    private suspend fun isDeliveryTrackingBypass(watch: WatchSource, text: String, receivedAt: Long): Boolean {
+        if (FulfillmentNoticeDetector.hasBookingOfferSignal(
+                text,
+                watch.effectiveKeywordList().open + watch.unifiedTriggerKeywords,
+            ) || FulfillmentNoticeDetector.hasOfferPriceOrMenu(text)
+        ) return false
+        val candidates = groupBuyRepository.deliveryCandidates(watch.merchantId, receivedAt)
+        if (candidates.isEmpty()) return false
+        val pointIds = candidates.flatMap { it.offeredPickupPointIds }.toSet()
+        val pointNames = pickupPoints?.listAll().orEmpty()
+            .filter { it.id in pointIds }
+            .flatMap { listOf(it.name) + it.aliases }
+        return DeliveryNoticeClassifier.looksLikeDeliveryClue(
+            body = text,
+            sender = SourceTriggerPolicy.senderFromBody(text),
+            courier = watch.deliveryCourier,
+            pointNames = pointNames,
+        )
+    }
+
     private suspend fun ingestNotification(
         groupKey: String,
         messageId: String,
@@ -419,7 +444,14 @@ class GroupBuyCaptureService(
         }
         if (aggregateSources.put(groupKey, watch) != watch) aggregator.evict(groupKey)
         // 被屏蔽的原文不能留在聚合窗口里，避免误伤紧接着的正常开团。
-        if (watch?.blocksMessage(text) == true || watch?.hasEmptyCondition == true) {
+        if (watch?.blocksMessage(text) == true) {
+            return GroupBuyCaptureOutcome.Ignored
+        }
+        if (watch != null && !isOwnMessage && isDeliveryTrackingBypass(watch, text, epochMillis)) {
+            aggregator.evict(groupKey)
+            return GroupBuyCaptureOutcome.FulfillmentIgnored
+        }
+        if (watch?.hasEmptyCondition == true) {
             return GroupBuyCaptureOutcome.Ignored
         }
         if (watch != null && (isOwnMessage || !SignalMessageEligibility.hasNotificationContent(text) ||
@@ -907,15 +939,22 @@ class GroupBuyCaptureService(
             return ignored
         }
         // 当前批次与历史使用同一隐私边界，任何模式都不能把已屏蔽的原文发给模型。
-        if (watch.hasEmptyCondition) return ignored
         val now = clock.nowEpochMillis()
         fun eligible(message: HostedBatchMessage) =
             message.expiresAt > now && !message.isOwnMessage && !watch.blocksMessage(message.text) &&
                 SignalMessageEligibility.hasNotificationContent(message.text) &&
                 (rerunActivityId == null || message.epochMillis >= watch.createdAtEpochMillis)
-        val (fulfillment, other) = request.current.filter(::eligible)
-            .partition { FulfillmentNoticeDetector.isPureFulfillment(it.text, clock) }
-        val eligibleHistory = request.history.filter {
+        val eligibleCurrent = request.current.filter(::eligible)
+        val bypassIds = eligibleCurrent.filter {
+            !FulfillmentNoticeDetector.isPureFulfillment(it.text, clock) &&
+                isDeliveryTrackingBypass(watch, it.text, it.epochMillis)
+        }.map { it.id }.toSet()
+        if (watch.hasEmptyCondition && bypassIds.isEmpty()) return ignored
+        val (fulfillment, otherCandidates) = eligibleCurrent.partition {
+            it.id in bypassIds || FulfillmentNoticeDetector.isPureFulfillment(it.text, clock)
+        }
+        val other = if (watch.hasEmptyCondition) emptyList() else otherCandidates
+        val eligibleHistory = if (watch.hasEmptyCondition) emptyList() else request.history.filter {
             eligible(it) && !FulfillmentNoticeDetector.isPureFulfillment(it.text, clock)
         }
         val (selected, history) = watch.selectModelMessages(other, eligibleHistory)

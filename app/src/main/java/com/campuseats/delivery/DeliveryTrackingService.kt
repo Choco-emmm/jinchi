@@ -42,6 +42,7 @@ class DeliveryTrackingService(
     private val twoStage: () -> Boolean = { false },
 ) {
     private val recording = Mutex()
+    private val remindedKeys = mutableSetOf<String>()
 
     private data class Resolved(
         val source: WatchSource,
@@ -91,15 +92,30 @@ class DeliveryTrackingService(
         val id = resolved.activity.id
         val raw = classifyResolved(resolved, sourceKey, notice)
         val prior = activities.listDeliveryEvents(id)
-        val cancelled = prior.any { it.stage == DeliveryStage.CANCELLED }
         val own = resolved.target.ownPoint
-        val notify = own != null && !cancelled && when (raw.stage) {
-            DeliveryStage.CANCELLED -> true
-            DeliveryStage.NEAR, DeliveryStage.ARRIVED -> raw.remindUser &&
-                (raw.stage == DeliveryStage.ARRIVED || twoStage()) &&
-                prior.none { it.pointId == own.id && (it.stage == raw.stage || it.stage == DeliveryStage.ARRIVED) }
+        val selectionAt = resolved.activity.updatedAtEpochMillis
+        fun reminded(stage: DeliveryStage, samePoint: Boolean): Boolean {
+            val key = "$id:${own?.id}:${stage.name}"
+            if (own != null && remindedKeys.contains(key)) return true
+            return prior.any { event ->
+                event.stage == stage &&
+                    (!samePoint || event.pointId == own?.id) &&
+                    event.recordedAtEpochMillis > selectionAt
+            }
+        }
+        val already = when (raw.stage) {
+            DeliveryStage.CANCELLED -> reminded(DeliveryStage.CANCELLED, samePoint = false)
+            DeliveryStage.NEAR -> reminded(DeliveryStage.NEAR, true) || reminded(DeliveryStage.ARRIVED, true)
+            DeliveryStage.ARRIVED -> reminded(DeliveryStage.ARRIVED, true)
             else -> false
         }
+        val notify = own != null && when (raw.stage) {
+            DeliveryStage.CANCELLED -> !already
+            DeliveryStage.NEAR, DeliveryStage.ARRIVED -> raw.remindUser &&
+                (raw.stage == DeliveryStage.ARRIVED || twoStage()) && !already
+            else -> false
+        }
+        if (notify && own != null) remindedKeys.add("$id:${own.id}:${raw.stage.name}")
         val result = raw.copy(remindUser = notify, preserveOriginal = !notify)
         recordEvent(id, result, sourceKey, notice)
         if (notify) reminders?.notifyNow(buildReminderMessage(id, result))
