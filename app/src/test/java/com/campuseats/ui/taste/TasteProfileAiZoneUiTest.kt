@@ -25,13 +25,16 @@ import com.campuseats.testutil.FakeL2ParserClient
 import com.campuseats.testutil.FakeSecretStore
 import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.uiTestRuleChain
+import com.campuseats.testutil.waitForCondition
 import com.campuseats.testutil.waitForTag
 import com.campuseats.ui.CampusEatsApp
 import com.google.common.truth.Truth.assertThat
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import com.campuseats.testutil.waitForNode
+import com.campuseats.testutil.waitForText
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -39,7 +42,6 @@ import androidx.compose.ui.test.performTextClearance
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
@@ -120,18 +122,20 @@ class TasteProfileAiZoneUiTest {
         }
     }
 
-    private suspend fun awaitProfile(cond: (TasteProfile) -> Boolean) {
-        repeat(30) {
-            val profile = container.tasteProfileRepository.profile()
-            if (cond(profile)) return
-            delay(50)
+    private fun awaitProfile(cond: (TasteProfile) -> Boolean) {
+        composeRule.waitForCondition("饮食偏好已保存") {
+            runBlocking { container.tasteProfileRepository.profile() }.let(cond)
         }
-        error("饮食偏好条件未满足")
+    }
+
+    private fun clickProfileAction(description: String) {
+        composeRule.waitForNode(hasContentDescription(description))
+        composeRule.onNodeWithContentDescription(description).performScrollTo().assertIsDisplayed().performClick()
     }
 
     private fun openProfileScreen() {
-        composeRule.onNodeWithTag("tab_PROFILE").performClick()
-        composeRule.waitForTag("taste_profile_entry").performClick()
+        composeRule.waitForTag("tab_PROFILE").performClick()
+        composeRule.waitForTag("taste_profile_entry").performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitForTag("taste_profile_screen").assertIsDisplayed()
     }
 
@@ -142,8 +146,8 @@ class TasteProfileAiZoneUiTest {
             composeRule.setContent { CampusEatsApp(container = container) }
             openProfileScreen()
 
-            composeRule.onNodeWithText("AI 推测 · 随时可改").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithText("重置 AI 推测").performScrollTo().assertIsDisplayed()
+            composeRule.waitForText("AI 推测 · 随时可改").performScrollTo().assertIsDisplayed()
+            composeRule.waitForText("重置 AI 推测").performScrollTo().assertIsDisplayed()
         }
     }
 
@@ -166,11 +170,11 @@ class TasteProfileAiZoneUiTest {
             composeRule.setContent { CampusEatsApp(container = container) }
             openProfileScreen()
 
-            composeRule.onNodeWithContentDescription("忽略 油腻").performScrollTo().performClick()
+            clickProfileAction("忽略 油腻")
             awaitProfile { "油腻" in it.suppressedTags }
 
-            composeRule.onNodeWithTag("taste_ai_suppressed_toggle").performScrollTo().performClick()
-            composeRule.onNodeWithText("恢复").performScrollTo().performClick()
+            composeRule.waitForTag("taste_ai_suppressed_toggle").performScrollTo().performClick()
+            composeRule.waitForText("恢复").performScrollTo().performClick()
             awaitProfile { it.suppressedTags.isEmpty() }
         }
     }
@@ -185,14 +189,14 @@ class TasteProfileAiZoneUiTest {
             composeRule.setContent { CampusEatsApp(container = container) }
             openProfileScreen()
 
-            composeRule.onNodeWithContentDescription("加入固定偏好 清汤").performScrollTo().performClick()
+            clickProfileAction("加入固定偏好 清汤")
             awaitProfile { "清汤" in it.userLocked.lockedLikes }
-            composeRule.onNodeWithText("清汤").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithTag("taste_action_feedback").performScrollTo().assertIsDisplayed()
+            composeRule.waitForText("清汤").performScrollTo().assertIsDisplayed()
+            composeRule.waitForTag("taste_action_feedback").performScrollTo().assertIsDisplayed()
 
-            composeRule.onNodeWithContentDescription("编辑 清汤").performScrollTo().performClick()
-            composeRule.onNodeWithTag("taste_like_edit_input").performTextClearance()
-            composeRule.onNodeWithTag("taste_like_edit_input").performTextInput("莓果风味")
+            clickProfileAction("编辑 清汤")
+            composeRule.waitForTag("taste_like_edit_input").performTextClearance()
+            composeRule.waitForTag("taste_like_edit_input").performTextInput("莓果风味")
             composeRule.onNodeWithTag("taste_like_edit_confirm").performClick()
             awaitProfile { "莓果风味" in it.userLocked.lockedLikes }
 
@@ -208,7 +212,7 @@ class TasteProfileAiZoneUiTest {
         repo.replaceAiInferred(AiInferredProfile(inferredLikes = listOf(AiInferredTag("水果", 2, now))))
         composeRule.setContent { CampusEatsApp(container = container) }
         openProfileScreen()
-        composeRule.onNodeWithText("水果").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForText("水果").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForTag("taste_promote_input").performTextClearance()
         composeRule.onNodeWithTag("taste_promote_input").performTextInput("莓果风味")
         composeRule.onNodeWithTag("taste_promote_confirm").performClick()
@@ -229,10 +233,10 @@ class TasteProfileAiZoneUiTest {
             composeRule.setContent { CampusEatsApp(container = container) }
             openProfileScreen()
 
-            composeRule.onNodeWithContentDescription("加入固定偏好 莓果风味").performScrollTo().performClick()
+            clickProfileAction("加入固定偏好 莓果风味")
             awaitProfile { "莓果风味" in it.userLocked.lockedLikes && it.aiInferred.inferredLikes.isEmpty() }
-            composeRule.onNodeWithTag("taste_action_feedback").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithTag("taste_clear_undo").performScrollTo().performClick()
+            composeRule.waitForTag("taste_action_feedback").performScrollTo().assertIsDisplayed()
+            composeRule.waitForTag("taste_clear_undo").performScrollTo().performClick()
             awaitProfile { "莓果风味" !in it.userLocked.lockedLikes && it.aiInferred.inferredLikes.any { tag -> tag.tag == "莓果风味" } }
         }
     }
@@ -250,8 +254,8 @@ class TasteProfileAiZoneUiTest {
             composeRule.setContent { CampusEatsApp(container = container) }
             openProfileScreen()
 
-            composeRule.onNodeWithTag("taste_ai_reset").performScrollTo().performClick()
-            composeRule.onNodeWithTag("taste_ai_reset_confirm_button").performClick()
+            composeRule.waitForTag("taste_ai_reset").performScrollTo().performClick()
+            composeRule.waitForTag("taste_ai_reset_confirm_button").performClick()
             awaitProfile { it.aiInferred.inferredLikes.isEmpty() && it.aiInferred.summary.isEmpty() }
 
             val profile = container.tasteProfileRepository.profile()
@@ -274,11 +278,11 @@ class TasteProfileAiZoneUiTest {
             composeRule.setContent { CampusEatsApp(container = container) }
             openProfileScreen()
 
-            composeRule.onNodeWithTag("taste_ai_refresh").performScrollTo().performClick()
+            composeRule.waitForTag("taste_ai_refresh").performScrollTo().performClick()
             awaitProfile { it.aiInferred.inferredLikes.any { tag -> tag.tag == "清淡" } }
 
-            composeRule.onNodeWithText("清淡").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithTag("taste_ai_change_bar").performScrollTo().assertIsDisplayed()
+            composeRule.waitForText("清淡").performScrollTo().assertIsDisplayed()
+            composeRule.waitForTag("taste_ai_change_bar").performScrollTo().assertIsDisplayed()
 
             composeRule.onNodeWithTag("taste_ai_undo").performScrollTo().performClick()
             awaitProfile { it.previousAiSnapshot == null }

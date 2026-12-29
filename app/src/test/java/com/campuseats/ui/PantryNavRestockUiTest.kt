@@ -7,8 +7,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.okio.OkioStorage
 import androidx.datastore.preferences.core.PreferencesSerializer
@@ -26,6 +26,7 @@ import com.campuseats.testutil.FakeExternalLaunchPort
 import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.uiTestRuleChain
 import com.campuseats.testutil.waitForNode
+import com.campuseats.testutil.waitForCondition
 import com.campuseats.testutil.waitForTag
 import com.campuseats.testutil.waitForText
 import com.google.common.truth.Truth.assertThat
@@ -151,9 +152,15 @@ class PantryNavRestockUiTest {
         composeRule.onNodeWithTag("pantry_restock_$ITEM_ID").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_card_$ITEM_ID").performClick()
         composeRule.waitForTag("pantry_staple_$ITEM_ID").assertIsDisplayed()
-        composeRule.onNodeWithTag("pantry_restock_pantry-1").performClick()
+        composeRule.onNode(
+            hasText("补货入库") and !hasTestTag("pantry_restock_$ITEM_ID"),
+        ).performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitForTag("pantry_editor_title").assert(hasText("补货入库"))
         composeRule.onNodeWithTag("pantry_save_button").performClick()
+        composeRule.waitForCondition("补货编辑器关闭") {
+            composeRule.onAllNodes(hasTestTag("pantry_editor_title")).fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.waitForTag("pantry_partition_pantry").performClick()
         composeRule.waitForText("1 件 · 1 批")
         val rows = runBlocking { database.pantryItemDao().getAll() }
         val restocked = rows.single { it.id != ITEM_ID }

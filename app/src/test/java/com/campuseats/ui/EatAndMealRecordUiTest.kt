@@ -15,6 +15,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -385,11 +387,11 @@ class EatAndMealRecordUiTest {
 
         composeRule.onNodeWithTag("meal_price_input").performScrollTo().performTextInput("12.5")
         composeRule.onNodeWithTag("meal_items_input").performScrollTo().performTextInput("招牌菜A、甜品B")
+        composeRule.onNodeWithTag("meal_more_options_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("meal_coupon_input").performScrollTo().performTextInput("神券¥5")
         // 评价区默认折叠，先展开再选心情。
-        composeRule.onNodeWithTag("meal_rating_toggle").performScrollTo().performClick()
-        composeRule.onNodeWithTag("meal_sentiment_GOOD").performScrollTo().performClick()
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_sentiment_GOOD").performScrollTo().performClick().assertIsSelected()
+        composeRule.onNodeWithTag("save_meal_button").assertIsDisplayed().performClick()
 
         assertThat(saved).isNotNull()
         assertThat(saved!!.merchantId).isEqualTo("m-e")
@@ -401,7 +403,7 @@ class EatAndMealRecordUiTest {
     }
 
     @Test
-    fun mealForm_untimedRecordKeepsSelectedSlot() {
+    fun mealForm_timePickerKeepsManuallySelectedSlot() {
         val merchant = profile(id = "m-untimed", name = "补录商家")
         var saved: MealRecordDraft? = null
 
@@ -416,12 +418,14 @@ class EatAndMealRecordUiTest {
             )
         }
 
-        composeRule.onNodeWithTag("meal_time_none").performScrollTo().performClick()
-        composeRule.onNodeWithTag("meal_slot_DINNER").performScrollTo().performClick()
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_time_pick").performScrollTo().performClick()
+        composeRule.waitForTag("meal_date_next").performClick()
+        composeRule.onNodeWithTag("meal_slot_DINNER").performScrollTo().performClick().assertIsSelected()
+        composeRule.onNodeWithTag("meal_time_confirm").performClick()
+        composeRule.onNodeWithTag("save_meal_button").assertIsDisplayed().performClick()
 
         assertThat(saved).isNotNull()
-        assertThat(saved!!.eatenAtEpochMillis).isNull()
+        assertThat(saved!!.eatenAtEpochMillis).isEqualTo(now / 60_000L * 60_000L)
         assertThat(saved!!.mealSlot).isEqualTo(MealSlot.DINNER)
     }
 
@@ -443,8 +447,9 @@ class EatAndMealRecordUiTest {
         // 新记录默认收起商家区，先点开「商家」再填名称快照。
         composeRule.onNodeWithTag("meal_merchant_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("meal_merchant_snapshot").performScrollTo().performTextInput("校门口糖水铺")
+        composeRule.onNodeWithText("完成").performScrollTo().performClick()
         composeRule.onNodeWithTag("meal_items_input").performScrollTo().performTextInput("绿豆沙")
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_meal_button").assertIsDisplayed().performClick()
 
         assertThat(saved).isNotNull()
         assertThat(saved!!.merchantId).isNull()
@@ -484,11 +489,10 @@ class EatAndMealRecordUiTest {
             )
         }
 
-        composeRule.onNodeWithText("18.00").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("meal_items_input").performScrollTo()
-        composeRule.onAllNodesWithText("招牌菜A").onFirst().assertIsDisplayed()
-        composeRule.onNodeWithTag("meal_sentiment_NEUTRAL").performScrollTo().performClick()
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_price_input").performScrollTo().assertTextContains("18.00")
+        composeRule.onNodeWithTag("meal_item_chip_0").performScrollTo().assertIsDisplayed().assertTextContains("招牌菜A")
+        composeRule.onNodeWithTag("meal_sentiment_NEUTRAL").performScrollTo().performClick().assertIsSelected()
+        composeRule.onNodeWithTag("save_meal_button").assertIsDisplayed().performClick()
 
         assertThat(saved!!.id).isEqualTo("r-1")
         assertThat(saved!!.paidPriceCents).isEqualTo(1800L)

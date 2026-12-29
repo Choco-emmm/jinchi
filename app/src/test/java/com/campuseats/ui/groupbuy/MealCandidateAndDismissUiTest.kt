@@ -93,7 +93,7 @@ class MealCandidateAndDismissUiTest {
     )
 
     @Test
-    fun addAlternative_isVisibleAndIdempotent_onRepeatedTaps() {
+    fun addAlternative_showsComparisonAndPreventsDuplicateSelection() {
         val savedAlternatives = mutableListOf<String>()
         var alternativeIds by mutableStateOf(emptySet<String>())
         val a1 = campusActivity("a1", "m1")
@@ -107,9 +107,7 @@ class MealCandidateAndDismissUiTest {
                 nowEpochMillis = now,
                 alternativeActivityIds = alternativeIds,
                 onAddAlternative = { activity ->
-                    if (activity.id !in savedAlternatives) {
-                        savedAlternatives.add(activity.id)
-                    }
+                    savedAlternatives.add(activity.id)
                     alternativeIds = alternativeIds + activity.id
                 },
                 onConvertLead = { _, _, _, _, _, _ -> },
@@ -126,16 +124,12 @@ class MealCandidateAndDismissUiTest {
             )
         }
 
-        rule.waitForTag("add_alternative_a1")
-        rule.onNodeWithTag("add_alternative_a1").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("加入备选").assertIsDisplayed()
-
-        // Tap repeatedly — must remain idempotent.
-        rule.onNodeWithTag("add_alternative_a1").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithText("已备选").assertIsDisplayed()
-        rule.onNodeWithTag("add_alternative_a1").performClick()
-        rule.waitForIdle()
+        rule.waitForTag("activity_overflow_a1").performScrollTo().assertIsDisplayed().performClick()
+        rule.onNodeWithText("加入备选").assertIsDisplayed().performClick()
+        rule.onNodeWithText("本餐备选 · 1 家    去对比 ›").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("activity_overflow_a1").performScrollTo().performClick()
+        rule.onNodeWithText("这次不考虑").assertIsDisplayed()
+        rule.onNodeWithText("加入备选").assertDoesNotExist()
 
         assertThat(savedAlternatives).containsExactly("a1")
     }
@@ -172,13 +166,13 @@ class MealCandidateAndDismissUiTest {
             )
         }
 
-        rule.waitForTag("dismiss_for_meal_a-lunch")
-        rule.onNodeWithTag("dismiss_for_meal_a-lunch").performScrollTo().performClick()
+        rule.waitForTag("activity_overflow_a-lunch").performScrollTo().assertIsDisplayed().performClick()
+        rule.onNodeWithText("这次不考虑").assertIsDisplayed().performClick()
         rule.waitForIdle()
 
         // Lunch session is collapsed; same merchant's dinner session remains visible!
-        assertThat(rule.onAllNodesWithTag("dismiss_for_meal_a-lunch").fetchSemanticsNodes()).isEmpty()
-        rule.onNodeWithTag("dismiss_for_meal_a-dinner").performScrollTo().assertIsDisplayed()
+        assertThat(rule.onAllNodesWithTag("activity_overflow_a-lunch").fetchSemanticsNodes()).isEmpty()
+        rule.onNodeWithTag("activity_overflow_a-dinner").performScrollTo().assertIsDisplayed()
 
         // Recoverable section is visible with count = 1.
         rule.onNodeWithTag("meal_dismissed_section").performScrollTo().assertIsDisplayed()
@@ -191,7 +185,7 @@ class MealCandidateAndDismissUiTest {
         rule.waitForIdle()
 
         // Restored back into active list; merchant stance, disposition, followed untouched!
-        rule.onNodeWithTag("dismiss_for_meal_a-lunch").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("activity_overflow_a-lunch").performScrollTo().assertIsDisplayed()
         assertThat(rule.onAllNodesWithTag("meal_dismissed_section").fetchSemanticsNodes()).isEmpty()
         assertThat(setDispositionCalls).isEmpty()
         assertThat(m1.merchant.stance).isEqualTo(MerchantStance.FAVORITE)
@@ -234,7 +228,7 @@ class MealCandidateAndDismissUiTest {
         rule.waitForTag("restore_for_meal_a-only")
         rule.onNodeWithTag("restore_for_meal_a-only").performScrollTo().performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag("dismiss_for_meal_a-only").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("activity_overflow_a-only").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -268,8 +262,8 @@ class MealCandidateAndDismissUiTest {
             }
         }
 
-        rule.waitForTag("add_alternative_a-long")
-        rule.onNodeWithTag("add_alternative_a-long").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("dismiss_for_meal_a-long").performScrollTo().assertIsDisplayed()
+        rule.waitForTag("activity_overflow_a-long").performScrollTo().assertIsDisplayed().performClick()
+        rule.onNodeWithText("加入备选").assertIsDisplayed()
+        rule.onNodeWithText("这次不考虑").assertIsDisplayed()
     }
 }
