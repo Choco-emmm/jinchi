@@ -113,6 +113,9 @@ enum class BackupMode {
 
     /** 个人全量备份：全部结构化业务记录（不含本机回看配图、不含 API Key）。 */
     FULL,
+
+    @kotlinx.serialization.SerialName(com.campuseats.storage.backup.PERSONAL_FOOD_LIST_BACKUP)
+    PERSONAL_FOOD_LIST_BACKUP,
 }
 
 /**
@@ -624,6 +627,7 @@ data class BackupFile(
     val followedLists: List<FollowedList> = emptyList(),
     /** 多来源采纳出处（B12）：仅全量备份携带；模板导出固定为空，食单导入时忽略。 */
     val catalogImports: List<CatalogImportDto> = emptyList(),
+    val personalLists: PersonalFoodListBackup? = null,
 )
 
 /**

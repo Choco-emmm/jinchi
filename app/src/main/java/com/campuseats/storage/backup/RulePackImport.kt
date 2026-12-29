@@ -158,6 +158,9 @@ internal fun decodePublicFile(bytes: ByteArray): RulePack {
     if (BackupArchiveCodec.isZip(bytes)) throw RulePackFileError(PERSONAL_BACKUP_MESSAGE)
     try {
         val root = backupJson.parseToJsonElement(bytes.decodeToString(throwOnInvalidSequence = true)).jsonObject
+        if (listOf("mode", "type").any { root[it]?.jsonPrimitive?.content == PERSONAL_FOOD_LIST_BACKUP } ||
+            "personalLists" in root && root["mode"]?.jsonPrimitive?.content != "FULL"
+        ) throw RulePackFileError(PERSONAL_LIST_ERROR)
         if (root["mode"]?.jsonPrimitive?.content == "FULL") throw RulePackFileError(PERSONAL_BACKUP_MESSAGE)
         val version = root.getValue("schemaVersion").jsonPrimitive.takeUnless { it.isString }?.intOrNull
             ?: throw RulePackFileError(BAD_FILE)
@@ -184,6 +187,7 @@ internal fun decodePublicFile(bytes: ByteArray): RulePack {
 
 /** Resolve legacy identifiers only within this file. Drop every field outside the old public contract. */
 internal fun BackupFile.publicPack(): RulePack {
+    require(mode != BackupMode.PERSONAL_FOOD_LIST_BACKUP && personalLists == null) { PERSONAL_LIST_ERROR }
     require(mode == BackupMode.TEMPLATE) { PERSONAL_BACKUP_MESSAGE }
     require(schemaVersion in BACKUP_SCHEMA_MIN_SUPPORTED..BACKUP_SCHEMA_VERSION) { BAD_VERSION }
     require(merchants.distinctBy { it.id }.size == merchants.size && merchants.none { it.id.isBlank() })

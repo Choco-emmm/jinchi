@@ -188,7 +188,9 @@ internal fun OpenShopCode(
                     text = code
                     resolve(code)
                 }
-                if (text.isNotBlank() && codes.isEmpty()) Text("请粘贴完整的食单口令。")
+                if (com.campuseats.storage.backup.PERSONAL_FOOD_LIST_BACKUP in text) {
+                    Text(com.campuseats.storage.backup.PERSONAL_LIST_ERROR)
+                } else if (text.isNotBlank() && codes.isEmpty()) Text("请粘贴完整的食单口令。")
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (codes.size > 1) {
                     codes.forEachIndexed { i, code ->

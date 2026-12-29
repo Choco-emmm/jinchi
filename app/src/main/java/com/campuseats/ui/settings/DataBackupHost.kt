@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
 private class ReceivedDocument(val name: String, val bytes: ByteArray)
 
 private sealed interface PendingImport {
+    data object Personal : PendingImport
     data object Template : PendingImport
     data class Full(val mode: FullImportMode) : PendingImport
     data object CreatorDrafts : PendingImport
@@ -62,7 +63,15 @@ fun DataBackupHost(
     onUpdate: () -> Unit = {},
     autoOpenTemplatePicker: Boolean = false,
 ) {
+    val backupService = remember(container) {
+        container.backupService.withListStores(
+            com.campuseats.storage.backup.PersonalFoodListStores(
+                container.campusListDraftStore, container.savedEntryFavoriteStore, container.workFavoriteStore,
+            ),
+        )
+    }
     val scope = rememberCoroutineScope()
+    var pendingRestore by remember { mutableStateOf<ByteArray?>(null) }
     var catalog by remember { mutableStateOf<RulePackCatalog?>(null) }
     var loadingCatalog by remember { mutableStateOf(false) }
     var pendingImport by remember { mutableStateOf<PendingImport?>(null) }
@@ -93,7 +102,7 @@ fun DataBackupHost(
     }
 
     LaunchedEffect(Unit) {
-        snapshots = container.backupService.listSnapshots(container.backupFileStore)
+        snapshots = backupService.listSnapshots(container.backupFileStore)
         lastBackupEpochMillis = container.preferencesRepository.observePreferences().first().lastBackupEpochMillis
         draftCount = runCatching { container.campusListDraftStore.list().size }.getOrDefault(0)
     }
@@ -120,7 +129,7 @@ fun DataBackupHost(
 
     suspend fun previewTemplate(file: ReceivedDocument) {
         try {
-            val preview = container.backupService.previewTemplate(file.bytes)
+            val preview = backupService.previewTemplate(file.bytes)
             templatePreview = preview
             selectedTemplateIds = preview.selectableIds
         } catch (cancelled: CancellationException) {
@@ -186,7 +195,7 @@ fun DataBackupHost(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             runCatching {
-                val result = container.backupService.exportFullArchive()
+                val result = backupService.exportFullArchive()
                 val store = container.backupDocumentStore ?: error("文档存储未初始化")
                 store.writeBytes(uri.toString(), result.bytes)
                 result.summary
@@ -198,14 +207,27 @@ fun DataBackupHost(
         }
     }
 
+    val createPersonal = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val file = backupService.exportPersonalBackup()
+                checkNotNull(container.backupDocumentStore).writeText(uri.toString(), backupService.encode(file))
+            }.onSuccess { onMessage("个人食单备份已导出，请妥善保管") }
+                .onFailure { onMessage(it.message ?: "导出个人食单失败") }
+        }
+    }
+
     val createJsonLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             runCatching {
-                val file = container.backupService.exportFull()
-                val text = container.backupService.encode(file)
+                val file = backupService.exportFull()
+                val text = backupService.encode(file)
                 val store = container.backupDocumentStore ?: error("文档存储未初始化")
                 store.writeText(uri.toString(), text)
                 ExportSummary.from(file)
@@ -269,15 +291,32 @@ fun DataBackupHost(
                     draftBackupBusy = false
                 }
             }
+            PendingImport.Personal -> {
+                scope.launch {
+                    runCatching {
+                        val bytes = checkNotNull(container.backupDocumentStore).readBytes(uri.toString())
+                        backupService.importPersonalBackupIncremental(
+                            backupService.decode(bytes.decodeToString(throwOnInvalidSequence = true)),
+                        )
+                    }.onSuccess {
+                        draftCount = container.campusListDraftStore.list().size
+                        onMessage("个人食单已增量合并，已保留本机编辑")
+                    }.onFailure { onMessage(it.message ?: "合并个人食单失败") }
+                }
+            }
             is PendingImport.Full -> {
                 scope.launch {
                     runCatching {
                         val store = container.backupDocumentStore ?: error("文档存储未初始化")
                         val bytes = store.readBytes(uri.toString())
-                        container.backupService.importFullArchive(bytes, pending.mode, container.backupFileStore)
+                        if (pending.mode == FullImportMode.RESTORE) {
+                            pendingRestore = bytes
+                            return@launch
+                        }
+                        backupService.importFullArchive(bytes, pending.mode, container.backupFileStore)
                     }.onSuccess { summary ->
                         lastImportSummary = summary
-                        snapshots = container.backupService.listSnapshots(container.backupFileStore)
+                        snapshots = backupService.listSnapshots(container.backupFileStore)
                         onMessage(importResultMessage(pending, summary))
                     }.onFailure { onMessage(it.message ?: "导入失败") }
                 }
@@ -374,7 +413,7 @@ fun DataBackupHost(
                     scope.launch {
                         try {
                             runCatching {
-                                container.backupService.reviewTemplate(preview, selectedTemplateIds, preview.decisions + (id to choice))
+                                backupService.reviewTemplate(preview, selectedTemplateIds, preview.decisions + (id to choice))
                             }.onSuccess { if (templatePreview === preview) templatePreview = it }
                                 .onFailure { onMessage(it.message ?: "核对失败，请重试") }
                         } finally {
@@ -392,13 +431,13 @@ fun DataBackupHost(
                         try {
                             runCatching {
                                 val reviewed = if (preview.reviewedIds != null) preview else {
-                                    container.backupService.reviewTemplate(preview, selection)
+                                    backupService.reviewTemplate(preview, selection)
                                 }
                                 if (reviewed.needsDecision || reviewed.merchants != preview.merchants) {
                                     if (templatePreview === preview) templatePreview = reviewed
                                     return@launch
                                 }
-                                container.backupService.confirmTemplate(reviewed, selection)
+                                backupService.confirmTemplate(reviewed, selection)
                             }
                                 .onSuccess { summary ->
                                     retainedFile?.let { discard(it) }
@@ -432,6 +471,32 @@ fun DataBackupHost(
         )
     }
 
+    pendingRestore?.let { bytes ->
+        AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            title = { Text("确认清空恢复？") },
+            text = {
+                Text("将替换商家、地点、查价、订单、用餐、囤货、追更及备份中的偏好。含食单的备份还会替换私人食单、修订草稿、收藏和口味。先校验文件并保存回滚快照，失败时自动回滚。")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingRestore = null
+                    scope.launch {
+                        runCatching {
+                            backupService.importFullArchive(bytes, FullImportMode.RESTORE, container.backupFileStore)
+                        }.onSuccess { summary ->
+                            lastImportSummary = summary
+                            snapshots = backupService.listSnapshots(container.backupFileStore)
+                            draftCount = container.campusListDraftStore.list().size
+                            onMessage(importResultMessage(PendingImport.Full(FullImportMode.RESTORE), summary))
+                        }.onFailure { onMessage(it.message ?: "清空恢复失败") }
+                    }
+                }) { Text("确认清空恢复") }
+            },
+            dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("取消") } },
+        )
+    }
+
     DataBackupScreen(
         onBack = onBack,
         pendingLists = {
@@ -457,7 +522,7 @@ fun DataBackupHost(
             if (!loadingCatalog) {
                 loadingCatalog = true
                 scope.launch {
-                    runCatching { container.backupService.rulePackCatalog() }
+                    runCatching { backupService.rulePackCatalog() }
                         .onSuccess { catalog = it }
                         .onFailure { onMessage("无法读取商家，请重试") }
                     loadingCatalog = false
@@ -466,6 +531,11 @@ fun DataBackupHost(
         },
         onImportTemplate = {
             pendingImport = PendingImport.Template
+            openDocumentLauncher.launch(IMPORT_MIME_TYPES)
+        },
+        onExportPersonal = { createPersonal.launch("jinchi-personal-lists.json") },
+        onImportPersonal = {
+            pendingImport = PendingImport.Personal
             openDocumentLauncher.launch(IMPORT_MIME_TYPES)
         },
         onExportFull = {
@@ -485,10 +555,10 @@ fun DataBackupHost(
         onRollback = { name ->
             scope.launch {
                 runCatching {
-                    container.backupService.restoreSnapshot(name, container.backupFileStore)
+                    backupService.restoreSnapshot(name, container.backupFileStore)
                 }.onSuccess { summary ->
                     lastImportSummary = summary
-                    snapshots = container.backupService.listSnapshots(container.backupFileStore)
+                    snapshots = backupService.listSnapshots(container.backupFileStore)
                     onMessage("已回滚到快照：$name；退路快照：${summary.snapshotName ?: "未知"}")
                 }.onFailure { onMessage(it.message ?: "回滚失败") }
             }
@@ -496,7 +566,7 @@ fun DataBackupHost(
         onClearAllData = { clearAiConfig ->
             scope.launch {
                 runCatching {
-                    val snapshotName = container.backupService.clearAllData(container.backupFileStore)
+                    val snapshotName = backupService.clearAllData(container.backupFileStore)
                     imports.entries().forEach { check(imports.discard(it)) }
                     refresh()
                     container.preferencesRepository.clearUserData(clearAiConfig = clearAiConfig)
@@ -507,7 +577,7 @@ fun DataBackupHost(
                 }.onSuccess { snapshotName ->
                     exportSummary = null
                     lastImportSummary = null
-                    snapshots = container.backupService.listSnapshots(container.backupFileStore)
+                    snapshots = backupService.listSnapshots(container.backupFileStore)
                     onMessage("已清空全部本地数据，可随时回滚快照：$snapshotName")
                 }.onFailure { onMessage(it.message ?: "清空数据失败") }
             }
@@ -636,5 +706,6 @@ private fun importResultMessage(pending: PendingImport, summary: ImportSummary):
             "计划 +${summary.plansAdded}，活动 +${summary.activitiesAdded}；" +
             "跳过 ${summary.skipped} 条，冲突 ${summary.conflicts} 条"
     }
+    PendingImport.Personal -> "个人食单已增量合并"
     PendingImport.CreatorDrafts -> "创作者草稿已恢复"
 }

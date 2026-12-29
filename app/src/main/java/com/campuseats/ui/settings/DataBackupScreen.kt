@@ -74,10 +74,27 @@ fun DataBackupScreen(
     draftCount: Int = 0,
     onExportDraftBackup: () -> Unit = {},
     onRestoreDraftBackup: () -> Unit = {},
+    onExportPersonal: () -> Unit = {},
+    onImportPersonal: () -> Unit = {},
 ) {
     var showLists by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = showLists) { showLists = false }
     var pendingRollback by remember { mutableStateOf<String?>(null) }
+    var warnPersonal by remember { mutableStateOf(false) }
+    if (warnPersonal) {
+        AlertDialog(
+            onDismissRequest = { warnPersonal = false },
+            title = { Text("导出明文个人食单备份？") },
+            text = { Text("包含个人资料与文字联系方式，请勿当作公开食单分享") },
+            confirmButton = {
+                TextButton(onClick = {
+                    warnPersonal = false
+                    onExportPersonal()
+                }) { Text("继续导出") }
+            },
+            dismissButton = { TextButton(onClick = { warnPersonal = false }) { Text("取消") } },
+        )
+    }
     var showClearConfirm by remember { mutableStateOf(false) }
     var clearAiConfig by remember { mutableStateOf(false) }
 
@@ -131,8 +148,19 @@ fun DataBackupScreen(
 
             BackupCard(
                 icon = Icons.Default.Backup,
-                title = "个人全量备份",
-                infoHint = "打包全部商家、记录、囤货、偏好、词表与回看配图为 .zip，也可仅导纯文本 JSON。备份文件不加密；结构化内容含文字联系方式与个人资料，不含设备权限、微信群绑定、AI 密钥或个人图片（.zip 沿用原有回看配图能力）。",
+                title = "个人食单备份（跨端结构化 JSON）",
+                infoHint = "包含私人食单、收藏与口味、查价计划、追更和未公开修订。增量合并保留本机编辑，不会发布作品。",
+                exportLabel = "导出个人食单",
+                importLabel = "增量合并个人食单",
+                onExport = { warnPersonal = true },
+                onImport = onImportPersonal,
+                exportTag = "export_personal_lists",
+                importTag = "import_personal_lists",
+            )
+            BackupCard(
+                icon = Icons.Default.Backup,
+                title = "个人全量备份（旧版完整格式）",
+                infoHint = "包含商家、渠道、发团来源、记录、囤货、偏好与食单。ZIP 还包含回看配图。文件未加密，请妥善保管。",
                 exportLabel = "导出全量备份",
                 importLabel = null,
                 onExport = onExportFull,
@@ -226,7 +254,7 @@ fun DataBackupScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "将清空所有商家、开团、订单、用餐、囤货与偏好并恢复引导。清空前会自动留存本地快照，可随时回滚。",
+                        "将清空食单、修订草稿、收藏、追更、商家、查价、开团、订单、用餐、囤货与偏好并恢复引导。清空前会自动留存本地快照，可随时回滚。",
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -278,7 +306,7 @@ fun DataBackupScreen(
             title = { Text("回滚到该快照？") },
             text = {
                 Text(
-                    "将用快照“$snapshotName”替换当前数据；回滚前会自动再留存一份当前数据，之后仍可退回。",
+                    "将用快照“$snapshotName”替换当前商家、查价、记录、追更与偏好，含食单的快照还会替换草稿与收藏。回滚前会自动再留存一份当前数据，之后仍可退回。",
                 )
             },
             confirmButton = {
