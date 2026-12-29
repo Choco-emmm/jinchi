@@ -33,6 +33,10 @@ object TakeoutFocusNotificationExtractor {
     private val json = Json { ignoreUnknownKeys = true }
     private val hexColorRegex = Regex("^#[0-9A-Fa-f]{3,8}$")
     private val cjkRegex = Regex("[一-龥]")
+    private val htmlTagRegex = Regex("</?font[^>]*>", RegexOption.IGNORE_CASE)
+
+    private fun stripHtml(raw: String?): String? =
+        raw?.let { htmlTagRegex.replace(it, "").trim() }?.takeIf { it.isNotEmpty() }
 
     private val skipKeySubstrings = listOf(
         "color", "pic", "icon", "url", "uri", "intent", "action", "bg",
@@ -73,20 +77,28 @@ object TakeoutFocusNotificationExtractor {
         val chatInfo = root.objOrNull("chatInfo")
         val hintInfo = root.objOrNull("hintInfo")
 
-        val title = baseInfo?.stringOrNull("title")
-            ?: highlightInfo?.stringOrNull("title")
-            ?: chatInfo?.stringOrNull("title")
-            ?: root.stringOrNull("title")
-        val content = baseInfo?.stringOrNull("content")
-            ?: highlightInfo?.stringOrNull("subContent")
-            ?: chatInfo?.stringOrNull("content")
-            ?: root.stringOrNull("content")
-        val merchantCandidate = extractMerchantCandidate(
-            root.stringOrNull("content") ?: baseInfo?.stringOrNull("content"),
+        val title = stripHtml(
+            baseInfo?.stringOrNull("title")
+                ?: highlightInfo?.stringOrNull("title")
+                ?: chatInfo?.stringOrNull("title")
+                ?: root.stringOrNull("title"),
         )
-        val hintTitle = hintInfo?.stringOrNull("title")
-            ?: hintInfo?.stringOrNull("content")
-        val aodTitle = root.stringOrNull("aodTitle")
+        val content = stripHtml(
+            baseInfo?.stringOrNull("content")
+                ?: highlightInfo?.stringOrNull("subContent")
+                ?: chatInfo?.stringOrNull("content")
+                ?: root.stringOrNull("content"),
+        )
+        val merchantCandidate = listOfNotNull(
+            stripHtml(baseInfo?.stringOrNull("subContent")),
+            stripHtml(root.stringOrNull("content")),
+            stripHtml(baseInfo?.stringOrNull("content")),
+        ).firstNotNullOfOrNull { extractMerchantCandidate(it) }
+        val hintTitle = stripHtml(
+            hintInfo?.stringOrNull("title")
+                ?: hintInfo?.stringOrNull("content"),
+        )
+        val aodTitle = stripHtml(root.stringOrNull("aodTitle"))
 
         val diagnosticFields = linkedMapOf<String, String>()
         if (business != null) diagnosticFields["business"] = business.take(120)
@@ -183,7 +195,7 @@ object TakeoutFocusNotificationExtractor {
                     if (shouldSkipKey(lower)) continue
                     val nextPath = if (path.isEmpty()) key else "$path.$key"
                     if (value is JsonPrimitive && value.isString) {
-                        val str = value.content.trim()
+                        val str = stripHtml(value.content).orEmpty()
                         if (shouldKeepString(lower, str)) {
                             diagnosticFields.putIfAbsent(nextPath, str.take(120))
                             if (lower != "business" && lower != "orderid" && lower != "order_id" && lower != "bizid") {

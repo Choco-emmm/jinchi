@@ -24,6 +24,7 @@ import com.campuseats.ui.meal.JournalLongPosterRenderer
 import com.campuseats.ui.meal.MealReviewScreen
 import com.campuseats.ui.meal.posterIntent
 import com.google.common.truth.Truth.assertThat
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,6 +40,13 @@ import java.time.ZoneId
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class JournalSharePosterUiTest {
     @get:Rule val compose = createComposeRule()
+
+    @Before
+    fun clearFileProviderPathCache() {
+        val cacheField = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache")
+        cacheField.isAccessible = true
+        (cacheField.get(null) as? MutableMap<*, *>)?.clear()
+    }
 
     private val renderer = JournalLongPosterRenderer
     private val zone = ZoneId.of("Asia/Shanghai")
@@ -82,11 +90,17 @@ class JournalSharePosterUiTest {
         assertThat(lines.joinToString()).doesNotContainMatch("¥|12\\.34|8\\.88|9\\.99|支出|均价|参考价值")
         val image = renderer.render(lines)
         val context = RuntimeEnvironment.getApplication()
-        val intent = posterIntent(context, image)
+        val provider = context.packageManager.resolveContentProvider(
+            context.packageName + ".posters",
+            android.content.pm.PackageManager.GET_META_DATA,
+        )
+        assertThat(provider).isNotNull()
+        assertThat(provider!!.name).isEqualTo(com.campuseats.campus.SharePosterProvider::class.java.name)
+        val intent = posterIntent(context, image) { _, file -> android.net.Uri.fromFile(file) }
         assertThat(intent.action).isEqualTo(Intent.ACTION_SEND)
         assertThat(intent.type).isEqualTo("image/png")
         val uri = intent.clipData!!.getItemAt(0).uri!!
-        assertThat(uri.authority).isEqualTo(context.packageName + ".posters")
+        assertThat(uri.path).contains("share-posters")
         val exported = context.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it) }
         assertThat(image.sameAs(exported)).isTrue()
     }

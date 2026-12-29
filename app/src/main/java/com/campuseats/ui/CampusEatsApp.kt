@@ -480,14 +480,18 @@ private fun CampusEatsContent(
             if (startup && code == null && container.pendingListImports.readyFile() != null &&
                 navController.currentDestination?.route != AppRoutes.BACKUP
             ) {
-                navController.navigate(AppRoutes.BACKUP)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                    navController.navigate(AppRoutes.BACKUP)
+                }
             }
             checkedStartupShares = true
             if (code == null || com.campuseats.campus.parseShopCode(code) != code) return@LaunchedEffect
 
             inbox.open(code)
-            navController.navigate(AppRoutes.campusListsSection("receive"))
-            navController.currentBackStackEntry?.savedStateHandle?.set("onboarding_share_preview", true)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                navController.navigate(AppRoutes.campusListsSection("receive"))
+                navController.currentBackStackEntry?.savedStateHandle?.set("onboarding_share_preview", true)
+            }
         }
         val sharedCandidates = remember(sharedText, quickImportText) {
             if (quickImportText == null && receivedCodes.isNotEmpty()) return@remember emptyList()

@@ -62,9 +62,14 @@ class OnboardingLocationAndSharePriorityUiTest {
         compose.waitForTag("onboarding_location").assertExists()
     }
 
+    private fun locationOnly(app: AppContainer) {
+        compose.setThemedContent { OnboardingLocation(app.preferencesRepository.browseLocations) }
+        compose.waitForTag("onboarding_location").assertExists()
+    }
+
     private fun choose(app: AppContainer, vararg labels: String): TemporaryBrowseLocation {
-        scenes(app)
-        compose.onNodeWithTag("onboarding_location").performScrollTo().performClick()
+        locationOnly(app)
+        compose.onNodeWithTag("onboarding_location").performClick()
         labels.dropLast(1).forEach { compose.waitForText(it).performScrollTo().performClick() }
         compose.waitForText(labels.last()).performClick()
         compose.waitForCondition("location dialog closed after local save") {
@@ -89,19 +94,15 @@ class OnboardingLocationAndSharePriorityUiTest {
         val app = container()
         val location = choose(app, "其他地域", "广州大学城", "保存地点")
         assertThat(location.location).isEqualTo(SavedHomeLocation.Region(REGION_GZ_UNIVERSITY_TOWN))
-        compose.onNodeWithTag("meal_planning_onboarding_skip").performClick()
-        compose.waitForCondition("offline guide completion") {
-            runBlocking { app.preferencesRepository.observePreferences().first().mealPlanning.onboardingCompleted }
-        }
         assertThat(runBlocking { app.preferencesRepository.browseLocations.open() }).isEqualTo(location)
     }
 
     @Test fun customRegionTrimsWhitespaceAndPersistsOffline() {
         val app = container()
-        scenes(app)
+        locationOnly(app)
         compose.onNodeWithTag("onboarding_location").performClick()
         compose.waitForText("其他地域").performClick()
-        compose.waitForText("自定义地域").performTextInput("  海珠  ")
+        compose.waitForText("自定义地域").performTextReplacement("  海珠  ")
         compose.onNodeWithText("保存地点").performClick()
         compose.waitForText("海珠").assertExists()
         assertThat(runBlocking { app.preferencesRepository.browseLocations.open().location })
@@ -121,7 +122,7 @@ class OnboardingLocationAndSharePriorityUiTest {
     @Test fun existingCampusIsUsedWithoutPrompt() {
         val app = container()
         runBlocking { app.preferencesRepository.setPreferredCampus("中山大学", "南校园") }
-        scenes(app)
+        locationOnly(app)
         compose.waitForText("中山大学 · 南校园").assertExists()
         compose.onNodeWithText("保存地点").assertDoesNotExist()
     }

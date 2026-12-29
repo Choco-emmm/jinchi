@@ -52,14 +52,14 @@ class DeliveryReliabilityS626Test {
 
     @Test
     fun deliveryWindowStopsTwoHoursAfterEtaAndExtendsOnDelay() {
-        val lunch = activity(pickupAt = at(12, 0))
-        val base = lunch.deliveryWindow(emptyList(), zone)!!
-        assertThat(at(13, 59) in base).isTrue()
-        assertThat(at(14, 0) in base).isFalse()
+        val dinner = activity(mealSlot = CampusMealSlot.DINNER, pickupAt = at(17, 0))
+        val base = dinner.deliveryWindow(emptyList(), zone)!!
+        assertThat(at(18, 59) in base).isTrue()
+        assertThat(at(19, 0) in base).isFalse()
 
         val delayEvent = DeliveryEvent(
             id = "e1",
-            activityId = lunch.id,
+            activityId = dinner.id,
             stage = DeliveryStage.DELAYED,
             pointId = null,
             matchedAlias = null,
@@ -67,12 +67,12 @@ class DeliveryReliabilityS626Test {
             evidenceKind = DeliveryEvidenceKind.TEXT,
             detail = "配送延迟30分钟",
             sourceKey = null,
-            recordedAtEpochMillis = at(11, 50),
+            recordedAtEpochMillis = at(16, 50),
         )
-        val extended = lunch.deliveryWindow(listOf(delayEvent), zone)!!
-        assertThat(extended.eta).isEqualTo(at(12, 30))
-        assertThat(at(14, 29) in extended).isTrue()
-        assertThat(at(14, 30) in extended).isFalse()
+        val extended = dinner.deliveryWindow(listOf(delayEvent), zone)!!
+        assertThat(extended.eta).isEqualTo(at(17, 30))
+        assertThat(at(19, 29) in extended).isTrue()
+        assertThat(at(19, 30) in extended).isFalse()
     }
 
     @Test

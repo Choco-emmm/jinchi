@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -118,12 +119,18 @@ private suspend fun <T> posterAttempt(block: suspend () -> T): T? = try {
     null
 }
 
-internal fun posterIntent(context: Context, preview: Bitmap): Intent {
+internal fun posterIntent(
+    context: Context,
+    preview: Bitmap,
+    uriProvider: (Context, File) -> Uri = { ctx, file ->
+        FileProvider.getUriForFile(ctx, ctx.packageName + ".posters", file)
+    },
+): Intent {
     val directory = File(context.cacheDir, "share-posters")
     directory.mkdirs()
     val file = File.createTempFile("journal-", ".png", directory)
     file.outputStream().use { check(preview.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-    val uri = FileProvider.getUriForFile(context, context.packageName + ".posters", file)
+    val uri = uriProvider(context, file)
     return Intent(Intent.ACTION_SEND).apply {
         type = "image/png"
         putExtra(Intent.EXTRA_STREAM, uri)

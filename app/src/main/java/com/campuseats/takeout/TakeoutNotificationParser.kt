@@ -70,6 +70,11 @@ object TakeoutNotificationParser {
         "订单已送达", "商品已送达", "已送达", "送达了", "已送到", "已到达", "已送至",
     )
 
+    /** 等待支付 / 等待接单：未进入履约态，避免误命中「商家接单」或「自动取消」子串。 */
+    private val pendingWaitKeywords = listOf(
+        "等待支付", "待支付", "等待商家接单", "待接单",
+    )
+
     private val acceptedKeywords = listOf(
         "商家已接单", "已接单", "接单成功", "商家接单", "商家备餐中", "备餐中", "商家已出餐",
     )
@@ -77,11 +82,12 @@ object TakeoutNotificationParser {
     private val inTransitKeywords = listOf(
         "配送中", "骑手已出发", "正在配送", "骑手接单", "骑手已接单", "骑手取餐中", "配送进行中",
         "骑手正在送餐", "骑手送餐中", "正在送餐", "骑手已到店", "骑手正在赶往商家", "骑手赶往商家",
-        "为您继续配送", "继续配送", "商品配送中",
+        "为您继续配送", "继续配送", "商品配送中", "已经送出", "已送出",
     )
 
     private val orderIdRegex = Regex("(?:订单号|订单编号|订单#|订单)\\s*[:：]?\\s*([0-9]{6,})")
     private val bodyMerchantFromPickupRegex = Regex("您的商品已从\\s*(.+?)\\s*取到")
+    private val bodyMerchantFromTaobaoRegex = Regex("(?:你|您)的\\s*(.+?)\\s*订单(?:已经|已)(?:送出|送达|接单|取消)")
 
     /** 剔除高敏取餐凭证，防止被误当作外卖放置点提取。 */
     private val credentialStripRegex = Regex(
@@ -103,7 +109,7 @@ object TakeoutNotificationParser {
     private val noisePrefixesByPlatform: Map<ChannelPlatform, List<String>> = mapOf(
         ChannelPlatform.MEITUAN to listOf("【美团外卖】", "美团外卖", "【美团】", "美团"),
         ChannelPlatform.TAOBAO_SHANGOU to listOf(
-            "【淘宝闪购】", "淘宝闪购", "【闪购】", "闪购", "【淘宝】", "淘宝",
+            "【订单物流】", "【淘宝闪购】", "淘宝闪购", "【闪购】", "闪购", "【淘宝】", "淘宝",
         ),
     )
 
@@ -116,6 +122,7 @@ object TakeoutNotificationParser {
         "商品已送达", "商品配送中", "骑手已取到", "取到商品", "预计",
         "骑手正在送餐", "骑手送餐中", "正在送餐", "骑手已到店", "骑手赶往商家", "继续配送",
         "骑手变更", "更换骑手", "骑手改派", "配送员变更", "骑手转单",
+        "订单通知", "订单物流",
     )
 
     fun classify(
@@ -139,9 +146,13 @@ object TakeoutNotificationParser {
         val isRiderPickup = riderPickupKeywords.any { body.contains(it) }
         val hasCompletedDrop = !isProspective && droppedKeywords.any { body.contains(it) }
         val hasDelivered = !isProspective && deliveredKeywords.any { body.contains(it) }
+        val hasFullCancelled = !isPartialRefund && fullCancelledKeywords.any { body.contains(it) }
+        if (pendingWaitKeywords.any { body.contains(it) } && !hasCompletedDrop && !hasDelivered && !hasFullCancelled) {
+            return TakeoutParsedSignal(TakeoutSignalKind.UNKNOWN, orderId, null, null, platform)
+        }
 
         val kind = when {
-            !isPartialRefund && fullCancelledKeywords.any { body.contains(it) } ->
+            hasFullCancelled ->
                 TakeoutSignalKind.CANCELLED
             isRiderPickup ->
                 TakeoutSignalKind.DELIVERY_IN_TRANSIT
@@ -170,6 +181,8 @@ object TakeoutNotificationParser {
         }
         val merchant = cleanMerchant(title, platform)
             ?: text?.let { bodyMerchantFromPickupRegex.find(it)?.groupValues?.get(1) }
+                ?.let { cleanMerchant(it, platform) }
+            ?: text?.let { bodyMerchantFromTaobaoRegex.find(it)?.groupValues?.get(1) }
                 ?.let { cleanMerchant(it, platform) }
         return TakeoutParsedSignal(kind, orderId, merchant, pickup, platform)
     }

@@ -622,19 +622,26 @@ internal fun OnboardingLocation(store: BrowseLocationStore) {
         }
     }
     AlertDialog(
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.fillMaxWidth(0.92f),
         onDismissRequest = { if (!saving) editing = false },
         title = { Text("在哪里找食单？") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 Text("跳过后只看不限地点的食单，之后可在发现页补选。")
                 TextButton(onClick = { mode = SCOPE_SINGLE_CAMPUS }) { Text("学校 + 具体校区") }
                 TextButton(onClick = { mode = SCOPE_REGION }) { Text("其他地域") }
                 when (mode) {
                     SCOPE_SINGLE_CAMPUS -> {
                         OutlinedTextField(school, { school = it; campus = "" }, singleLine = true,
-                            label = { Text("学校") })
+                            label = { Text("学校") }, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(campus, { campus = it }, singleLine = true,
-                            label = { Text("具体校区") })
+                            label = { Text("具体校区") }, modifier = Modifier.fillMaxWidth())
                         if (school.trim() in GuangzhouUniversityTown.schools) {
                             val choices = listOf(UNIVERSITY_TOWN_CAMPUS) +
                                 GuangzhouUniversityTown.otherCampuses[school.trim()].orEmpty()
@@ -648,7 +655,8 @@ internal fun OnboardingLocation(store: BrowseLocationStore) {
                         }
                     }
                     SCOPE_REGION -> {
-                        OutlinedTextField(region, { region = it }, singleLine = true, label = { Text("自定义地域") })
+                        OutlinedTextField(region, { region = it }, singleLine = true,
+                            label = { Text("自定义地域") }, modifier = Modifier.fillMaxWidth())
                         TextButton(onClick = { region = "广州大学城" }) { Text("广州大学城") }
                     }
                 }

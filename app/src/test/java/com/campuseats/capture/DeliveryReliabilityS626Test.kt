@@ -18,6 +18,7 @@ import com.campuseats.parser.ParseMode
 import com.campuseats.parser.TriggerAttachmentKind
 import com.campuseats.parser.WatchSourceType
 import com.campuseats.storage.BoundSourceMatch
+import com.campuseats.storage.CaptureLeadRepository
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.ChannelEntryDraft
 import com.campuseats.storage.ChannelPlatform
