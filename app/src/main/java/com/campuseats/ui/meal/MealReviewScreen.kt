@@ -1,5 +1,6 @@
 package com.campuseats.ui.meal
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,6 +29,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +87,12 @@ fun MealReviewScreen(
             orders = orders,
             pantry = pantry,
         )
+    }
+
+    var previewOpen by remember(period) { mutableStateOf(false) }
+    val canShare = period != ReviewPeriod.YEAR && summary.hasData
+    if (previewOpen && canShare) {
+        JournalLongPosterDialog(summary, hideAmounts, onDismiss = { previewOpen = false })
     }
 
     Scaffold(
@@ -143,7 +154,7 @@ fun MealReviewScreen(
             }
 
             item {
-                ReviewJournalHighlightCard(summary)
+                ReviewJournalHighlightCard(summary, if (canShare) ({ previewOpen = true }) else null)
             }
 
             item {
@@ -286,8 +297,10 @@ private fun ReviewSummaryCard(summary: ReviewSummary, hideAmounts: Boolean) {
 }
 
 @Composable
-private fun ReviewJournalHighlightCard(summary: ReviewSummary) {
-    if (summary.newMerchants.isEmpty() && summary.depletedPantryCount == 0 && summary.factComment == null) return
+private fun ReviewJournalHighlightCard(summary: ReviewSummary, onPreview: (() -> Unit)?) {
+    if (onPreview == null && summary.newMerchants.isEmpty() &&
+        summary.depletedPantryCount == 0 && summary.factComment == null
+    ) return
 
     JinchiCard(
         modifier = Modifier
@@ -298,11 +311,22 @@ private fun ReviewJournalHighlightCard(summary: ReviewSummary) {
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = "${summary.period.label}饮食手账",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onPreview != null) {
+                    Canvas(Modifier.size(40.dp)) {
+                        scale(size.width / 180f, pivot = Offset.Zero) {
+                            drawIntoCanvas { JournalLongPosterRenderer.drawBowl(it.nativeCanvas) }
+                        }
+                    }
+                }
+                Text(summary.journalTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            }
+            if (onPreview != null) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = onPreview,
+                    modifier = Modifier.fillMaxWidth().testTag("journal_open"),
+                ) { Text("预览分享长图") }
+            }
             if (summary.newMerchants.isNotEmpty()) {
                 ReviewHighlightRow(
                     label = "新发现的店",
