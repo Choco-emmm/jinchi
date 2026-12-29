@@ -245,13 +245,13 @@ internal fun FavoriteTargets(
                 label = { Text("推荐语（仅修改草稿）") })
         }
         val ready = !busy && (initialReason == null || reason.isNotBlank())
-            if (creating) {
-                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("favorite_new_list"),
-                    singleLine = true, enabled = !busy, label = { Text("食单名称") })
-                Button({ add(null) }, Modifier.fillMaxWidth().testTag("favorite_add_confirm"), enabled = ready && name.isNotBlank()) {
-                    Text("新建并加入")
-                }
-            } else {
+        if (creating) {
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("favorite_new_list"),
+                singleLine = true, enabled = !busy, label = { Text("食单名称") })
+            Button({ add(null) }, Modifier.fillMaxWidth().testTag("favorite_add_confirm"), enabled = ready && name.isNotBlank()) {
+                Text("新建并加入")
+            }
+        } else {
                 if (targets.isEmpty()) Text("还没有食单，点右上角新建一份")
                 targets.forEach { draft ->
                 val included = initialReason == null && selection.all { draft.containsFavorite(it) }

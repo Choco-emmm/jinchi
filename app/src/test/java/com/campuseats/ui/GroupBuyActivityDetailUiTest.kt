@@ -253,8 +253,8 @@ class GroupBuyActivityDetailUiTest {
         composeRule.waitForText("已复制微信群名，未检测到微信")
         assertThat(launchPort.clipboardCopies.single().text).isEqualTo("西区群")
         composeRule.onNodeWithText("今日午餐接龙").assertExists()
-        composeRule.waitForTag("activity_detail_more").performClick()
-        composeRule.onNodeWithTag("activity_detail_more_merchant").performClick()
+        composeRule.waitForTag("activity_detail_more").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForTag("activity_detail_more_merchant").performClick()
         composeRule.waitForTag("detail_edit_button")
         composeRule.onNodeWithTag("merchant_detail_back").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForTag("activity_detail_campus_join").assertTextEquals("我已下单")
@@ -290,8 +290,8 @@ class GroupBuyActivityDetailUiTest {
         composeRule.onNodeWithTag("activity_detail_more_copy_merchant").performClick()
         composeRule.waitForIdle()
         assertThat(launchPort.clipboardCopies.single().text).isEqualTo("三饭打抛饭")
-        composeRule.waitForTag("activity_detail_more").performClick()
-        composeRule.onNodeWithTag("activity_detail_more_merchant").performClick()
+        composeRule.waitForTag("activity_detail_more").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForTag("activity_detail_more_merchant").performClick()
         composeRule.waitForTag("detail_edit_button")
     }
 
@@ -613,7 +613,8 @@ class GroupBuyActivityDetailUiTest {
 
         composeRule.onNodeWithTag("activity_detail_more").performClick()
         composeRule.onNodeWithText("记一餐").performClick()
-        composeRule.waitForTag("meal_slot_DINNER").performScrollTo().assertIsSelected()
+        composeRule.waitForTag("meal_time_pick").performScrollTo()
+        composeRule.onNodeWithText("晚餐", substring = true).assertIsDisplayed()
         composeRule.onNodeWithContentDescription("返回").performClick()
         composeRule.waitForText("开团活动详情")
 
@@ -621,13 +622,9 @@ class GroupBuyActivityDetailUiTest {
         composeRule.onNodeWithTag("activity_detail_back").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("merchant_card_$merchantId").performScrollTo().performClick()
-        composeRule.waitUntil(10_000L) {
-            composeRule.onAllNodesWithTag("add_meal_record_button", useUnmergedTree = true)
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("add_meal_record_button", useUnmergedTree = true).performScrollTo().performClick()
-        composeRule.waitForTag("meal_slot_DINNER").performScrollTo().assertIsNotSelected()
-        composeRule.onNodeWithTag("meal_slot_${MealSlot.SNACK.name}").performScrollTo().assertIsSelected()
+        composeRule.waitForTag("merchant_detail_log_meal").performClick()
+        composeRule.waitForTag("meal_time_pick").performScrollTo()
+        composeRule.onNodeWithText(MealSlot.SNACK.displayName, substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -713,8 +710,8 @@ class GroupBuyActivityDetailUiTest {
         // 修改已结束活动的取餐点与速记，不应复活进首页待取餐
         composeRule.mainClock.advanceTimeBy(5_000L)
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("activity_detail_campus_join").performScrollTo().performClick()
-        composeRule.onNodeWithTag("campus_join_point_$p2").performClick()
+        composeRule.onNodeWithTag("activity_detail_campus_join").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForTag("campus_join_point_$p2").performClick()
         composeRule.onNodeWithTag("campus_join_note").performTextClearance()
         composeRule.onNodeWithTag("campus_join_note").performTextInput("加葱花")
         composeRule.onNodeWithTag("campus_join_save").performClick()

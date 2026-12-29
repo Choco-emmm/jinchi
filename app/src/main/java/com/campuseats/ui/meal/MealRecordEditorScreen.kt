@@ -356,11 +356,11 @@ fun MealRecordEditorScreen(
     var importing by remember(baseKey) { mutableStateOf(false) }
     fun saveMeal() {
         if (importing) return
-            if ((eatenAt ?: nowEpochMillis) > nowEpochMillis) {
-                future = true
-                showDateTimePicker = true
-                return
-            }
+        if ((eatenAt ?: nowEpochMillis) > nowEpochMillis) {
+            future = true
+            showDateTimePicker = true
+            return
+        }
         commitDraft()
         val cents = if (priceText.isBlank()) null else Money.parseYuanToCents(priceText)
         if (priceText.isNotBlank() && cents == null) {
