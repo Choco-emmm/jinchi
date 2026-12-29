@@ -1,5 +1,18 @@
 package com.campuseats.ui.lists
 
+import com.campuseats.campus.AuthorWork
+import com.campuseats.campus.WorkComparison
+import com.campuseats.campus.WorkVersion
+import com.campuseats.campus.RestorePart
+import com.campuseats.campus.authorTakedown
+import com.campuseats.campus.takedownLabel
+import com.campuseats.campus.merchantDiff
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -116,6 +129,7 @@ fun MyFoodListsScreen(
     importedCount: Int = 0,
     pendingCount: Int = 0,
     favoritesContent: (@Composable () -> Unit)? = null,
+    workActions: (@Composable (AuthorWork) -> Unit)? = null,
 ) {
     var quickCreateOpen by remember { mutableStateOf(false) }
     var showFavorites by remember { mutableStateOf(false) }
@@ -321,6 +335,7 @@ fun MyFoodListsScreen(
                                 onClick = { onOpenItem(item) },
                                 onOpenStatus = onOpenStatus?.let { handler -> { handler(item) } },
                                 onOpenMerge = onOpenMerge,
+                                workActions = workActions,
                                 ink = ink,
                                 muted = muted,
                             )
@@ -498,12 +513,172 @@ private fun RecordRow(label: String, tag: String, ink: Color, muted: Color, onCl
 }
 
 @Composable
+internal fun WorkActions(
+    work: AuthorWork,
+    versions: suspend () -> List<WorkVersion>,
+    compare: suspend (Int) -> WorkComparison,
+    onRestore: suspend (WorkComparison, Set<RestorePart>) -> Unit,
+    onResubmit: () -> Unit,
+    onTakeDown: suspend () -> Unit,
+    onError: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var menu by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var takingDown by remember { mutableStateOf(false) }
+    var history by remember { mutableStateOf<List<WorkVersion>?>(null) }
+    var comparison by remember { mutableStateOf<WorkComparison?>(null) }
+    var parts by remember { mutableStateOf(RestorePart.values().toSet()) }
+    var confirming by remember { mutableStateOf(false) }
+    fun request(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                action()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                onError()
+            } finally {
+                busy = false
+            }
+        }
+    }
+    Box {
+        TextButton(onClick = { menu = true }, enabled = !busy, contentPadding = PaddingValues(0.dp)) {
+            Text("更多")
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            work.takedownLabel?.let { label ->
+                Text("$label · ${work.removalReason.ifBlank { work.reason }}", Modifier.padding(12.dp))
+                Text(work.nextStep, Modifier.padding(horizontal = 12.dp))
+            }
+            DropdownMenuItem(text = { Text("历史版本") }, onClick = {
+                menu = false
+                request { history = versions() }
+            })
+            if (work.takedownLabel == null) {
+                DropdownMenuItem(text = { Text("自行下架") }, onClick = { menu = false; takingDown = true })
+            } else if (work.authorTakedown && work.status != "pending") {
+                DropdownMenuItem(text = { Text("核对并重新投稿") }, onClick = { menu = false; onResubmit() })
+            }
+        }
+    }
+    if (takingDown) AlertDialog(
+        onDismissRequest = { takingDown = false },
+        title = { Text("确认自行下架？") },
+        text = { Text("《${work.content.name}》将从公开目录移除，待审修订也会撤回。作者内容和本机草稿保留，再次公开需重新投稿审核。") },
+        confirmButton = { Button(onClick = { takingDown = false; request(onTakeDown) }) { Text("确认下架") } },
+        dismissButton = { TextButton(onClick = { takingDown = false }) { Text("取消") } },
+    )
+    history?.let { rows ->
+        val selected = comparison
+        fun close() {
+            if (!busy) {
+                history = null
+                comparison = null
+                confirming = false
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { close() },
+            title = { Text(if (confirming) "新建待核对修订草稿？" else "历史版本") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (selected == null) {
+                        if (rows.isEmpty()) Text("暂无历史版本")
+                        rows.forEach { row ->
+                            val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(row.published * 1000))
+                            TextButton(enabled = !busy, onClick = {
+                                request {
+                                    comparison = compare(row.version)
+                                    parts = RestorePart.values().toSet()
+                                }
+                            }) { Text("第 ${row.version} 版 · $date\n${row.summary}") }
+                        }
+                    } else if (confirming) {
+                        Text("恢复第 ${selected.snapshot.contentVersion} 版的${parts.joinToString("、") { it.label }}。原草稿和未提交修改保留。核对后仍需手动投稿审核。")
+                    } else {
+                        val snapshot = selected.snapshot
+                        Text("当前内容 → 第 ${snapshot.contentVersion} 版 · ${snapshot.content.name}")
+                        Text(snapshot.content.note)
+                        val changes = selected.merchantDiff()
+                        Text("商家新增 ${changes.added.size} 家，移除 ${changes.removed.size} 家，修改 ${changes.modified.size} 家")
+                        val names = (selected.current.entryIds.zip(selected.current.content.merchants) +
+                            snapshot.entryIds.zip(snapshot.content.merchants)).toMap()
+                        fun describe(path: String): String {
+                            val id = path.split('.').getOrNull(1)
+                            val name = id?.let { names[it]?.name }
+                            val label = when (path.substringAfterLast('.')) {
+                                "phone" -> "电话"
+                                "wechatId" -> "微信号"
+                                "joinInstructions" -> "加入说明"
+                                "contacts" -> "联系方式"
+                                "name" -> "名称"
+                                "note" -> "说明"
+                                "ruleNote" -> "规则说明"
+                                "pickupPoints" -> "取餐点"
+                                "merchantOrder" -> "商家顺序"
+                                "admin_takedown" -> "管理员下架"
+                                "recommendations" -> "推荐"
+                                "entryOrder" -> "条目排序"
+                                "sections" -> "章节"
+                                "themes" -> "主题"
+                                "cover" -> "封面"
+                                else -> path.substringAfterLast('.')
+                            }
+                            return if (name == null) label else "$name · $label"
+                        }
+                        with(selected.diff) {
+                            listOf("新增" to added, "移除" to removed, "修改" to modified, "受限（不可恢复）" to restricted)
+                                .forEach { (label, fields) ->
+                                    Text("$label · " + fields.joinToString("、") { describe(it) }.ifBlank { "无" })
+                                }
+                        }
+                        if (selected.current.takedownLabel == null || selected.current.authorTakedown) {
+                            Text("默认整份恢复，取消勾选可部分恢复")
+                            RestorePart.values().forEach { part ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(part in parts, onCheckedChange = {
+                                        parts = if (it) parts + part else parts - part
+                                    })
+                                    Text(part.label)
+                                }
+                            }
+                        } else Text("管理员下架 · 请联系管理员复核")
+                    }
+                }
+            },
+            confirmButton = {
+                if (selected != null && (selected.current.takedownLabel == null || selected.current.authorTakedown)) {
+                    Button(enabled = parts.isNotEmpty() && !busy, onClick = {
+                        if (!confirming) confirming = true else request {
+                            onRestore(selected, parts)
+                            confirming = false
+                            comparison = null
+                            history = null
+                        }
+                    }) { Text(if (confirming) "确认新建草稿" else "恢复到草稿") }
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = {
+                    if (confirming) confirming = false else if (selected != null) comparison = null else close()
+                }) { Text(if (selected == null) "关闭" else "返回") }
+            },
+        )
+    }
+}
+
+@Composable
 private fun MyFoodListGridCard(
     item: MyFoodListItem,
     modifier: Modifier = Modifier,
     busy: Boolean,
     onClick: () -> Unit,
     onOpenStatus: (() -> Unit)? = null,
+    workActions: (@Composable (AuthorWork) -> Unit)? = null,
     onOpenMerge: (CampusListDraft, CatalogWork) -> Unit,
     ink: Color,
     muted: Color,
@@ -566,7 +741,9 @@ private fun MyFoodListGridCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (item.status != MyFoodListStatus.PRIVATE) StatusPill(status = item.status)
+            val removal = item.work?.takedownLabel
+            if (removal != null) Text(removal, style = MaterialTheme.typography.labelSmall)
+            else if (item.status != MyFoodListStatus.PRIVATE) StatusPill(status = item.status)
         }
         item.statusNote?.let { note ->
             Text(
@@ -585,7 +762,7 @@ private fun MyFoodListGridCard(
             if (onOpenStatus != null && item.work != null) {
                 val statusActionLabel = when (item.status) {
                     MyFoodListStatus.PENDING_REVIEW -> "查看进度"
-                    MyFoodListStatus.NEEDS_CHANGES -> "退回原因"
+                    MyFoodListStatus.NEEDS_CHANGES -> if (item.work.status == "removed") "下架详情" else "退回原因"
                     else -> "发布状态"
                 }
                 TextButton(
@@ -597,6 +774,7 @@ private fun MyFoodListGridCard(
                     Text(statusActionLabel, style = MaterialTheme.typography.labelSmall)
                 }
             }
+            item.work?.takeIf { it.contentVersion > 0 }?.let { workActions?.invoke(it) }
             val d = item.draft
             val sourceWork = item.sourceWork
             if (item.hasSourceUpdate && d != null && sourceWork != null && d.sourceBaseline != null) {

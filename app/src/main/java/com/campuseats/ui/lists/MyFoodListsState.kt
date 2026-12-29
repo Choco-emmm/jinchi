@@ -49,7 +49,7 @@ fun newPrivateDraft(name: String, owner: String? = null): CampusListDraft = Camp
  *
  * - 同一份已发布作品若存在本机修订草稿，只输出一条合并项，不重复展示。
  * - 同名但不同 `id` 的作品或草稿各自保留，不会误合并。
- * - 仅保留 `owner == null || owner == ownerId` 的本机草稿与未下架作品。
+ * - 历史恢复稿独立显示；带下架来源的作品保留管理入口。
  */
 fun mergeMyFoodLists(
     drafts: List<CampusListDraft>,
@@ -58,7 +58,7 @@ fun mergeMyFoodLists(
     catalogWorks: List<CatalogWork> = emptyList(),
 ): List<MyFoodListItem> {
     val visibleDrafts = drafts.filter { it.owner == null || it.owner == ownerId }
-    val visibleWorks = works.filter { it.status != "removed" }
+    val visibleWorks = works.filter { it.status != "removed" || it.removedBy != null }
     val catalogById = catalogWorks.associateBy { it.id }
 
     val draftsByWorkId = visibleDrafts
@@ -70,10 +70,10 @@ fun mergeMyFoodLists(
 
     for (work in visibleWorks) {
         matchedWorkIds += work.id
-        val localDraft = draftsByWorkId[work.id]?.firstOrNull()
+        val localDraft = draftsByWorkId[work.id]?.firstOrNull { it.restoredFromVersion == null }
         val status = when {
             work.status == "pending" -> MyFoodListStatus.PENDING_REVIEW
-            work.status == "returned" -> MyFoodListStatus.NEEDS_CHANGES
+            work.status == "returned" || work.status == "removed" -> MyFoodListStatus.NEEDS_CHANGES
             localDraft != null -> MyFoodListStatus.UNSUBMITTED_CHANGES
             else -> MyFoodListStatus.PUBLISHED
         }
@@ -126,7 +126,7 @@ fun mergeMyFoodLists(
 
     for (draft in visibleDrafts) {
         val workId = draft.workId
-        if (!workId.isNullOrBlank() && workId in matchedWorkIds) continue
+        if (draft.restoredFromVersion == null && !workId.isNullOrBlank() && workId in matchedWorkIds) continue
         val isUnsubmittedRevision = !workId.isNullOrBlank() && draft.baseVersion > 0
         val status = if (isUnsubmittedRevision) {
             MyFoodListStatus.UNSUBMITTED_CHANGES
@@ -142,6 +142,7 @@ fun mergeMyFoodLists(
         )
         val sourceWork = draft.sourceWorkId?.let { catalogById[it] }
         val statusNote = when {
+            draft.restoredFromVersion != null -> "来自第 ${draft.restoredFromVersion} 版 · 待核对修订草稿"
             isUnsubmittedRevision -> "基于第 ${draft.baseVersion} 版的本机修订"
             draft.sourceWorkId != null && draft.sourceVersion > 0 && sourceWork != null &&
                 sourceWork.contentVersion > draft.sourceVersion ->

@@ -182,6 +182,9 @@ data class AuthorWork(
     val contentVersion: Int,
     val content: Submission,
     val entryIds: List<String>,
+    @kotlinx.serialization.SerialName("removed_by") val removedBy: String? = null,
+    val removalReason: String = "",
+    val nextStep: String = "",
 ) {
     fun correction(owner: String): CampusListDraft {
         val sources = entryIds.zip(content.merchants).mapIndexedNotNull { index, (entryId, _) ->
@@ -271,7 +274,8 @@ data class ContactRestrictionsInfo(
     val emailNotifications: Boolean = true,
 )
 
-private val wire = Json { ignoreUnknownKeys = true }
+internal val publicationWire = Json { ignoreUnknownKeys = true }
+private val wire = publicationWire
 
 suspend fun AuthorAccount.works(owner: String): List<AuthorWork> =
     wire.decodeFromJsonElement(post(owner, "works/mine", buildJsonObject {}).getValue("works"))
@@ -296,6 +300,7 @@ suspend fun AuthorAccount.submit(owner: String, draft: CampusListDraft, content:
     return wire.decodeFromJsonElement(post(owner, "works/submit", buildJsonObject {
         draft.workId?.let { put("id", it) }
         if (draft.baseVersion > 0) {
+            if (draft.restoredFromVersion != null) put("requireReview", true)
             put("baseVersion", draft.baseVersion)
             put("entryIds", wire.encodeToJsonElement(draft.orderedMerchantKeys().map { draft.entryIds[it] }))
         }

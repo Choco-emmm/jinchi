@@ -1,5 +1,7 @@
 package com.campuseats.ui.lists
 
+import com.campuseats.campus.authorTakedown
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -193,7 +195,8 @@ fun PublishFoodListScreen(
         mapWorkToPublishStatus(draft, activeWork)
     }
 
-    val reviewLocked = activeWork?.status == "pending" || activeWork?.status == "removed"
+    val reviewLocked = activeWork?.status == "pending" ||
+        (activeWork?.status == "removed" && activeWork?.authorTakedown != true)
     val ownerMismatch = author != null && draft.owner != null && author?.id != draft.owner
     val canSubmit = !busy && !reviewLocked && !ownerMismatch &&
         (checklist.canSubmit || (author == null && checklist.blockers.all { it.id == "req_author" }))
@@ -727,7 +730,9 @@ fun PublishFoodListScreen(
                             busy -> "提交中…"
                             ownerMismatch -> "请使用原作者账号"
                             activeWork?.status == "pending" -> "审核中，请勿重复提交"
+                            activeWork?.authorTakedown == true -> "重新投稿审核"
                             activeWork?.status == "removed" -> "已下架，暂不可提交"
+                            draft.restoredFromVersion != null -> "确认提交恢复稿审核"
                             author == null -> "邮箱登录后核对投稿"
                             activeWork?.status == "returned" -> "重新提交审核"
                             draft.baseVersion > 0 -> "提交公开修订"

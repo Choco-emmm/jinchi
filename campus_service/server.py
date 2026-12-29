@@ -186,6 +186,10 @@ class Request:
             return locations.suggest(self.db, self.author()["id"], data, self.now)
         if route == "locations/mine":
             return locations.mine(self.db, self.author()["id"])
+        if route == "works/versions":
+            return publication.versions(self.db, self.author()["id"], data)
+        if route == "works/takedown":
+            return publication.takedown(self.db, self.author()["id"], data, self.now)
         if route == "works/version":
             return publication.version(self.db, self.author()["id"], data)
         if route == "works/submit":

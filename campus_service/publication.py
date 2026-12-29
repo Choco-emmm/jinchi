@@ -27,9 +27,16 @@ CREATE TABLE IF NOT EXISTS release_contacts (
     FOREIGN KEY(work_id,version) REFERENCES releases(work_id,version)
 );
 CREATE INDEX IF NOT EXISTS release_contacts_ref ON release_contacts(field,ref);
-CREATE VIEW IF NOT EXISTS published AS
+CREATE TABLE IF NOT EXISTS work_takedowns (
+    work_id TEXT PRIMARY KEY REFERENCES works, removed_by TEXT NOT NULL, reason TEXT NOT NULL
+);
+INSERT OR IGNORE INTO work_takedowns
+    SELECT id,'admin_takedown',reason FROM works WHERE status='removed';
+DROP VIEW IF EXISTS published;
+CREATE VIEW published AS
     SELECT releases.* FROM releases JOIN works ON works.id=releases.work_id
-    WHERE works.version=releases.version AND works.status!='removed';
+    WHERE works.version=releases.version AND works.status!='removed'
+    AND NOT EXISTS (SELECT 1 FROM work_takedowns WHERE work_id=works.id);
 """
 
 
@@ -144,12 +151,19 @@ def shareable_content(content):
     return dict(content, merchants=[shareable_merchant(m, keys) for m in content["merchants"]])
 
 
-def work(row, admin=False, db=None):
+def work(row, admin=False, db=None, *, raw=False):
     result = dict(id=row["id"], reviewToken=review_token(row), status=row["status"], reason=row["reason"], updated=row["updated"],
                 contentVersion=row["version"], content=shareable_content(json.loads(row["content"])),
                 entryIds=json.loads(row["entries"]))
     if db is not None:
         result["importCount"] = import_count(db, row["id"])
+        if not admin and not raw:
+            result["content"] = filter_disabled_content(result["content"], disabled_refs(db))
+        removal = takedown_info(db, row["id"])
+        if removal:
+            result.update(removed_by=removal["removed_by"], removalReason=removal["reason"],
+                          nextStep="等待审核" if row["status"] == "pending" else
+                          "重新投稿审核" if removal["removed_by"] == "author_takedown" else "联系管理员复核")
     if admin and (review := contact_review(result["entryIds"], result["content"])):
         result["contactReview"] = review
     return result
@@ -403,16 +417,84 @@ def validate(content):
                 check(type(value) is int and 0 <= value < 1440)
 
 
-def version(db, owner, data):
+def takedown_info(db, key):
+    return db.execute("SELECT * FROM work_takedowns WHERE work_id=?", (key,)).fetchone()
+
+
+def owned_work(db, owner, key):
+    check(isinstance(key, str))
+    row = db.execute("SELECT * FROM works WHERE id=? AND author_id=?", (key, owner)).fetchone()
+    if not row:
+        raise ApiError(404, "not_found")
+    return row
+
+
+def takedown(db, owner, data, now):
+    row = owned_work(db, owner, data["id"])
+    if (not row["version"] or row["status"] == "removed" or takedown_info(db, row["id"])
+            or data.get("baseVersion", row["version"]) != row["version"]):
+        raise ApiError(409, "stale")
+    reason = "作者自行下架"
+    db.execute("INSERT INTO work_takedowns VALUES (?,'author_takedown',?)", (row["id"], reason))
+    db.execute("UPDATE works SET status='removed',reason=?,updated=? WHERE id=?", (reason, now, row["id"]))
+    return work(owned_work(db, owner, row["id"]), db=db)
+
+
+def version(db, owner, data, *, raw=False):
     check(type(data["version"]) is int and 0 < data["version"] < 2**31)
     row = db.execute("""SELECT releases.* FROM releases JOIN works ON works.id=releases.work_id
                         WHERE work_id=? AND releases.version=? AND author_id=?""",
                      (data["id"], data["version"], owner)).fetchone()
     if not row:
         raise ApiError(404, "not_found")
+    content = shareable_content(json.loads(row["content"]))
     return dict(id=row["work_id"], status="published", reason="", updated=row["published"],
-                contentVersion=row["version"], content=shareable_content(json.loads(row["content"])),
+                contentVersion=row["version"], content=content if raw else filter_disabled_content(content, disabled_refs(db)),
                 entryIds=json.loads(row["entries"]))
+
+
+def versions(db, owner, data):
+    row = owned_work(db, owner, data["id"])
+    if "version" not in data:
+        summaries = []
+        for release in db.execute("SELECT * FROM releases WHERE work_id=? ORDER BY version DESC", (row["id"],)):
+            content = json.loads(release["content"])
+            summaries.append(dict(version=release["version"], published=release["published"],
+                                  summary=f'{content["name"]} · {len(content["merchants"])} 家商家 · '
+                                          f'{len(content.get("recommendations", []))} 条推荐'))
+        return dict(versions=summaries)
+
+    current = work(row, db=db, raw=True)
+    target = version(db, owner, data, raw=True)
+    disabled = disabled_refs(db)
+    restricted = set()
+
+    def fields_of(snapshot):
+        content = snapshot["content"]
+        for key, merchant in zip(snapshot["entryIds"], content["merchants"]):
+            for index, contact in enumerate(merchant.get("contacts", [])):
+                for field, ref in contact_refs(contact).items():
+                    if (field, ref) in disabled:
+                        restricted.add(f"merchants.{key}.contacts.{index}.{field}")
+        clean = snapshot["content"] = filter_disabled_content(content, disabled)
+        fields = {k: v for k, v in clean.items() if k not in ("merchants", "senderAppVersion")}
+        fields["merchantOrder"] = snapshot["entryIds"]
+        for key, merchant in zip(snapshot["entryIds"], clean["merchants"]):
+            fields.update({f"merchants.{key}.{k}": v for k, v in merchant.items()})
+        return fields
+
+    before, after = fields_of(current), fields_of(target)
+    if current.get("removed_by") == "admin_takedown":
+        restricted.add("admin_takedown")
+    for field in PRESERVED_RELEASE_FIELDS:
+        if before.get(field) != after.get(field):
+            restricted.add(field)
+            after.pop(field, None)
+            before.pop(field, None)
+    diff = dict(added=sorted(after.keys() - before.keys()), removed=sorted(before.keys() - after.keys()),
+                modified=sorted(k for k in before.keys() & after.keys() if before[k] != after[k]),
+                restricted=sorted(restricted))
+    return dict(current=current, snapshot=target, diff=diff)
 
 
 BULK_REVIEW_COUNT = 10
@@ -469,16 +551,21 @@ def revise(db, owner, row, data, now):
         if field in saved_content:
             content[field] = saved_content[field]
     saved_content["senderAppVersion"] = content["senderAppVersion"]
-    if row["status"] in ("published", "pending") and content == saved_content and all(
+    retry = row["status"] == "pending" or (row["status"] == "published" and data.get("requireReview") is not True)
+    if retry and content == saved_content and all(
         # A null ID on the current published version requests a new entry, even
         # when its text is identical. Retries against an older base keep the assigned ID.
         key == saved or (key is None and (row["status"] == "pending" or data.get("baseVersion") != row["version"]))
         for key, saved in zip(entries, current)
     ):
         return work(row, db=db)
-    if row["status"] not in ("published", "returned") or data.get("baseVersion") != row["version"]:
+    removal = takedown_info(db, row["id"])
+    if removal and removal["removed_by"] != "author_takedown":
         raise ApiError(409, "stale")
-    previous = version(db, owner, dict(id=row["id"], version=row["version"]))
+    if (row["status"] not in ("published", "returned") and not (removal and row["status"] == "removed")
+            or data.get("baseVersion") != row["version"]):
+        raise ApiError(409, "stale")
+    previous = version(db, owner, dict(id=row["id"], version=row["version"]), raw=True)
     known = set(previous["entryIds"]) | set(current)
     check(all(key is None or key in known for key in entries))
     entries = [key if key is not None else secrets.token_hex(16) for key in entries]
@@ -486,7 +573,7 @@ def revise(db, owner, row, data, now):
     db.execute("UPDATE works SET status='pending',reason='',updated=?,content=?,entries=? WHERE id=?",
                (now, json.dumps(content), json.dumps(entries), row["id"]))
     candidate = db.execute("SELECT * FROM works WHERE id=?", (row["id"],)).fetchone()
-    if requires_review(previous, content, entries):
+    if removal or data.get("requireReview") is True or requires_review(previous, content, entries):
         return work(candidate, db=db)
     return review(db, dict(id=row["id"], entryIds=entries, action="approve",
                            reviewedContacts=contact_review(entries, content), reviewToken=review_token(candidate)), now)
@@ -497,6 +584,10 @@ def submit(db, owner, data, now):
     validate(content)
     locations.check_region_known(db, content, check)
     content = shareable_content(content)
+    # Legacy submissions retain masked originals for successful contact appeals.
+    # A restore can never carry blocked values into the new revision.
+    if data.get("requireReview") is True:
+        content = filter_disabled_content(content, disabled_refs(db))
     entries = [secrets.token_hex(16) for _ in content["merchants"]]
     if "id" in data:
         key = data["id"]
@@ -555,9 +646,12 @@ def review(db, data, now):
             [(key, version, item["entryId"], item["index"], field, ref)
              for item in reviewed for field, ref in item["refs"].items()],
         )
+        db.execute("DELETE FROM work_takedowns WHERE work_id=? AND removed_by='author_takedown'", (key,))
     else:
         reason = data["reason"].strip()
         check(reason and len(reason) <= 500)
+        if action == "remove":
+            db.execute("INSERT OR REPLACE INTO work_takedowns VALUES (?,'admin_takedown',?)", (key, reason))
     db.execute("UPDATE works SET status=?,reason=?,updated=?,version=? WHERE id=?",
                (status, reason, now, version, key))
     return work(db.execute("SELECT * FROM works WHERE id=?", (key,)).fetchone(), db=db)

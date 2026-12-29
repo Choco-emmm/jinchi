@@ -1,5 +1,7 @@
 package com.campuseats.ui.lists
 
+import com.campuseats.campus.takedownLabel
+
 import com.campuseats.campus.AuthorWork
 import com.campuseats.campus.ContactRestriction
 import com.campuseats.campus.FeedbackItem
@@ -444,7 +446,9 @@ fun mapWorkToPublishStatus(
             contentVersion = work.contentVersion,
             title = work.content.name.ifBlank { title },
             headline = if (work.contentVersion == 0) "首次投稿审核中" else "修订稿审核中",
-            explanation = if (work.contentVersion == 0) {
+            explanation = if (work.removedBy != null) {
+                "作品仍处于下架状态，审核通过后才会重新公开。"
+            } else if (work.contentVersion == 0) {
                 FIRST_SUBMISSION_REVIEW_EXPLANATION
             } else {
                 "审核通过后将更新公开版本；审核期间原有第 ${work.contentVersion} 版仍保持公开，本机草稿也已完整保留。"
@@ -474,8 +478,8 @@ fun mapWorkToPublishStatus(
             workId = work.id,
             contentVersion = work.contentVersion,
             title = work.content.name.ifBlank { title },
-            headline = "作品已下架",
-            explanation = work.reason.trim().ifEmpty { "该作品已从公共食单下架。" },
+            headline = if (work.removedBy == null) "作品已下架" else work.takedownLabel.orEmpty(),
+            explanation = work.nextStep.ifBlank { work.reason.trim().ifEmpty { "该作品已从公共食单下架。" } },
             returnReason = work.reason.trim().ifEmpty { null },
         )
         else -> PublishStatusSummary(
