@@ -413,6 +413,10 @@ class PantryEndToEndUiTest {
         assertThat(row.initialStockQuantity).isEqualTo(10)
         assertThat(row.consumedQuantity).isEqualTo(3L)
 
+        // 网格卡片不再在右上角放「记一笔」图标；切到列表视图后从卡片操作区进入记一餐。
+        composeRule.onNodeWithTag("pantry_log_$ITEM_ID").assertDoesNotExist()
+        composeRule.waitForText("列表").performScrollTo().performClick()
+        composeRule.waitForText("网格")
         composeRule.waitForTag("pantry_log_$ITEM_ID").performScrollTo().performClick()
         composeRule.waitForTag("meal_price_input").assert(hasText(""))
         composeRule.onNodeWithTag("pantry_editor_title").assertDoesNotExist()

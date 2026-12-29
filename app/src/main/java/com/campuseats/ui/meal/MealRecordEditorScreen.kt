@@ -79,6 +79,7 @@ import com.campuseats.storage.MealSentiment
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MenuItem
 import com.campuseats.storage.MerchantProfile
+import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.SupplyMode
 import com.campuseats.ui.capture.MealCaptureScreen
 import com.campuseats.ui.capture.MealCaptureUiState
@@ -152,6 +153,16 @@ fun MealRecordEditorScreen(
     val baseChannelId = existing?.channelEntryId ?: prefill?.channelEntryId
     val baseStall = existing?.stall ?: prefill?.stall
     val basePlaceId = existing?.placeId ?: prefill?.placeId
+    // 档口仅隶属于食堂：已绑定商家必须是食堂（到店形态 + 食堂子类型或旧版食堂字段），
+    // 未绑定商家时仅在已挂靠场所的情况下展示。隐藏时仍保留 stallText 状态，保存不丢历史值。
+    val boundMerchant = selectedProfile?.merchant
+    val showStallField = if (boundMerchantId == null) {
+        basePlaceId != null
+    } else {
+        boundMerchant != null &&
+            boundMerchant.supplyMode == SupplyMode.ON_SITE &&
+            (boundMerchant.venueKind == OnSiteKind.CANTEEN || !boundMerchant.canteen.isNullOrBlank())
+    }
     val basePhotos = existing?.photoPaths ?: prefill?.photoPaths.orEmpty()
     val baseExclude = existing?.excludeFromTasteProfile ?: prefill?.excludeFromTasteProfile ?: false
     // 从截屏带入的源截图：仅在编辑器内暂存 URI，保存时按需压缩，取消则不产生本地文件。
@@ -621,16 +632,18 @@ fun MealRecordEditorScreen(
                         modifier = Modifier.testTag("meal_merchant_unbind"),
                     ) { Text("暂不绑定商家") }
                 }
-                OutlinedTextField(
-                    value = stallText,
-                    onValueChange = { stallText = it },
-                    label = { Text("档口（选填，如 泰岛蛋）") },
-                    placeholder = { Text("只记食堂时可留空") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("meal_stall_input"),
-                )
+                if (showStallField) {
+                    OutlinedTextField(
+                        value = stallText,
+                        onValueChange = { stallText = it },
+                        label = { Text("档口（选填，如 泰岛蛋）") },
+                        placeholder = { Text("只记食堂时可留空") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("meal_stall_input"),
+                    )
+                }
                 val boundChannels = selectedProfile?.channels.orEmpty()
                 if (boundChannels.isNotEmpty()) {
                     Text("渠道入口（可选）", style = MaterialTheme.typography.labelMedium)

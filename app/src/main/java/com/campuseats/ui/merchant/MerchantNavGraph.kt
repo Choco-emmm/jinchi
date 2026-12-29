@@ -48,6 +48,7 @@ import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyOrder
 import com.campuseats.storage.MealInsights
 import com.campuseats.storage.MealRecord
+import com.campuseats.storage.MenuItem
 import com.campuseats.storage.MenuItemEntry
 import com.campuseats.storage.MenuItemPriceHistory
 import com.campuseats.storage.MerchantProfile
@@ -57,11 +58,16 @@ import com.campuseats.storage.StanceSuggestion
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.WatchSource
+import com.campuseats.storage.backup.CampusListDraft
+import com.campuseats.storage.backup.ListRecommendation
+import com.campuseats.storage.backup.RecommendedDish
+import com.campuseats.storage.backup.displayTitle
 import com.campuseats.ui.AppRoutes
 import com.campuseats.ui.capture.SmartCaptureHostState
 import com.campuseats.ui.components.ChannelGuideCoordinator
 import com.campuseats.ui.eat.DailyRecommendationHost
 import com.campuseats.ui.groupbuy.SourceUpgrades
+import com.campuseats.ui.lists.formatReferencePrice
 import com.campuseats.ui.meal.MerchantRecordsSection
 import com.campuseats.ui.pantry.PantryMerchantSectionHost
 import com.campuseats.ui.pantry.PantryTrackedHost
@@ -1034,6 +1040,16 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             value = MenuItemDetailUi(entry, history, merchantName, place?.name, itemLabel, mealHistory, place, parent)
         }
         val current = state
+        val author by container.authorAccount.author.collectAsState()
+        val ownerId = author?.id
+        val availableDrafts by produceState<List<Pair<String, String>>>(
+            initialValue = emptyList(), itemId, ownerId,
+        ) {
+            value = runCatching { container.campusListDraftStore.list() }
+                .getOrDefault(emptyList())
+                .filter { it.owner == null || it.owner == ownerId }
+                .map { it.id to it.displayTitle() }
+        }
         if (current != null) {
             MenuItemDetailScreen(
                 favoriteEntry = {
@@ -1070,6 +1086,30 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                 zoneId = container.clock.zoneId(),
                 onBack = { navController.popBackStack() },
                 mealHistory = current.mealHistory,
+                availableDrafts = availableDrafts,
+                onWriteReasonToDraft = { draftId, reason ->
+                    scope.launch {
+                        val item = current.entry.item
+                        runCatching {
+                            val draft = container.campusListDraftStore.list()
+                                .firstOrNull { it.id == draftId }
+                                ?: error("食单草稿不存在")
+                            container.campusListDraftStore.save(
+                                draft.withRecommendationReason(
+                                    item = item,
+                                    merchantName = current.merchantName,
+                                    placeName = current.placeName,
+                                    reason = reason,
+                                    nowEpochMillis = container.clock.nowEpochMillis(),
+                                ),
+                            )
+                        }.onSuccess {
+                            showMessage("已写入食单草稿")
+                        }.onFailure {
+                            showMessage("写入食单草稿失败，请重试")
+                        }
+                    }
+                },
                 onSaveEdit = { draft ->
                     scope.launch {
                         runCatching {
@@ -1094,6 +1134,62 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             )
         }
     }
+}
+
+/**
+ * 把单品短评的推荐语写入食单草稿，其余字段原样保留：
+ * 1. 已存在指向该单品的独立推荐条目时，只更新它的推荐理由；
+ * 2. 草稿里的该商家条目恰好推荐了这道菜时，更新该推荐菜的理由；
+ * 3. 都没有时追加一条指向该单品的独立推荐条目（与食单编辑器批量添加同构）。
+ */
+internal fun CampusListDraft.withRecommendationReason(
+    item: MenuItem,
+    merchantName: String?,
+    placeName: String?,
+    reason: String,
+    nowEpochMillis: Long,
+): CampusListDraft {
+    val trimmedReason = reason.trim()
+    val recId = "menu-item:${item.id}"
+    val existingRec = recommendations.firstOrNull { it.sourceMenuItemId == item.id || it.id == recId }
+    if (existingRec != null) {
+        return copy(
+            recommendations = recommendations.map {
+                if (it.id == existingRec.id) it.copy(reason = trimmedReason.take(ListRecommendation.MAX_REASON)) else it
+            },
+            updatedAtEpochMillis = nowEpochMillis,
+        )
+    }
+    val merchantId = item.merchantId
+    val merchantEntry = merchants[merchantId]
+    val merchantDish = merchantEntry?.recommendedDish
+    if (merchantEntry != null && merchantDish != null &&
+        merchantDish.name.trim() == item.name.trim()
+    ) {
+        return copy(
+            merchants = merchants + (merchantId to merchantEntry.copy(
+                recommendedDish = merchantDish.copy(
+                    reason = trimmedReason.take(RecommendedDish.MAX_REASON),
+                ),
+            )),
+            updatedAtEpochMillis = nowEpochMillis,
+        )
+    }
+    val newRec = ListRecommendation(
+        id = recId,
+        kind = ListRecommendation.KIND_ITEM,
+        name = item.name.trim(),
+        merchantName = merchantName.orEmpty().trim(),
+        placeName = placeName.orEmpty().trim(),
+        priceText = formatReferencePrice(item.referencePriceCents),
+        reason = trimmedReason,
+        sourceMenuItemId = item.id,
+        sourcePlaceId = item.placeId,
+    ).normalized() ?: return this
+    return copy(
+        recommendations = recommendations + newRec,
+        updatedAtEpochMillis = nowEpochMillis,
+    )
 }
 
 internal fun NavGraphBuilder.shareImportDestination(

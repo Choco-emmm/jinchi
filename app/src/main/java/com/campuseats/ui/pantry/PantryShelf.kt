@@ -12,7 +12,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -107,14 +106,6 @@ internal fun PantryShelfItem(
                             .padding(horizontal = 6.dp, vertical = 3.dp),
                         style = MaterialTheme.typography.labelMedium, color = ChalkboardBorder,
                     )
-                } else {
-                    IconButton(onLog, Modifier.align(Alignment.TopEnd).testTag("pantry_log_$id")) {
-                        Icon(
-                            Icons.Default.Restaurant, "记一笔",
-                            Modifier.background(colors.surface, RoundedCornerShape(12.dp)).padding(5.dp).size(18.dp),
-                            tint = colors.primary,
-                        )
-                    }
                 }
             }
             Canvas(Modifier.fillMaxWidth().height(11.dp)) {

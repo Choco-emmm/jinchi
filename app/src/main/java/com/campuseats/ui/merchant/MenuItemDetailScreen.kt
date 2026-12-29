@@ -1,10 +1,13 @@
 package com.campuseats.ui.merchant
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,9 +73,12 @@ fun MenuItemDetailScreen(
     launcher: com.campuseats.core.ExternalLaunchPort? = null,
     favoriteEntry: @Composable () -> Unit = {},
     shareAction: @Composable () -> Unit = {},
+    availableDrafts: List<Pair<String, String>> = emptyList(),
+    onWriteReasonToDraft: ((draftId: String, reason: String) -> Unit)? = null,
 ) {
     var showEdit by remember(entry.item.id) { mutableStateOf(false) }
     var copyingReason by remember { mutableStateOf<String?>(null) }
+    val canWriteToDraft = availableDrafts.isNotEmpty() && onWriteReasonToDraft != null
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -279,7 +286,7 @@ fun MenuItemDetailScreen(
                                     TextButton(
                                         onClick = { copyingReason = candidate },
                                         modifier = Modifier.testTag("menu_item_review_copy_$index"),
-                                    ) { Text("用作推荐理由") }
+                                    ) { Text(if (canWriteToDraft) "用作推荐理由" else "复制推荐语") }
                                 }
                             }
                         }
@@ -300,6 +307,8 @@ fun MenuItemDetailScreen(
         RecommendReasonCopyDialog(
             external = launcher,
             initialText = MealItemReviewCopy.copyAsReason(copyingReason.orEmpty()),
+            availableDrafts = availableDrafts,
+            onWriteToDraft = onWriteReasonToDraft?.takeIf { availableDrafts.isNotEmpty() },
             onDismiss = { copyingReason = null },
         )
     }
@@ -320,23 +329,56 @@ fun MenuItemDetailScreen(
 private fun RecommendReasonCopyDialog(
     external: com.campuseats.core.ExternalLaunchPort?,
     initialText: String,
+    availableDrafts: List<Pair<String, String>>,
+    onWriteToDraft: ((draftId: String, reason: String) -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val launcher = external ?: remember(context) { com.campuseats.core.AndroidExternalLaunchPort(context) }
+    val writeMode = onWriteToDraft != null && availableDrafts.isNotEmpty()
+    var selectedDraftId by remember(initialText) { mutableStateOf(availableDrafts.firstOrNull()?.first) }
     var failed by remember { mutableStateOf(false) }
     var text by remember(initialText) { mutableStateOf(initialText) }
     var copied by remember(initialText) { mutableStateOf(false) }
+    val effectiveDraftId = selectedDraftId
+        ?.takeIf { id -> availableDrafts.any { it.first == id } }
+        ?: availableDrafts.firstOrNull()?.first
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("推荐理由草稿") },
+        title = { Text(if (writeMode) "用作推荐理由" else "复制推荐语") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
-                    "这里是一份独立文案，之后修改或删除原用餐记录不会影响它。",
+                    text = if (writeMode) {
+                        "选择一份食单草稿，把这段推荐语写进去；之后修改或删除原用餐记录不会影响它。"
+                    } else {
+                        "复制后可粘贴到任意位置；之后修改或删除原用餐记录不会影响它。"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (writeMode) {
+                    Text("目标食单草稿", style = MaterialTheme.typography.labelMedium)
+                    availableDrafts.forEachIndexed { index, (draftId, title) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedDraftId = draftId }
+                                .testTag("menu_item_reason_draft_$index"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = effectiveDraftId == draftId,
+                                onClick = { selectedDraftId = draftId },
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(title, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = text,
                     onValueChange = {
@@ -349,19 +391,43 @@ private fun RecommendReasonCopyDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = {
-                    copied = runCatching { launcher.copyToClipboard("推荐理由", text.trim()) }.isSuccess
-                    failed = !copied
-                },
-                modifier = Modifier.testTag(MENU_ITEM_REASON_COPY_TAG),
-            ) { Text(if (copied) "已复制" else if (failed) "复制失败，重试" else "复制") }
+            if (writeMode) {
+                TextButton(
+                    onClick = {
+                        val draftId = effectiveDraftId ?: return@TextButton
+                        onWriteToDraft?.invoke(draftId, text.trim())
+                        onDismiss()
+                    },
+                    modifier = Modifier.testTag(MENU_ITEM_REASON_WRITE_TAG),
+                ) { Text("写入食单草稿") }
+            } else {
+                TextButton(
+                    onClick = {
+                        val ok = runCatching { launcher.copyToClipboard("推荐理由", text.trim()) }.isSuccess
+                        copied = ok
+                        failed = !ok
+                    },
+                    modifier = Modifier.testTag(MENU_ITEM_REASON_COPY_TAG),
+                ) { Text(if (copied) "已复制" else if (failed) "复制失败，重试" else "复制") }
+            }
         },
         dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("menu_item_reason_close"),
-            ) { Text("关闭") }
+            if (writeMode) {
+                TextButton(
+                    onClick = {
+                        val ok = runCatching { launcher.copyToClipboard("推荐理由", text.trim()) }.isSuccess
+                        copied = ok
+                        failed = !ok
+                        if (ok) onDismiss()
+                    },
+                    modifier = Modifier.testTag(MENU_ITEM_REASON_ONLY_COPY_TAG),
+                ) { Text(if (copied) "已复制" else if (failed) "复制失败，重试" else "仅复制文案") }
+            } else {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("menu_item_reason_close"),
+                ) { Text("关闭") }
+            }
         },
     )
 }
@@ -528,3 +594,5 @@ private fun MenuItemEditDialog(
     )
 }
 internal const val MENU_ITEM_REASON_COPY_TAG = "menu_item_reason_copy"
+internal const val MENU_ITEM_REASON_WRITE_TAG = "menu_item_reason_write"
+internal const val MENU_ITEM_REASON_ONLY_COPY_TAG = "menu_item_reason_only_copy"
