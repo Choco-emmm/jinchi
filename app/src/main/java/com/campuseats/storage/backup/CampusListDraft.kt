@@ -139,6 +139,14 @@ class CampusListDraftStore(private val directory: File) {
 
     suspend fun list(): List<CampusListDraft> = withContext(Dispatchers.IO) { synchronized(lock) { listLocked() } }
 
+    internal suspend fun insertMigrationDraft(draft: CampusListDraft) = withContext(Dispatchers.IO) {
+        synchronized(lock) {
+            val file = requireNotNull(fileOf(draft.id))
+            check(Files.notExists(file.toPath())) { "迁移目标文件已存在" }
+            write(draft)
+        }
+    }
+
     suspend fun save(draft: CampusListDraft) = withContext(Dispatchers.IO) {
         synchronized(lock) { write(draft) }
         Unit

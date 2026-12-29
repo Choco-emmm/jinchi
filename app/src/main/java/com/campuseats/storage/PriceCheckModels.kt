@@ -1,5 +1,7 @@
 package com.campuseats.storage
 
+import com.campuseats.campus.matchesGroup
+
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -47,8 +49,7 @@ data class PriceCheckPlan(
     /** 该商家是否属于本次查价范围（指定商家集合与自定义分组取交集）。 */
     fun includes(profile: MerchantProfile): Boolean {
         if (merchantIds.isNotEmpty() && profile.merchant.id !in merchantIds) return false
-        val targetGroup = groupId ?: return true
-        return profile.groups.any { it.id == targetGroup }
+        return profile.matchesGroup(groupId)
     }
 
     /**

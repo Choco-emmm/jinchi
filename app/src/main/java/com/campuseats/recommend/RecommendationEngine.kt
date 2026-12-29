@@ -1,5 +1,7 @@
 package com.campuseats.recommend
 
+import com.campuseats.campus.matchesGroup
+
 import com.campuseats.core.Money
 import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MealSlot
@@ -138,7 +140,7 @@ class RecommendationEngine(
                 filters.canteenPlaceIds.isEmpty() ||
                     canteenGroupByMerchant[it.merchant.id] in filters.canteenPlaceIds
             }
-            .filter { filters.groupId == null || it.groups.any { group -> group.id == filters.groupId } }
+            .filter { it.matchesGroup(filters.groupId) }
             .mapNotNull { profile ->
                 val records = recordsByMerchant[profile.merchant.id].orEmpty()
                 val lastEatenAt = timedRecords(records).mapNotNull { it.eatenAtEpochMillis }.maxOrNull()

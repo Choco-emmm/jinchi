@@ -1,5 +1,7 @@
 package com.campuseats.storage
 
+import com.campuseats.campus.matchesGroup
+
 import com.campuseats.core.Clock
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.storage.db.PriceCheckPlanDao
@@ -40,7 +42,9 @@ class PriceCheckPlanRepository(
         require(draft.triggerMinuteOfDay in 0..1439) { "触发时刻无效" }
 
         draft.groupId?.takeIf { it.isNotBlank() }?.let { groupId ->
-            requireNotNull(groupDao.getById(groupId)) { "自定义分组不存在" }
+            require(groupDao.getById(groupId) != null ||
+                groupDao.getAllGroups().any { it.id.matchesGroup(groupId) }
+            ) { "自定义分组不存在" }
         }
         val merchantIds = draft.merchantIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         merchantIds.forEach { merchantId ->

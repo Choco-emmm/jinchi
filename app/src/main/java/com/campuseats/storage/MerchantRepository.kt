@@ -1,5 +1,7 @@
 package com.campuseats.storage
 
+import com.campuseats.campus.matchesGroup
+
 import androidx.room.withTransaction
 import com.campuseats.core.Clock
 import com.campuseats.storage.db.CampusEatsDatabase
@@ -787,7 +789,7 @@ class MerchantRepository(
         if (filter.supplyMode != null && profile.merchant.supplyMode != filter.supplyMode) return false
         if (filter.venueKind != null && profile.merchant.venueKind != filter.venueKind) return false
         if (filter.stance != null && profile.merchant.stance != filter.stance) return false
-        if (filter.groupId != null && profile.groups.none { it.id == filter.groupId }) return false
+        if (!profile.matchesGroup(filter.groupId)) return false
         val q = filter.query.trim()
         if (q.isNotEmpty()) {
             val hitName = profile.merchant.name.contains(q, ignoreCase = true)

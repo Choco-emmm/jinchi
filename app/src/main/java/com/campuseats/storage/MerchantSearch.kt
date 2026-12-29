@@ -1,5 +1,7 @@
 package com.campuseats.storage
 
+import com.campuseats.campus.matchesGroup
+
 /**
  * 商家检索命中维度（GLOSSARY「商家」「自定义分组」「商家备注」）。
  * 私人备注、本机历史商品与本机绑定群名只用于本机检索，不进入清单导出、分享与 AI 外发。
@@ -103,7 +105,7 @@ object MerchantMatcher {
         if (filter.supplyMode != null && profile.merchant.supplyMode != filter.supplyMode) return false
         if (filter.venueKind != null && profile.merchant.venueKind != filter.venueKind) return false
         if (filter.stance != null && profile.merchant.stance != filter.stance) return false
-        if (filter.groupId != null && profile.groups.none { it.id == filter.groupId }) return false
+        if (!profile.matchesGroup(filter.groupId)) return false
         return true
     }
 }
