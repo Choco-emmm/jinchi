@@ -28,9 +28,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
+import com.campuseats.ui.theme.WarmPaperPalette
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -365,13 +367,17 @@ fun GroupBuysAndLeadsSection(
             }
             androidx.activity.compose.BackHandler(onBack = back)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = back) { Text("←", fontSize = 23.sp) }
-                Text("待核实消息", Modifier.weight(1f), color = paper.ink, style = MaterialTheme.typography.titleLarge)
+                IconButton(onClick = back, modifier = Modifier.testTag("pending_back")) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = paper.ink)
+                }
+                Text("待核实消息", Modifier.weight(1f), color = paper.ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 TextButton(onClick = { multi = !multi; selectedLeadIds = emptySet() },
-                    modifier = Modifier.testTag("lead_multi")) { Text(if (multi) "完成" else "多选") }
+                    modifier = Modifier.testTag("lead_multi")) { Text(if (multi) "完成" else "多选", color = paper.hot, fontWeight = FontWeight.SemiBold) }
             }
-            Text("需要你看一眼 · ${leads.size + filteredActivities.size} 条", color = paper.muted,
-                modifier = Modifier.padding(vertical = 10.dp))
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("需要你看一眼", Modifier.weight(1f), color = paper.ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("${leads.size + filteredActivities.size} 条", color = paper.hot, fontWeight = FontWeight.Bold)
+            }
             LeadInboxSection(
                 multi = multi,
                 leads = leads,
@@ -1606,20 +1612,34 @@ private fun LeadCard(
                 if (onToggleSelect != null) Checkbox(selected, { onToggleSelect() }, Modifier.testTag("lead_select_$index"))
                 com.campuseats.ui.components.FoodArtImage(
                     input = com.campuseats.foodart.FoodArtInput(merchantId = lead.merchantId, item = "", dish = lead.rawText.orEmpty()),
-                    modifier = Modifier.size(40.dp))
-                Text(sourceName ?: lead.source.displayName, Modifier.weight(1f).padding(start = 8.dp),
-                    color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(compactTimeText(lead.createdAtEpochMillis, zoneId), color = p.muted, fontSize = 12.sp)
+                    modifier = Modifier.size(42.dp))
+                Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "${sourceName ?: lead.source.displayName} · ${compactTimeText(lead.createdAtEpochMillis, zoneId)}",
+                        color = p.muted,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        when {
+                            stopClosure -> "这场已经停接了吗？"
+                            supportsMealSlot -> "这条消息是哪一餐？"
+                            else -> "这条消息要加入开团列表吗？"
+                        },
+                        fontWeight = FontWeight.Bold,
+                        color = p.ink,
+                        fontSize = 17.sp,
+                    )
+                }
             }
-            Text(when {
-                stopClosure -> "这场已经停接了吗？"
-                supportsMealSlot -> "这条消息是哪一餐？"
-                else -> "这条消息要加入开团列表吗？"
-            }, fontWeight = FontWeight.Bold, color = p.ink, fontSize = 18.sp)
-            Text(lead.rawText ?: lead.hitKeyword.orEmpty(),
-                Modifier.fillMaxWidth().background(p.yellow).drawBehind {
-                    drawRect(p.hot, size = size.copy(width = 3.dp.toPx()))
-                }.padding(10.dp), color = p.ink)
+            Text(
+                lead.rawText ?: lead.hitKeyword.orEmpty(),
+                Modifier.fillMaxWidth().background(p.yellow.copy(alpha = 0.45f)).drawBehind {
+                    drawRect(WarmPaperPalette.Gold, size = size.copy(width = 3.dp.toPx()))
+                }.padding(horizontal = 12.dp, vertical = 10.dp),
+                color = p.ink,
+            )
             Text("${merchantName ?: "未匹配商家"} · 换商家 ›", color = p.green,
                 modifier = Modifier.clickable(onClick = onBindMerchant).padding(vertical = 6.dp).testTag("lead_rebind_$index"))
             l2Outcome?.let { L2LeadDraftCard(index, it, zoneId) }
@@ -1627,7 +1647,7 @@ private fun LeadCard(
             if (deNoiseHint) MuteSuggestionBar(index, onMuteGroup, onOpenKeywordLexicon)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onDiscard, modifier = Modifier.testTag("lead_discard_$index")) {
-                    Text("忽略这条", color = p.muted)
+                    Text("忽略这条", color = p.green, fontWeight = FontWeight.Bold)
                 }
                 var more by remember(lead.id) { mutableStateOf(false) }
                 Box {
@@ -1648,9 +1668,11 @@ private fun LeadCard(
                     stopClosure -> onStopClosurePick
                     lead.hasMultipleSlots -> onBatchConvert
                     else -> onConvert
-                }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                    containerColor = androidx.compose.ui.graphics.Color(0xFF1E4938),
-                    contentColor = androidx.compose.ui.graphics.Color.White),
+                }, shape = RoundedCornerShape(12.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = WarmPaperPalette.GreenLight,
+                        contentColor = androidx.compose.ui.graphics.Color.White,
+                    ),
                     modifier = Modifier.testTag(if (stopClosure) "lead_stop_confirm_$index" else "lead_convert_$index")) {
                     Text(when {
                         stopClosure -> "核对停接 ›"

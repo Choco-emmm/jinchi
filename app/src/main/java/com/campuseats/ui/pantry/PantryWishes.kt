@@ -11,11 +11,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.campuseats.foodart.FoodArtInput
@@ -81,16 +85,51 @@ internal fun PaperWishes(
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton({ showPlans = true }) { Icon(Icons.Default.Schedule, null); Text(" 查价计划") }
-            TextButton({ advice = true }) { Icon(Icons.Default.AutoAwesome, null); Text(" 采购建议") }
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                Modifier.clickable { showPlans = true }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurface)
+                Text(" 查价计划", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            }
+            Row(
+                Modifier.clickable { advice = true }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                Text(" 采购建议", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            }
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         listOf("待补货", "想尝试", "常回购", "已关联订单").forEach { title ->
             val rows = groups[title] ?: return@forEach
+            val markerColor = pale
             PaperCard {
                 Column(Modifier.padding(horizontal = 12.dp)) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("$title  ${rows.size} 件", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                        Text(
+                            title,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.drawBehind {
+                                val h = 8.dp.toPx()
+                                drawRect(
+                                    color = markerColor,
+                                    topLeft = Offset(-2.dp.toPx(), size.height - h),
+                                    size = androidx.compose.ui.geometry.Size(size.width + 4.dp.toPx(), h),
+                                )
+                            },
+                        )
+                        Text(
+                            "  ${rows.size} 样",
+                            Modifier.weight(1f),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         repeat(4) {
                             Spacer(Modifier.padding(start = 5.dp).size(7.dp).background(MaterialTheme.colorScheme.background,
                                 CircleShape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape))
@@ -106,27 +145,83 @@ internal fun PaperWishes(
                             FoodArtImage(FoodArtInput(item = item.itemName, merchantId = item.merchantId), Modifier.size(48.dp))
                             Column(Modifier.weight(1f).padding(start = 8.dp)) {
                                 Text(item.itemName, fontWeight = FontWeight.Bold)
-                                Text(listOfNotNull(entry.profile?.merchant?.name, "现有 ${entry.stockQuantity} 件",
-                                    if (candidate) "有同款在途" else item.targetPriceNote).joinToString(" · "),
-                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val baseParts = listOfNotNull(
+                                    entry.profile?.merchant?.name,
+                                    if (entry.stockQuantity > 0) "现有 ${entry.stockQuantity} 件" else null,
+                                    if (!candidate) item.targetPriceNote else null,
+                                )
+                                val subColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                val alertColor = MaterialTheme.colorScheme.error
+                                Text(
+                                    buildAnnotatedString {
+                                        if (baseParts.isNotEmpty()) {
+                                            withStyle(SpanStyle(color = subColor)) { append(baseParts.joinToString(" · ")) }
+                                        }
+                                        if (candidate) {
+                                            if (baseParts.isNotEmpty()) withStyle(SpanStyle(color = subColor)) { append(" · ") }
+                                            withStyle(SpanStyle(color = alertColor)) { append("有同款在途") }
+                                        }
+                                    },
+                                    fontSize = 12.sp,
+                                )
                             }
-                            TextButton({
-                                if (order != null) open(order.activityId)
-                                else {
-                                    selected = entry
-                                    page = if (candidate) WishPage.LINK else WishPage.BUY
-                                }
-                            }) { Text(when {
-                                order != null -> "看订单 ›"
-                                candidate -> "关联订单 ›"
-                                else -> "去购买 ›"
-                            }) }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clickable {
+                                        if (order != null) open(order.activityId)
+                                        else {
+                                            selected = entry
+                                            page = if (candidate) WishPage.LINK else WishPage.BUY
+                                        }
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    when {
+                                        order != null -> "看订单"
+                                        candidate -> "关联订单"
+                                        else -> "去购买"
+                                    },
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                                Icon(
+                                    Icons.Default.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
                     }
                 }
             }
         }
-        TextButton(add) { Text("+ 添加想买") }
+        val dashColor = MaterialTheme.colorScheme.outlineVariant
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    drawRoundRect(
+                        dashColor,
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            1.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f)),
+                        ),
+                    )
+                }
+                .clickable(onClick = add)
+                .padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("添加想买", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+        }
     }
     if (showPlans) PaperSheet({ showPlans = false }) {
         Text("查价计划")

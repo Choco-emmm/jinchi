@@ -182,7 +182,7 @@ class GroupBuyActivityDetailFlowUiTest {
     fun campusJoined_showsPickupTicket_moreMenuUndo_andCompleteAction() {
         mount(campusActivity(GroupBuyDisposition.JOINED))
 
-        composeRule.onNodeWithText("已跟团").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("已跟团", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("activity_detail_actual_point").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("activity_detail_pickup_note").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("activity_detail_campus_join").performScrollTo().assertIsDisplayed()

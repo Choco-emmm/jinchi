@@ -35,7 +35,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import com.campuseats.ui.theme.WarmPaperPalette
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Block
@@ -372,18 +375,20 @@ fun MerchantDetailScreen(
         },
         bottomBar = {
             if (profile != null) {
-                Box(
+                Column(
                     Modifier
                         .fillMaxWidth()
                         .background(Paper.page)
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .navigationBarsPadding(),
                 ) {
-                    PaperAction(
-                        label = "记一餐",
-                        onClick = onLogMeal,
-                        modifier = Modifier.testTag("merchant_detail_log_meal"),
-                    )
+                    HorizontalDivider(color = Paper.edge)
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        PaperAction(
+                            label = "记一餐",
+                            onClick = onLogMeal,
+                            modifier = Modifier.testTag("merchant_detail_log_meal"),
+                        )
+                    }
                 }
             }
         },
@@ -529,6 +534,13 @@ fun MerchantDetailScreen(
                                 .weight(1f)
                                 .testTag("merchant_join_food_list"),
                         ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.MenuBook,
+                                contentDescription = null,
+                                tint = Paper.green,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(5.dp))
                             Text(
                                 "加入食单",
                                 fontWeight = FontWeight.Bold,
@@ -543,8 +555,15 @@ fun MerchantDetailScreen(
                                     .weight(1f)
                                     .testTag("merchant_hero_launch_channel"),
                             ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = null,
+                                    tint = Paper.green,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(5.dp))
                                 Text(
-                                    "→ 直达${preferredChannel.platform.displayName}",
+                                    "直达${preferredChannel.platform.displayName}",
                                     fontWeight = FontWeight.Bold,
                                     color = Paper.green,
                                     fontSize = 14.sp,
@@ -569,7 +588,7 @@ fun MerchantDetailScreen(
                 "merchant_detail_tab_channels",
                 "merchant_detail_tab_notes",
             )
-            val tabOrange = Color(0xFFFF6838)
+            val tabOrange = WarmPaperPalette.ActionOrange
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -30,11 +30,13 @@ internal fun PantryItem.historyKey() = Triple(
     unit.trim(),
 )
 
+private val HISTORY_DATE_FORMAT = java.time.format.DateTimeFormatter.ofPattern("M月d日")
+
 private fun PantryItem.endLabel(): String {
     val date = depletedAtEpochMillis?.let {
-        java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+        java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(HISTORY_DATE_FORMAT)
     }
-    return listOfNotNull(date, lastAdjustReason?.displayName ?: "已耗尽",
+    return listOfNotNull(date, lastAdjustReason?.displayName ?: "用完",
         referencePriceText.takeIf { (referencePriceCents ?: 0) > 0 }).joinToString(" · ")
 }
 
@@ -57,7 +59,7 @@ internal fun PaperHistory(
     fun source(item: PantryItem) = item.merchantId?.let { merchants[it] ?: "商家已移除" }
         ?: item.sourceLabel?.takeIf { it.isNotBlank() } ?: PRIVATE_SOURCE_FALLBACK
     @Composable
-    fun row(batches: List<PantryItem>) {
+    fun row(batches: List<PantryItem>, showDivider: Boolean = true) {
         val item = batches.first()
         val n = stock.filter { it.historyKey() == item.historyKey() }.sumOf { it.quantity }
         val hint = when {
@@ -80,7 +82,7 @@ internal fun PaperHistory(
                 Text("补货入库", color = MaterialTheme.colorScheme.error)
             }
         }
-        Dash()
+        if (showDivider) Dash()
     }
 
     Column {
@@ -116,11 +118,15 @@ internal fun PaperHistory(
         } else if (merchantMode) {
             visible.groupBy { it.merchantId }.values.forEach { batches ->
                 PaperCard {
-                    Row(Modifier.fillMaxWidth().background(pale).padding(10.dp)) {
+                    Row(Modifier.fillMaxWidth().background(pale).padding(horizontal = 12.dp, vertical = 10.dp)) {
                         Text(source(batches.first()), Modifier.weight(1f), fontWeight = FontWeight.Bold)
                         Text("${batches.size} 批")
                     }
-                    batches.forEach { row(listOf(it)) }
+                    Column(Modifier.padding(horizontal = 12.dp)) {
+                        batches.forEachIndexed { idx, batch ->
+                            row(listOf(batch), showDivider = idx < batches.lastIndex)
+                        }
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
             }

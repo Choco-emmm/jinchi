@@ -1,7 +1,10 @@
 package com.campuseats.ui.groupbuy
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.text.style.TextAlign
+import com.campuseats.ui.theme.WarmPaperPalette
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.sp
@@ -31,7 +34,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -564,8 +569,14 @@ fun GroupBuyActivityDetailScreen(
                     val campus = activity.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL
                     val expired = activity.isClosed || (activity.cutoffAtEpochMillis ?: Long.MAX_VALUE) <= nowEpochMillis ||
                         ActivityStageRules.derive(activity, nowEpochMillis, zoneId) in listOf(ActivityStage.CUTOFF, ActivityStage.ENDED)
-                    Column(Modifier.fillMaxWidth().background(p.card).navigationBarsPadding().padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(
+                        Modifier.fillMaxWidth().background(p.paper).navigationBarsPadding(),
+                    ) {
+                        HorizontalDivider(color = p.line)
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                         when {
                             !campus -> PaperButton(onClick = {
                                 if (orders.isEmpty()) {
@@ -620,8 +631,14 @@ fun GroupBuyActivityDetailScreen(
                                 }
                                 val modifier = Modifier.fillMaxWidth().testTag("activity_detail_campus_join")
                                 if (expired) PaperButton(join, modifier) { Text("我已下单，补记跟团") }
-                                else OutlinedButton(onClick = join, modifier = modifier) { Text("我已下单") }
+                                else OutlinedButton(
+                                    onClick = join,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.5.dp, WarmPaperPalette.InkLight),
+                                    modifier = modifier,
+                                ) { Text("我已下单", fontWeight = FontWeight.Bold) }
                             }
+                        }
                         }
                     }
                 }
@@ -665,8 +682,11 @@ fun GroupBuyActivityDetailScreen(
                         }
                     },
                     title = {
-                        JinchiTitle(
-                                title = "活动详情",
+                        Text(
+                            text = "开团活动详情",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = p.ink,
                             modifier = Modifier.testTag("activity_detail_title"),
                         )
                     },
@@ -1089,38 +1109,85 @@ private fun ReadOnlyActivityHeader(
                 x += 9.dp.toPx()
             }
         }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(merchantName, color = p.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text(if (campus) activity.mealSessionLabel(zoneId) else "线上团购", color = p.muted)
-                Text(if (joined) (if (activity.isClosed) "已取餐" else "已跟团") else stage.displayName,
-                    color = p.green, fontWeight = FontWeight.Bold)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val meta = listOfNotNull(
+                    if (campus) activity.mealSessionLabel(zoneId) else "线上团购",
+                    if (joined) (if (activity.isClosed) "已取餐" else "已跟团") else stage.displayName,
+                ).joinToString(" · ")
+                Text(meta, color = p.muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(merchantName, color = p.ink, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
             }
             ActivityFoodArt(activity, orders, Modifier.size(72.dp))
         }
         PaperDivider(true)
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(if (joined) "我的取餐点" else if (activity.cutoffIsEstimated) "按规律截单" else "截单时间",
-                    color = p.muted, fontSize = 13.sp)
-                Text(if (joined) points[activity.actualPickupPointId] ?: "未选择" else cutoff,
-                    color = if (joined) p.green else p.hot, fontSize = 29.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.testTag(if (joined) "activity_detail_actual_point" else "activity_detail_cutoff"))
-            }
-            if (joined) Text("${if (activity.cutoffIsEstimated) "按规律截单" else "截单"} $cutoff", color = p.muted)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                if (joined) Icons.Default.LocationOn else Icons.Default.Schedule,
+                contentDescription = null,
+                tint = p.ink,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                if (joined) "我的取餐点" else if (activity.cutoffIsEstimated) "按规律截单" else "截单",
+                color = p.ink,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (joined) points[activity.actualPickupPointId] ?: "未选择" else cutoff,
+                color = if (joined) p.green else p.hot,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f).testTag(if (joined) "activity_detail_actual_point" else "activity_detail_cutoff"),
+            )
         }
         PaperDivider()
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (joined) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (activity.cutoffIsEstimated) "按规律截单" else "截单", color = p.muted, fontSize = 13.sp)
+                    Text(cutoff, Modifier.weight(1f), textAlign = TextAlign.End, color = p.hot, fontWeight = FontWeight.Bold)
+                }
+            }
             if (activity.summary.isNotBlank()) Text(activity.summary, color = p.ink)
-            activity.openAtEpochMillis?.let { Text("开订    ${GroupBuyTimes.instantText(it, zoneId)}", color = p.muted) }
+            activity.openAtEpochMillis?.let {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("开订", color = p.muted, fontSize = 13.sp)
+                    Text(GroupBuyTimes.instantText(it, zoneId), Modifier.weight(1f), textAlign = TextAlign.End, color = p.ink, fontWeight = FontWeight.Medium)
+                }
+            }
             activity.pickupAtEpochMillis?.let {
-                Text("${if (campus) "取餐" else "派送"}    ${GroupBuyTimes.instantText(it, zoneId)}", color = p.ink)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (campus) "取餐" else "派送", color = p.muted, fontSize = 13.sp)
+                    Text(GroupBuyTimes.instantText(it, zoneId), Modifier.weight(1f), textAlign = TextAlign.End, color = p.ink, fontWeight = FontWeight.Medium)
+                }
             }
             if (campus) {
-                if (!joined) Text("取餐点    $offered", color = p.ink)
+                if (!joined) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("取餐点", color = p.muted, fontSize = 13.sp)
+                        Text(offered, Modifier.weight(1f).padding(start = 12.dp), textAlign = TextAlign.End, color = p.ink, fontWeight = FontWeight.Bold)
+                    }
+                }
                 if (joined && !activity.pickupNote.isNullOrBlank())
                     Text(activity.pickupNote.orEmpty(), Modifier.testTag("activity_detail_pickup_note"), color = p.ink)
-                Text("餐段依据    ${activity.timeSource.displayName} · ${activity.mealSlot?.displayName ?: "待核实"}",
-                    Modifier.testTag("activity_detail_time_source"), color = p.muted)
+                PaperDivider()
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    Text("餐段依据", color = p.muted, fontSize = 13.sp)
+                    Text(
+                        "${activity.timeSource.displayName} · ${activity.mealSlot?.displayName ?: "待核实"}",
+                        Modifier.weight(1f).padding(start = 12.dp).testTag("activity_detail_time_source"),
+                        textAlign = TextAlign.End,
+                        color = p.ink,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
                 if (activity.cutoffIsEstimated) TextButton(onClick = onChangeRule) { Text("修改商家截单规律", color = p.green) }
                 else if (joined) TextButton(onClick = onChangePoint, modifier = Modifier.testTag("activity_detail_campus_join")) {
                     Text("修改取餐点 / 速记", color = p.green)
