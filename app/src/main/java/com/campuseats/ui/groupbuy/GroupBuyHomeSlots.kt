@@ -1,6 +1,7 @@
 package com.campuseats.ui.groupbuy
 
 import androidx.room.withTransaction
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import com.campuseats.storage.CaptureLeadStatus
@@ -176,7 +177,13 @@ internal fun rememberGroupBuyHomeSlots(
     fun notice(message: String, label: String, action: suspend () -> Unit) {
         scope.launch {
             notices.currentSnackbarData?.dismiss()
-            if (notices.showSnackbar(message, label) == SnackbarResult.ActionPerformed) {
+            if (notices.showSnackbar(
+                    message = message,
+                    actionLabel = label,
+                    withDismissAction = true,
+                    duration = SnackbarDuration.Short,
+                ) == SnackbarResult.ActionPerformed
+            ) {
                 runCatching { action() }.onFailure { showMessage(it.message ?: "操作失败") }
             }
         }
