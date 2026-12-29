@@ -18,6 +18,7 @@ import com.campuseats.storage.ActivityListSegment
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyDisposition
+import com.campuseats.storage.TimeSource
 import com.campuseats.testutil.TestFixtures
 import com.campuseats.ui.theme.CampusEatsTheme
 import com.google.common.truth.Truth.assertThat
@@ -319,7 +320,7 @@ class GroupBuyEmptyStateUiTest {
     }
 
     @Test
-    fun section_allCutoff_switchesToDateCalendarOrHistory() {
+    fun todayCutoffExpandsRuleTimeAndHistoryHasItsOwnEmptyState() {
         val cutoffMillis = ZonedDateTime.of(2026, 4, 10, 11, 30, 0, 0, zoneId)
             .toInstant().toEpochMilli()
         val pickupMillis = ZonedDateTime.of(2026, 4, 10, 13, 30, 0, 0, zoneId)
@@ -332,11 +333,13 @@ class GroupBuyEmptyStateUiTest {
             openAtEpochMillis = cutoffMillis - 3_600_000L,
             cutoffAtEpochMillis = cutoffMillis,
             cutoffIsEstimated = false,
+            timeSource = TimeSource.HISTORY,
             pickupAtEpochMillis = pickupMillis,
             mealDateEpochDay = LocalDate.of(2026, 4, 10).toEpochDay(),
             summary = "已截单测试餐",
             isClosed = false,
-            disposition = GroupBuyDisposition.PENDING,
+            // 已跟团且尚未取餐，截单后仍留在「我跟的」，历史为空。
+            disposition = GroupBuyDisposition.JOINED,
             manuallyEdited = true,
             createdAtEpochMillis = cutoffMillis - 3_600_000L,
             updatedAtEpochMillis = cutoffMillis - 1_800_000L,
@@ -364,10 +367,14 @@ class GroupBuyEmptyStateUiTest {
             }
         }
 
-        composeRule.onNodeWithTag("group_buy_empty_ALL_CUTOFF").assertIsDisplayed()
-        composeRule.onNodeWithTag("group_buy_empty_primary").assertIsDisplayed().performClick()
-        // Switching date opens the campus calendar view
         composeRule.onNodeWithTag("group_buy_empty_ALL_CUTOFF").assertDoesNotExist()
+        composeRule.onNodeWithText("今日已截单 1 场").assertIsDisplayed()
+        composeRule.onNodeWithText("按规律截单 11:30").assertDoesNotExist()
+        composeRule.onNodeWithTag("groupbuy_today_cutoff_toggle").performClick()
+        composeRule.onNodeWithText("按规律截单 11:30").assertIsDisplayed()
+        composeRule.onNodeWithTag("segment_HISTORY").performClick()
+        composeRule.onNodeWithText("暂无历史活动。").assertIsDisplayed()
+        composeRule.onNodeWithTag("group_buy_empty_primary").assertDoesNotExist()
     }
 
     @Test
@@ -414,6 +421,8 @@ class GroupBuyEmptyStateUiTest {
             }
         }
 
+        composeRule.onNodeWithTag("activity_search").assertDoesNotExist()
+        composeRule.onNodeWithTag("group_filter_toggle").performClick()
         composeRule.onNodeWithTag("activity_search").performTextInput("不存在的菜名")
         composeRule.onNodeWithTag("group_buy_empty_FILTER_NO_RESULTS").assertIsDisplayed()
         composeRule.onNodeWithTag("group_buy_empty_primary").performClick()

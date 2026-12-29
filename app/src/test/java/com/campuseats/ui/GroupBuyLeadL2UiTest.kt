@@ -3,6 +3,7 @@ package com.campuseats.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -15,10 +16,10 @@ import androidx.compose.ui.test.performScrollTo
 import com.campuseats.parser.L2AssistOutcome
 import com.campuseats.parser.L2Draft
 import com.campuseats.parser.ParsedSlot
+import com.campuseats.parser.TimeBucket
 import com.campuseats.storage.CaptureLead
 import com.campuseats.storage.CaptureLeadSource
 import com.campuseats.storage.CaptureLeadStatus
-import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.LeadSlot
 import com.campuseats.storage.LeadSlotSelection
 import com.campuseats.storage.SupplyMode
@@ -88,28 +89,40 @@ class GroupBuyLeadL2UiTest {
                 )
             }
         }
-        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
-        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
+        openPending()
+    }
+
+    private fun openPending() {
+        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performScrollTo().performClick()
+        composeRule.waitForTag("pending_back").performScrollTo().assertIsDisplayed()
+        composeRule.waitForTag("lead_card_0")
+    }
+
+    private fun openMore() {
+        composeRule.onNodeWithText("···").performScrollTo().performClick()
     }
 
     @Test
-    fun assistButton_firesAssistCallback() {
+    fun assistMenuItem_firesAssistCallback() {
         var assistedId: String? = null
         render(onAssist = { assistedId = it.id })
 
-        composeRule.onNodeWithTag("lead_l2_0").performScrollTo().performClick()
+        openMore()
+        composeRule.onNodeWithText("AI 辅助解析").performClick()
         assertThat(assistedId).isEqualTo("l-1")
     }
 
     @Test
-    fun unparsedLead_showsPrimaryAssistButton() {
+    fun unparsedLead_offersAssistInMoreMenu() {
         render()
 
-        composeRule.onNodeWithTag("lead_l2_0").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("AI 辅助解析").assertDoesNotExist()
+        openMore()
+        composeRule.onNodeWithText("AI 辅助解析").assertIsDisplayed()
     }
 
     @Test
-    fun parsedLead_hidesPrimaryAssistButtonButKeepsDraftAndActions() {
+    fun parsedLead_keepsDraftConversionAndAssistMenu() {
         val outcome = L2AssistOutcome(
             draft = L2Draft(
                 merchantName = "甜品商家A",
@@ -126,9 +139,10 @@ class GroupBuyLeadL2UiTest {
         render(outcomes = mapOf("l-1" to outcome))
 
         composeRule.onNodeWithTag("lead_l2_draft_0").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("lead_l2_0").assertDoesNotExist()
-        // 既有绑定 / 转换操作不受影响。
+        composeRule.onNodeWithTag("lead_rebind_0").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("lead_convert_0").performScrollTo().assertIsDisplayed()
+        openMore()
+        composeRule.onNodeWithText("AI 辅助解析").assertIsDisplayed()
     }
 
     @Test
@@ -139,8 +153,9 @@ class GroupBuyLeadL2UiTest {
             onAssist = { assistedId = it.id },
         )
 
-        composeRule.onNodeWithTag("lead_l2_error_0").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("lead_l2_0").performScrollTo().performClick()
+        composeRule.onNodeWithText("AI 辅助解析失败").performScrollTo().assertIsDisplayed()
+        openMore()
+        composeRule.onNodeWithText("AI 辅助解析").performClick()
         assertThat(assistedId).isEqualTo("l-1")
     }
 
@@ -167,70 +182,36 @@ class GroupBuyLeadL2UiTest {
     }
 
     @Test
-    fun leadSlotPill_showsPickupTimeInPreview() {
-        val slotLead = lead("l-1").copy(
-            slots = listOf(LeadSlot(today.toEpochDay(), pickupMinuteOfDay = 11 * 60 + 45)),
-        )
-
-        composeRule.setContent {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                GroupBuysAndLeadsSection(
-                    activities = emptyList(),
-                    leads = listOf(slotLead),
-                    merchants = emptyList(),
-                    zoneId = zone,
-                    nowEpochMillis = now,
-                    onConvertLead = { _, _, _, _, _, _ -> },
-                    onDiscardLead = {},
-                    onOpenActivity = {},
-                    onCreateActivity = {},
-                    onSetDisposition = { _, _ -> },
-                    onDeleteActivity = {},
-                )
-            }
-        }
-
-        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
-        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
-        composeRule.onAllNodesWithText("取餐 11:45", substring = true)
-            .onFirst()
-            .performScrollTo()
-            .assertIsDisplayed()
+    fun leadCard_showsOriginalPickupTimeAndReturnsToSegments() {
+        render()
+        composeRule.onNodeWithText("甜品商家A 明天 11:30—11:45 双拼 13.8 元")
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("pending_back").performScrollTo().performClick()
+        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("lead_card_0").assertDoesNotExist()
     }
 
     @Test
-    fun slotPill_showsNormalizedSlotAlongsideRawSourceFragment() {
-        val slotLead = lead("l-1").copy(
-            slots = listOf(
-                LeadSlot(
-                    dateEpochDay = today.toEpochDay(),
-                    pickupMinuteOfDay = 11 * 60 + 45,
-                    mealSlot = CampusMealSlot.LUNCH,
-                    rawText = "11:10-11:50 取餐",
-                ),
-            ),
+    fun draftSlotPill_showsNormalizedSlotAlongsideRawSourceFragment() {
+        val slot = ParsedSlot(
+            dateEpochDay = today.toEpochDay(),
+            pickupMinuteOfDay = 11 * 60 + 45,
+            bucket = TimeBucket.NOON,
+            rawText = "11:10-11:50 取餐",
         )
-
-        composeRule.setContent {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                GroupBuysAndLeadsSection(
-                    activities = emptyList(),
-                    leads = listOf(slotLead),
-                    merchants = emptyList(),
-                    zoneId = zone,
-                    nowEpochMillis = now,
-                    onConvertLead = { _, _, _, _, _, _ -> },
-                    onDiscardLead = {},
-                    onOpenActivity = {},
-                    onCreateActivity = {},
-                    onSetDisposition = { _, _ -> },
-                    onDeleteActivity = {},
-                )
-            }
-        }
-
-        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
-        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
+        val outcome = L2AssistOutcome(
+            draft = L2Draft(
+                merchantName = "甜品商家A",
+                paidPriceCents = null,
+                couponNote = null,
+                itemNames = emptyList(),
+                slots = listOf(slot),
+                summary = null,
+            ),
+            redactedPreview = slot.rawText,
+            redactedFieldCount = 0,
+        )
+        render(outcomes = mapOf("l-1" to outcome))
         // 归一化日期 / 餐段 / 时刻主标签与原文片段同时可见，可回溯来源分句。
         composeRule.onAllNodesWithText("午餐", substring = true).onFirst()
             .performScrollTo().assertIsDisplayed()
@@ -243,6 +224,7 @@ class GroupBuyLeadL2UiTest {
     @Test
     fun batchConvertDialog_showsPickupTimeField() {
         val multiSlotLead = lead("l-1").copy(
+            merchantId = "m-2",
             slots = listOf(
                 LeadSlot(today.toEpochDay(), openMinuteOfDay = 9 * 60, pickupMinuteOfDay = 11 * 60 + 45),
                 LeadSlot(today.plusDays(1).toEpochDay(), pickupMinuteOfDay = 12 * 60),
@@ -254,7 +236,9 @@ class GroupBuyLeadL2UiTest {
                 GroupBuysAndLeadsSection(
                     activities = emptyList(),
                     leads = listOf(multiSlotLead),
-                    merchants = emptyList(),
+                    merchants = listOf(
+                        TestFixtures.merchantProfile(id = "m-2", name = "商家2", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL),
+                    ),
                     zoneId = zone,
                     nowEpochMillis = now,
                     onConvertLead = { _, _, _, _, _, _ -> },
@@ -267,14 +251,14 @@ class GroupBuyLeadL2UiTest {
             }
         }
 
-        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
-        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
-        composeRule.onNodeWithTag("lead_batch_0").performScrollTo().performClick()
-        composeRule.waitForTag("lead_slot_pickup_0").assertIsDisplayed()
+        openPending()
+        composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
+        composeRule.waitForTag("lead_slot_pickup_0").performScrollTo().assertIsDisplayed()
     }
 
     @Test
     fun bindingConversion_keepsL2DraftSlots() {
+        val currentLead = mutableStateOf(lead("l-1").copy(slots = emptyList()))
         val merchants = listOf(
             TestFixtures.merchantProfile(id = "m-2", name = "商家2", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL),
         )
@@ -297,7 +281,8 @@ class GroupBuyLeadL2UiTest {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 GroupBuysAndLeadsSection(
                     activities = emptyList(),
-                    leads = listOf(lead("l-1").copy(slots = emptyList())),
+                    leads = listOf(currentLead.value),
+                    onRebindLead = { original, id, _, _ -> currentLead.value = original.copy(merchantId = id) },
                     merchants = merchants,
                     zoneId = zone,
                     nowEpochMillis = now,
@@ -315,10 +300,15 @@ class GroupBuyLeadL2UiTest {
             }
         }
 
-        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
-        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
+        openPending()
         composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
-        composeRule.onNodeWithTag("lead_merchant_picker_row_m-2").performClick()
+        composeRule.waitForTag("lead_merchant_picker_row_m-2").performClick()
+        composeRule.runOnIdle {
+            assertThat(currentLead.value.merchantId).isEqualTo("m-2")
+            assertThat(convertedMerchantId).isNull()
+        }
+        composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
+        composeRule.waitForTag("lead_batch_confirm").performClick()
 
         assertThat(convertedMerchantId).isEqualTo("m-2")
         assertThat(convertedSelections).hasSize(1)
@@ -330,7 +320,9 @@ class GroupBuyLeadL2UiTest {
         var openedSettings = false
         render(needsConfig = setOf("l-1"), onOpenSettings = { openedSettings = true })
 
-        composeRule.onNodeWithTag("lead_l2_settings_0").performScrollTo().performClick()
+        openMore()
+        composeRule.onNodeWithText("AI 辅助解析").assertDoesNotExist()
+        composeRule.onNodeWithText("前往配置 AI 模型").performClick()
         assertThat(openedSettings).isTrue()
     }
 }

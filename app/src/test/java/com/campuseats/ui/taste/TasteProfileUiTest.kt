@@ -19,6 +19,7 @@ import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeExternalLaunchPort
 import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.uiTestRuleChain
+import com.campuseats.testutil.waitForCondition
 import com.campuseats.testutil.waitForTag
 import com.campuseats.testutil.waitForText
 import com.campuseats.ui.CampusEatsApp
@@ -32,7 +33,6 @@ import androidx.compose.ui.test.performTextInput
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
@@ -89,13 +89,13 @@ class TasteProfileUiTest {
         runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
     }
 
-    private suspend fun awaitProfile(cond: (TasteProfile) -> Boolean): TasteProfile {
-        repeat(30) {
-            val profile = container.tasteProfileRepository.profile()
-            if (cond(profile)) return profile
-            delay(50)
+    private fun awaitProfile(cond: (TasteProfile) -> Boolean): TasteProfile {
+        lateinit var profile: TasteProfile
+        composeRule.waitForCondition("饮食偏好已保存") {
+            profile = runBlocking { container.tasteProfileRepository.profile() }
+            cond(profile)
         }
-        error("饮食偏好条件未满足")
+        return profile
     }
 
     private suspend fun seedLockedProfile() {
@@ -120,14 +120,13 @@ class TasteProfileUiTest {
     fun entryCard_emptyState_navigatesToProfileAndPersistsManualPreferences() = runBlocking {
         composeRule.setContent { CampusEatsApp(container = container) }
 
-        composeRule.onNodeWithTag("tab_PROFILE").performClick()
-        composeRule.waitForTag("taste_profile_entry").assertIsDisplayed()
-        composeRule.waitForText("还没设置长期偏好")
-        composeRule.onNodeWithText("还没设置长期偏好").assertIsDisplayed()
+        composeRule.waitForTag("tab_PROFILE").performClick()
+        composeRule.waitForTag("taste_profile_entry").performScrollTo().assertIsDisplayed()
+        composeRule.waitForText("还没设置长期偏好").performScrollTo().assertIsDisplayed()
 
-        composeRule.waitForTag("taste_profile_entry").performClick()
+        composeRule.waitForTag("taste_profile_entry").performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitForTag("taste_profile_screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("taste_ai_coldstart").performScrollTo().assertIsDisplayed()
+        composeRule.waitForTag("taste_ai_coldstart").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("taste_tabloo_input").performScrollTo().performTextInput("香菜")
         composeRule.onNodeWithTag("taste_tabloo_add").performScrollTo().performClick()
@@ -150,7 +149,7 @@ class TasteProfileUiTest {
         assertThat(profile.userLocked.note).isEqualTo("不要太咸")
 
         composeRule.onNodeWithTag("taste_clear_user").performScrollTo().performClick()
-        composeRule.onNodeWithTag("taste_clear_confirm_button").performClick()
+        composeRule.waitForTag("taste_clear_confirm_button").performClick()
 
         val afterClear = awaitProfile {
             it.userLocked.hardTaboos.isEmpty() &&
@@ -167,9 +166,9 @@ class TasteProfileUiTest {
         runBlocking {
             composeRule.setContent { CampusEatsApp(container = container) }
 
-            composeRule.onNodeWithTag("tab_PROFILE").performClick()
+            composeRule.waitForTag("tab_PROFILE").performClick()
             composeRule.waitForText("饮食偏好").performScrollTo().assertIsDisplayed()
-            composeRule.waitForTag("taste_profile_entry").performClick()
+            composeRule.waitForTag("taste_profile_entry").performScrollTo().assertIsDisplayed().performClick()
             composeRule.waitForTag("taste_profile_screen").assertIsDisplayed()
 
             composeRule.onNodeWithText("饮食偏好").assertIsDisplayed()
@@ -187,10 +186,11 @@ class TasteProfileUiTest {
             seedLockedProfile()
             composeRule.setContent { CampusEatsApp(container = container) }
 
-            composeRule.onNodeWithTag("tab_PROFILE").performClick()
-            composeRule.waitForTag("taste_profile_entry").performClick()
+            composeRule.waitForTag("tab_PROFILE").performClick()
+            composeRule.waitForTag("taste_profile_entry").performScrollTo().assertIsDisplayed().performClick()
             composeRule.waitForTag("taste_profile_screen").assertIsDisplayed()
 
+            composeRule.waitForText("香菜").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithTag("taste_clear_user").performScrollTo().performClick()
             composeRule.waitForText("清空我的固定偏好？").assertIsDisplayed()
             composeRule.onNodeWithText("取消").performClick()
@@ -209,12 +209,13 @@ class TasteProfileUiTest {
             seedLockedProfile()
             composeRule.setContent { CampusEatsApp(container = container) }
 
-            composeRule.onNodeWithTag("tab_PROFILE").performClick()
-            composeRule.waitForTag("taste_profile_entry").performClick()
+            composeRule.waitForTag("tab_PROFILE").performClick()
+            composeRule.waitForTag("taste_profile_entry").performScrollTo().assertIsDisplayed().performClick()
             composeRule.waitForTag("taste_profile_screen").assertIsDisplayed()
 
+            composeRule.waitForText("香菜").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithTag("taste_clear_user").performScrollTo().performClick()
-            composeRule.onNodeWithTag("taste_clear_confirm_button").performClick()
+            composeRule.waitForTag("taste_clear_confirm_button").performClick()
 
             val afterClear = awaitProfile {
                 it.userLocked.hardTaboos.isEmpty() &&
@@ -225,7 +226,7 @@ class TasteProfileUiTest {
             }
             assertThat(afterClear.userLocked.hardTaboos).isEmpty()
 
-            composeRule.onNodeWithTag("taste_clear_undo_bar").performScrollTo().assertIsDisplayed()
+            composeRule.waitForTag("taste_clear_undo_bar").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithTag("taste_clear_undo").performScrollTo().performClick()
 
             val restored = awaitProfile {

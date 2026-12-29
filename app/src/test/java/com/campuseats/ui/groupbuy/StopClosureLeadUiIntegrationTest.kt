@@ -31,7 +31,7 @@ import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.setScrollableThemedContent
-import com.campuseats.testutil.waitForTag
+import com.campuseats.testutil.waitForText
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -47,7 +47,7 @@ import java.time.ZoneId
 
 /**
  * 停接线索核实到活动状态与线索关闭的端到端契约（ticket 176）：
- * - 待确认线索展示停接触发依据与候选场次；
+ * - 停接消息先核对候选场次，未绑定商家时先选择商家；
  * - 确认归属后只关闭所选场次，其余场次与独立接龙保持原值；
  * - 未确认前活动状态不被改写；
  * - 确认后线索离开收件箱。
@@ -150,7 +150,7 @@ class StopClosureLeadUiIntegrationTest {
             )
         }
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
-        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithTag("lead_card_0").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -174,12 +174,11 @@ class StopClosureLeadUiIntegrationTest {
             runBlocking { leads.confirmStopClosure(target.id, activity.id) }
         }
 
-        // AC1：线索卡片展示停接触发依据、待确认原因与候选场次列表。
-        composeRule.onNodeWithTag("lead_stop_basis_0").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("lead_stop_basis_0").assert(hasText("停接词“停接”", substring = true))
-        composeRule.onNodeWithTag("lead_stop_reason_0").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("lead_stop_reason_0").assert(hasText("只有用餐日", substring = true))
-        composeRule.onNodeWithText("2 场候选活动").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("这场已经停接了吗？").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("lead_stop_confirm_0").assert(hasText("核对停接 ›")).performScrollTo().performClick()
+        composeRule.waitForText("核对停接").assertIsDisplayed()
+        composeRule.onNodeWithText("10.09 晚餐", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("10.09 午餐", substring = true).performScrollTo().performClick()
 
         // AC3：未确认前活动状态保持原值。
         val lunchBefore = activities.getActivity(lunch.id)!!
@@ -188,9 +187,7 @@ class StopClosureLeadUiIntegrationTest {
         assertThat(dinnerBefore.isClosed).isFalse()
 
         // AC2：确认归属后只关闭所选午餐场次，晚餐保持可订。
-        composeRule.onNodeWithTag("lead_stop_confirm_0").performScrollTo().performClick()
-        composeRule.waitForTag("quick_activity_sheet").assertIsDisplayed()
-        composeRule.onNodeWithTag("quick_activity_row_${lunch.id}").performClick()
+        composeRule.onNodeWithText("确认这场已停接").performScrollTo().performClick()
 
         val closedLunch = activities.getActivity(lunch.id)!!
         val keptDinner = activities.getActivity(dinner.id)!!
@@ -205,7 +202,7 @@ class StopClosureLeadUiIntegrationTest {
     }
 
     @Test
-    fun stopClosureLead_unboundMerchant_showsSourceNotBoundHint() = runBlocking {
+    fun stopClosureLead_unboundMerchant_opensMerchantPickerBeforeConfirmation() = runBlocking {
         val lead = leads.createLead(
             source = CaptureLeadSource.NOTIFICATION,
             rawText = "栗子泥面包团：现在停接",
@@ -215,12 +212,10 @@ class StopClosureLeadUiIntegrationTest {
         )
         mount(lead, emptyList()) { _, _ -> }
 
-        composeRule.onNodeWithTag("lead_stop_reason_0")
-            .assert(hasText("未绑定到已收录商家", substring = true))
-        composeRule.onNodeWithText("0 场候选活动").assertIsDisplayed()
-        composeRule.onNodeWithTag("lead_stop_confirm_0")
-            .assert(hasText("绑定商家后确认停接", substring = true))
-        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lead_rebind_0").assert(hasText("栗子泥面包团 · 换商家 ›"))
+        composeRule.onNodeWithTag("lead_stop_confirm_0").assert(hasText("核对停接 ›")).performScrollTo().performClick()
+        composeRule.waitForText("绑定到哪个商家？").assertIsDisplayed()
+        composeRule.onNodeWithText("确认这场已停接").assertDoesNotExist()
     }
 
     @Test
