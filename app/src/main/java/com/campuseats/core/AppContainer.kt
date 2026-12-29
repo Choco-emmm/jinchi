@@ -166,6 +166,7 @@ open class AppContainer(
     private val currentVersion: com.campuseats.update.AppVersion = com.campuseats.update.AppVersion.current,
     val catalogDeviceId: String = java.util.UUID.randomUUID().toString(),
     private val orderImageDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO,
+    private val deliveryAlerts: com.campuseats.delivery.DeliveryAlertPreferences? = null,
 ) {
     internal val pendingListImports = com.campuseats.storage.backup.PendingListImports(pendingImportsDir, currentVersion)
     /** 商家多选带入清单创作的一次性内存传递状态（不落库）。 */
@@ -275,6 +276,7 @@ open class AppContainer(
             activities = groupBuyRepository,
             watchSources = watchSourceRepository,
             pickupPoints = pickupPointRepository,
+            twoStage = { deliveryAlerts?.twoStage == true },
             aiAssist = com.campuseats.delivery.L2DeliveryAssistAdapter(l2Client),
             permissionResolver = com.campuseats.delivery.DefaultDeliveryAiPermissionResolver(
                 preferencesRepository,
@@ -894,6 +896,7 @@ open class AppContainer(
             val appContext = context.applicationContext
             val clock = SystemClock()
             return AppContainer(
+                deliveryAlerts = com.campuseats.delivery.DeliveryAlertPreferences(appContext),
                 clock = clock,
                 database = CampusEatsDatabase.create(appContext),
                 preferencesRepository = UserPreferencesRepository.create(appContext, clock),

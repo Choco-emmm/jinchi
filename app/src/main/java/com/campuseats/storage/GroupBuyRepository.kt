@@ -7,6 +7,7 @@ import com.campuseats.capture.NoOpAutoCaptureSuppressionPort
 import com.campuseats.parser.MessageLineDedupe
 import com.campuseats.storage.ActivityChannelChoice
 import com.campuseats.storage.ActivityChannelChoiceCodec
+import com.campuseats.delivery.deliveryWindow
 import com.campuseats.delivery.DeliveryClassification
 import com.campuseats.delivery.DeliveryStage
 import com.campuseats.storage.DeliveryEvent
@@ -586,17 +587,18 @@ class GroupBuyRepository(
     suspend fun listActivitiesForMerchant(merchantId: String): List<GroupBuyActivity> =
         activityDao.listByMerchant(merchantId).toDomainWithLinks()
 
-    /**
-     * 取该商家最近一场未结束、已跟团的校园团餐活动，供配送通知归类定位本场；
-     * 没有已跟团活动时返回 null，配送通知不归属到任何历史场次。
-     */
-    suspend fun findActiveJoinedCampusActivity(merchantId: String): GroupBuyActivity? =
-        listActivitiesForMerchant(merchantId)
-            .filter {
-                it.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL &&
-                    !it.isClosed && it.actualPickupPointId != null
-            }
-            .maxByOrNull { it.updatedAtEpochMillis }
+    suspend fun findActiveJoinedCampusActivity(
+        merchantId: String, receivedAt: Long = clock.nowEpochMillis(),
+    ): GroupBuyActivity? = deliveryCandidates(merchantId, receivedAt).singleOrNull()
+
+    internal suspend fun deliveryCandidates(merchantId: String, receivedAt: Long): List<GroupBuyActivity> =
+        listActivitiesForMerchant(merchantId).filter { activity ->
+            if (activity.activityMode != GroupBuyActivityMode.CAMPUS_GROUP_MEAL ||
+                activity.disposition != GroupBuyDisposition.JOINED || activity.isClosed
+            ) return@filter false
+            val events = listDeliveryEvents(activity.id).filter { it.recordedAtEpochMillis <= receivedAt }
+            activity.deliveryWindow(events, clock.zoneId())?.contains(receivedAt) == true
+        }
 
     /**
      * 按作用域定位未结束活动；[mealDateEpochDay] / [mealSlot] / [bookingKey] 为 null 时不约束该维度。

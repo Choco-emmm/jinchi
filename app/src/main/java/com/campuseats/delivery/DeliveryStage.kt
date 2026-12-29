@@ -16,6 +16,10 @@ enum class DeliveryStage(val displayName: String) {
     /** 已送到本人点位。 */
     ARRIVED("已到"),
 
+    DELAYED("配送延迟"),
+    CANCELLED("取消或退款"),
+    PENDING("待确认归属"),
+
     /** 证据不足，阶段无法判断。 */
     UNKNOWN("未知"),
 
