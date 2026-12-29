@@ -112,11 +112,13 @@ class DeliveryTrackingServiceTest {
     private fun buildService(
         resolver: FakeResolver? = null,
         assist: FakeAssist? = null,
+        remindersEnabled: suspend () -> Boolean = { true },
     ) = DeliveryTrackingService(
         activities = groupBuys,
         watchSources = watchSources,
         pickupPoints = pickupPoints,
         aiAssist = assist ?: NoOpDeliveryAiAssistPort,
+        remindersEnabled = remindersEnabled,
         permissionResolver = resolver ?: FakeResolver(DeliveryAiGateDecision(false, "未装配")),
     )
 
@@ -161,6 +163,17 @@ class DeliveryTrackingServiceTest {
         assertThat(reminder.notified).hasSize(1)
         val events = groupBuys.listDeliveryEvents(activity.id)
         assertThat(events).isNotEmpty()
+    }
+
+    @Test
+    fun masterOff_recordsOwnArrivalWithoutNotification() = runTest {
+        val activity = setupJoinedSource()
+        val service = buildService(remindersEnabled = { false })
+
+        service.handleDeliveryNotice("午餐群", notice("三饭已到"), reminder)
+
+        assertThat(reminder.notified).isEmpty()
+        assertThat(groupBuys.listDeliveryEvents(activity.id).single().pointId).isEqualTo("pp-1")
     }
 
     @Test

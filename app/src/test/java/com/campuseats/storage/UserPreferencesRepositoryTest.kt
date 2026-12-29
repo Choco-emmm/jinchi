@@ -42,6 +42,23 @@ class UserPreferencesRepositoryTest {
     val tempFolder = TemporaryFolder()
 
     @Test
+    fun groupBuyMasterPersistsAndPreservesReminderChoices() = runTest {
+        val store = com.campuseats.testutil.TestFixtures.newTestDataStore(tempFolder.newFolder(), backgroundScope)
+        val repository = UserPreferencesRepository(store)
+        assertThat(repository.observePreferences().first().groupBuyRemindersMasterEnabled).isTrue()
+        repository.updateDefaultReminderLeadMinutes(25)
+        repository.setCalendarSyncEnabled(true)
+        repository.setNotifyReminderScope("MINIMAL")
+        val before = repository.observePreferences().first()
+
+        repository.setGroupBuyRemindersMasterEnabled(false)
+        val reopened = UserPreferencesRepository(store)
+        assertThat(reopened.observePreferences().first()).isEqualTo(before.copy(groupBuyRemindersMasterEnabled = false))
+        reopened.setGroupBuyRemindersMasterEnabled(true)
+        assertThat(repository.observePreferences().first()).isEqualTo(before)
+    }
+
+    @Test
     fun preferences_provideSafeDefaultsAndPersistUpdates() = runTest {
         val prefsDir = tempFolder.newFolder("prefs")
         val dataStoreScope = TestScope(UnconfinedTestDispatcher(testScheduler))

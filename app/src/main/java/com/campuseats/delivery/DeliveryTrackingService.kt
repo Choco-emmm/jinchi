@@ -40,6 +40,7 @@ class DeliveryTrackingService(
     private val aiAssist: DeliveryAiAssistPort = NoOpDeliveryAiAssistPort,
     private val permissionResolver: DeliveryAiPermissionResolver? = null,
     private val twoStage: () -> Boolean = { false },
+    private val remindersEnabled: suspend () -> Boolean = { true },
 ) {
     private val recording = Mutex()
     private val remindedKeys = mutableSetOf<String>()
@@ -109,7 +110,8 @@ class DeliveryTrackingService(
             DeliveryStage.ARRIVED -> reminded(DeliveryStage.ARRIVED, true)
             else -> false
         }
-        val notify = own != null && when (raw.stage) {
+        val masterAllowed = remindersEnabled()
+        val notify = masterAllowed && own != null && when (raw.stage) {
             DeliveryStage.CANCELLED -> !already
             DeliveryStage.NEAR, DeliveryStage.ARRIVED -> raw.remindUser &&
                 (raw.stage == DeliveryStage.ARRIVED || twoStage()) && !already

@@ -57,6 +57,7 @@ import com.campuseats.reminder.CalendarPort
 import com.campuseats.reminder.ExpiryAlarmPort
 import com.campuseats.reminder.ExpiryReminderScheduler
 import com.campuseats.reminder.ExpirySummaryService
+import com.campuseats.reminder.GroupBuyReminderGate
 import com.campuseats.reminder.GroupBuyReminderScheduler
 import com.campuseats.reminder.GroupBuyReminderTrigger
 import com.campuseats.reminder.GroupBuyReminderPort
@@ -273,6 +274,9 @@ open class AppContainer(
             watchSources = watchSourceRepository,
             pickupPoints = pickupPointRepository,
             twoStage = { deliveryAlerts?.twoStage == true },
+            remindersEnabled = {
+                GroupBuyReminderGate.canNotify(preferencesRepository.observePreferences().first())
+            },
             aiAssist = com.campuseats.delivery.L2DeliveryAssistAdapter(l2Client),
             permissionResolver = com.campuseats.delivery.DefaultDeliveryAiPermissionResolver(
                 preferencesRepository,

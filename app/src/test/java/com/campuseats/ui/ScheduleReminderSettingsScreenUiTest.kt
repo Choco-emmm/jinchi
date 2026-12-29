@@ -3,6 +3,7 @@ package com.campuseats.ui
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.campuseats.storage.PriceCheckPlan
@@ -36,7 +37,8 @@ class ScheduleReminderSettingsScreenUiTest {
     )
 
     @Test
-    fun allThreeSectionsRender_andTogglesFireCallbacks() {
+    fun sectionsRender_showMissingPermissionAndFireToggleCallbacks() {
+        var masterToggled: Boolean? = null
         var expiryToggled: Boolean? = null
         var adviceToggled: Boolean? = null
         var adviceNotifyToggled: Boolean? = null
@@ -44,6 +46,9 @@ class ScheduleReminderSettingsScreenUiTest {
 
         composeRule.setContent {
             ScheduleReminderSettingsScreen(
+                groupBuyRemindersMasterEnabled = true,
+                onToggleGroupBuyReminders = { masterToggled = it },
+                needsReminderPermission = true,
                 expirySummaryEnabled = true,
                 expirySummaryHour = 10,
                 expirySummaryMinute = 0,
@@ -64,7 +69,11 @@ class ScheduleReminderSettingsScreenUiTest {
             )
         }
 
-        // 三类迁移过来的设置项都在新页可找到。
+        composeRule.onNodeWithText("团餐提醒总开关").assertIsDisplayed()
+        composeRule.onNodeWithText("系统通知权限未开启", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("group_buy_reminders_master_switch").performScrollTo().performClick()
+        assertThat(masterToggled).isFalse()
+
         composeRule.onNodeWithTag("expiry_summary_switch").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("expiry_summary_time_button").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("advice_auto_switch").performScrollTo().assertIsDisplayed()
@@ -89,6 +98,9 @@ class ScheduleReminderSettingsScreenUiTest {
     fun disabledSectionsHideTimeRows() {
         composeRule.setContent {
             ScheduleReminderSettingsScreen(
+                groupBuyRemindersMasterEnabled = false,
+                onToggleGroupBuyReminders = {},
+                needsReminderPermission = false,
                 expirySummaryEnabled = false,
                 expirySummaryHour = 10,
                 expirySummaryMinute = 0,

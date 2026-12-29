@@ -37,11 +37,17 @@ import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeGroupBuyReminderPort
 import com.campuseats.testutil.FakeL2ParserClient
 import com.google.common.truth.Truth.assertThat
+import com.campuseats.testutil.TestFixtures
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -51,6 +57,11 @@ import java.time.ZoneId
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class GroupBuyReminderSchedulerTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val dataStoreScope = TestScope(UnconfinedTestDispatcher())
 
     private lateinit var database: CampusEatsDatabase
     private lateinit var clock: FakeClock
@@ -77,7 +88,9 @@ class GroupBuyReminderSchedulerTest {
         )
         merchants = MerchantRepository(database, clock)
         activities = GroupBuyRepository(database, clock)
-        preferences = UserPreferencesRepository.create(context)
+        preferences = UserPreferencesRepository(
+            TestFixtures.newTestDataStore(tempFolder.newFolder("prefs"), dataStoreScope),
+        )
         reminderPort = FakeGroupBuyReminderPort()
         calendarPort = FakeCalendarPort()
         scheduler = GroupBuyReminderScheduler(activities, reminderPort, calendarPort, preferences, clock)
@@ -86,6 +99,7 @@ class GroupBuyReminderSchedulerTest {
 
     @After
     fun tearDown() {
+        dataStoreScope.cancel()
         database.close()
     }
 
@@ -248,6 +262,24 @@ class GroupBuyReminderSchedulerTest {
         calendarPort.failWrites = false
         assertThat(scheduler.onCalendarSyncToggled(true)).isTrue()
         assertThat(activities.getActivity(target.id)!!.calendarEventId).isNotNull()
+    }
+
+    @Test
+    fun queuedAlarmReadsMasterAtSendTimeAndLaterAlarmsStillFire() = runTest {
+        val merchantId = merchant("午餐群").merchant.id
+        val first = activity(merchantId, openAt = null, cutoffAt = at(12, 0))
+        val later = activity(merchantId, openAt = null, cutoffAt = at(13, 0))
+        scheduler.rescheduleAll()
+        val queued = reminderPort.scheduledFor(first.id).single().message.id
+        val future = reminderPort.scheduledFor(later.id).single().message.id
+
+        preferences.setGroupBuyRemindersMasterEnabled(false)
+        assertThat(trigger.onAlarm(queued)).isEqualTo(GroupBuyReminderTrigger.Result.Dismissed)
+        assertThat(reminderPort.notified).isEmpty()
+
+        preferences.setGroupBuyRemindersMasterEnabled(true)
+        assertThat(trigger.onAlarm(future)).isInstanceOf(GroupBuyReminderTrigger.Result.Notified::class.java)
+        assertThat(reminderPort.notified.single().activityIds).containsExactly(later.id)
     }
 
     @Test
