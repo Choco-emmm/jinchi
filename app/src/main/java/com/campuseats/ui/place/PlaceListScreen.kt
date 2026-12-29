@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -100,8 +101,15 @@ internal fun DirectoryHeader(
         if (inSquare) {
         Spacer(Modifier.size(8.dp))
         } else Box {
-            IconButton({ expanded = true }, Modifier.size(40.dp).background(Color(0xFFFF6838), androidx.compose.foundation.shape.CircleShape).border(1.5.dp, Color(0xFF312113), androidx.compose.foundation.shape.CircleShape).testTag(if (places) "place_list_add" else "merchant_add")) {
-                Icon(Icons.Default.Add, if (places) "添加场所" else "添加商家")
+            IconButton(
+                onClick = { expanded = true },
+                modifier = Modifier.size(36.dp).testTag(if (places) "place_list_add" else "merchant_add"),
+            ) {
+                Icon(
+                    Icons.Default.MoreVert,
+                    contentDescription = if (places) "添加场所" else "添加商家",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             DropdownMenu(expanded, { expanded = false }) {
                 actions.forEachIndexed { index, (label, action) ->

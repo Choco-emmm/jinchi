@@ -23,4 +23,13 @@ object WarmPaperPalette {
     val PaleDark = Color(0xFF523E1E)
     val Gold = Color(0xFFFFCE4D)
     val Orange = Color(0xFFFF6838)
+    val ActionOrange = Color(0xFFFF6838)
+    val MintLight = Color(0xFFE1EDDA)
+    val MintDark = Color(0xFF2B4333)
+    val PeachLight = Color(0xFFFCE3D2)
+    val PeachDark = Color(0xFF533322)
+    val LavenderLight = Color(0xFFEBE0F7)
+    val LavenderDark = Color(0xFF3E304B)
+    val BlushLight = Color(0xFFFDE6DE)
+    val BlushDark = Color(0xFF4D2921)
 }

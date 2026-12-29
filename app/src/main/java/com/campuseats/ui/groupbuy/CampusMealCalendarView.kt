@@ -193,15 +193,28 @@ private fun CampusMatrix(
                         open > 0 -> "●"
                         else -> "○"
                     }
-                    Column(Modifier.fillMaxWidth().height(44.dp).testTag("calendar_cell_${day}_${meal.name}")
-                        .semantics { contentDescription = "${calendarStamp(day)}${meal.displayName} ${items.size} 场" }
-                        .background(if (active) c.gold else Color.Transparent)
-                        .calendarRule(if (active) c.orange else c.line, active)
-                        .selectable(active) { select(day, meal) },
-                        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                        val tint = if (active) c.darkInk else if (joined + open > 0) c.green else c.muted
-                        if (count > 0) Text("$symbol$count", color = tint, fontSize = 12.sp, lineHeight = 15.sp)
-                        if (items.size > count) Text("+${items.size - count}", color = tint, fontSize = 11.sp, lineHeight = 14.sp)
+                    Box(
+                        Modifier.fillMaxWidth().height(44.dp).testTag("calendar_cell_${day}_${meal.name}")
+                            .semantics { contentDescription = "${calendarStamp(day)}${meal.displayName} ${items.size} 场" }
+                            .calendarRule(c.line)
+                            .selectable(active) { select(day, meal) }
+                            .padding(horizontal = 3.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().height(40.dp)
+                                .background(if (active) c.gold.copy(alpha = 0.28f) else Color.Transparent, RoundedCornerShape(8.dp))
+                                .then(
+                                    if (active) Modifier.border(1.dp, c.line, RoundedCornerShape(8.dp))
+                                    else Modifier,
+                                ),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            val tint = if (active) c.ink else if (joined + open > 0) c.green else c.muted
+                            if (count > 0) Text("$symbol$count", color = tint, fontSize = 12.sp, lineHeight = 15.sp)
+                            if (items.size > count) Text("+${items.size - count}", color = tint, fontSize = 11.sp, lineHeight = 14.sp)
+                        }
                     }
                 }
             }

@@ -203,17 +203,7 @@ internal fun rememberGroupBuyHomeSlots(
 
 
     return GroupBuyHomeSlots(
-        groupQuickCapture = {
-            GroupQuickCaptureBar(
-                onCreateActivity = { navController.navigate(AppRoutes.newGroupActivity()) },
-                leadCount = pendingLeads.size,
-                onPickScreenshot = {
-                    groupImagePicker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                },
-            )
-        },
+        groupQuickCapture = {},
         groupActivityContent = { merchants, initialSegment, initialMode ->
             androidx.compose.ui.window.Popup(
                 popupPositionProvider = remember {
@@ -233,6 +223,12 @@ internal fun rememberGroupBuyHomeSlots(
             val openCalendar = LocalGroupCalendarNavigator.current
             GroupBuysAndLeadsSection(
                 onOpenCalendar = openCalendar,
+                onPickScreenshot = {
+                    groupImagePicker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                onCreateActivity = { navController.navigate(AppRoutes.newGroupActivity()) },
                 onUpdateCutoff = { act, minute ->
                     scope.launch {
                         runCatching {

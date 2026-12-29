@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.MoreVert
@@ -147,6 +148,8 @@ fun GroupBuysAndLeadsSection(
     emptyStateConfig: GroupBuyEmptyStateConfig,
     onOpenCalendar: ((preferOnline: Boolean) -> Unit)? = null,
     onUpdateCutoff: ((GroupBuyActivity, Int) -> Unit)? = null,
+    onPickScreenshot: (() -> Unit)? = null,
+    onCreateActivity: (() -> Unit)? = null,
 ) {
     var convertingLead by remember { mutableStateOf<CaptureLead?>(null) }
     var bindingLead by remember { mutableStateOf<CaptureLead?>(null) }
@@ -326,7 +329,7 @@ fun GroupBuysAndLeadsSection(
     }
 
     Column(
-        modifier = Modifier.fillMaxWidth().background(paper.paper).padding(horizontal = 8.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         var adjustingSuggestion by remember(activityActions.windowSuggestion?.dedupeKey) {
@@ -411,23 +414,73 @@ fun GroupBuysAndLeadsSection(
         val calendarMerchantNames = remember(merchants) {
             merchants.associate { it.merchant.id to it.merchant.name }
         }
-        // ---- 开团活动时间线：计数与当前所见筛选一致 + 更多菜单 + 记跟团 ----
+        // ---- 开团操作行：仅在嵌入主壳层时于左侧提供轻量识图/新建入口，右侧统一为 + 记跟团与更多菜单 ----
         if (!pending) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.foundation.Canvas(Modifier.size(32.dp)) {
-                    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx())
-                    drawArc(paper.green, 0f, 180f, true, topLeft = androidx.compose.ui.geometry.Offset(0f, -size.height * .18f),
-                        size = size)
-                    drawLine(paper.ink, androidx.compose.ui.geometry.Offset(0f, size.height * .32f),
-                        androidx.compose.ui.geometry.Offset(size.width, size.height * .32f), 2.dp.toPx())
-                    for (x in listOf(.34f,.66f)) drawCircle(paper.paper, 1.5.dp.toPx(),
-                        androidx.compose.ui.geometry.Offset(size.width*x, size.height*.49f))
-                    drawArc(paper.paper, 0f, 180f, false, androidx.compose.ui.geometry.Offset(size.width*.39f,size.height*.52f),
-                        size*.22f, style = stroke)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (view == GroupView.LIST) {
+                    if (onPickScreenshot != null) {
+                        TextButton(
+                            onClick = onPickScreenshot,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.heightIn(min = 32.dp).testTag("group_capture_pick"),
+                        ) {
+                            Icon(
+                                Icons.Default.AddPhotoAlternate,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = paper.muted,
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                "截屏识别",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = paper.muted,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                    if (onCreateActivity != null) {
+                        TextButton(
+                            onClick = onCreateActivity,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.heightIn(min = 32.dp).testTag("create_group_activity_button"),
+                        ) {
+                            Text(
+                                "新建活动",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = paper.muted,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
                 }
-                Text(if (view == GroupView.LIST) "开团" else "开团日历",
-                    Modifier.weight(1f).padding(start = 8.dp), color = paper.ink,
-                    fontWeight = FontWeight.Bold, fontSize = 23.sp)
+                Spacer(Modifier.weight(1f))
+                TextButton(
+                    onClick = { quickChooserOpen = true },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.heightIn(min = 32.dp).testTag("quick_record_order"),
+                ) {
+                    Icon(
+                        Icons.Default.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = paper.hot,
+                    )
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        "记跟团",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = paper.hot,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
                 var moreMenuOpen by remember { mutableStateOf(false) }
                 Box {
                     IconButton(
@@ -450,15 +503,6 @@ fun GroupBuysAndLeadsSection(
                         )
                     }
                 }
-                TextButton(
-                    onClick = { quickChooserOpen = true },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                    modifier = Modifier.heightIn(min = 30.dp).testTag("quick_record_order"),
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(3.dp))
-                    Text("记跟团", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
-                }
             }
         }
 
@@ -474,13 +518,32 @@ fun GroupBuysAndLeadsSection(
                 },
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { filtersOpen = !filtersOpen },
-                    modifier = Modifier.weight(1f).testTag("group_filter_toggle")) {
-                    Text("${selectedMode?.displayName ?: "全部类型"} ▾", color = paper.ink)
+                TextButton(
+                    onClick = { filtersOpen = !filtersOpen },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                    modifier = Modifier.weight(1f).testTag("group_filter_toggle"),
+                ) {
+                    Text(
+                        "${selectedMode?.displayName ?: "全部类型"} ▾",
+                        color = paper.ink,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 Text("|", color = paper.line)
-                TextButton(onClick = { mealSheetOpen = true }, modifier = Modifier.weight(1f).testTag("group_date")) {
-                    Text(if (mealDay == null && mealSlot == null) "全部日期 ▾" else mealFilterLabel(mealDay, mealSlot), color = paper.ink)
+                TextButton(
+                    onClick = { mealSheetOpen = true },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                    modifier = Modifier.weight(1f).testTag("group_date"),
+                ) {
+                    Text(
+                        if (mealDay == null && mealSlot == null) "全部日期 ▾" else mealFilterLabel(mealDay, mealSlot),
+                        color = paper.ink,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 IconButton(onClick = {
                     val online = (selectedMode ?: availableModes.singleOrNull()) == GroupBuyActivityMode.ONLINE_GROUP_BUY
@@ -490,6 +553,7 @@ fun GroupBuysAndLeadsSection(
                     Icon(Icons.Default.DateRange, "日历", tint = paper.green)
                 }
             }
+            HorizontalDivider(color = paper.line.copy(alpha = 0.7f))
             if (filtersOpen || segment == ActivityListSegment.ALL) {
                 GroupBuyCompactSearchBar(keyword, { keyword = it; segment = ActivityListSegment.ALL })
             }
@@ -808,7 +872,6 @@ fun GroupBuysAndLeadsSection(
                 it.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL
             }
             if (segment == ActivityListSegment.HISTORY &&
-                activities.isNotEmpty() &&
                 !hasFilteredOutActivities
             ) {
                 Card(
