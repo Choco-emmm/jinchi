@@ -164,13 +164,13 @@ def _scoped_works(db, data):
 _MAX_WORK_ID_LENGTH = 128
 
 _REMOVED_WORK_SQL = """
-    SELECT 1
+    SELECT w.status
     FROM works AS w
     JOIN releases AS r
       ON r.work_id = w.id
      AND r.version = w.version
     WHERE w.id = ?
-      AND w.status = 'removed'
+      AND w.status IN ('removed', 'pending', 'returned')
       AND w.version > 0
     LIMIT 1
 """
@@ -184,7 +184,13 @@ def removed_work_id(db, work_id):
         return None
 
     row = db.execute(_REMOVED_WORK_SQL, (work_id,)).fetchone()
-    return work_id if row is not None else None
+    if row is None:
+        return None
+    if row[0] == "removed":
+        return work_id
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='work_takedowns'").fetchone():
+        return work_id if publication.takedown_info(db, work_id) else None
+    return None
 
 def catalog(db, data):
     ranked = []

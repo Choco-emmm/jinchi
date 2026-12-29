@@ -814,6 +814,7 @@ private fun EditorHeaderCard(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             val statusBadge = when {
+                draft.restoredFromVersion != null -> "从第 ${draft.restoredFromVersion} 版恢复 · 待核对修订草稿"
                 draft.isRevisionDraft -> "已发布作品修订草稿 · 仅本机保存"
                 draft.isDerivedCopy -> "派生食单草稿 · 私人"
                 else -> "私人食单 · 仅本机可见"

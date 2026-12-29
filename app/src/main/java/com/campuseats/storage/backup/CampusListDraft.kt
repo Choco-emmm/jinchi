@@ -56,6 +56,8 @@ data class CampusListDraft(
     val recommendationSections: Map<String, String> = emptyMap(),
     /** 条目展示顺序（稳定编码：`m:<localMerchantId>`、`r:<recId>`）；空列表按默认顺序。 */
     val entryOrder: List<String> = emptyList(),
+    /** 来自历史版本的独立待核对稿，重启后仍走整稿审核。 */
+    val restoredFromVersion: Int? = null,
 ) {
     val isRevisionDraft: Boolean get() = workId != null
     val isDerivedCopy: Boolean get() = workId == null && sourceWorkId != null

@@ -1,5 +1,7 @@
 package com.campuseats.ui.settings
 
+import com.campuseats.campus.takedownLabel
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -49,7 +51,7 @@ internal fun PublicationSection(
     Text("投稿与审核", style = MaterialTheme.typography.titleMedium)
     drafts.filter { it.owner == null || it.owner == active?.id }.forEach { draft ->
         OutlinedButton(onClick = {
-            if (onFirstSubmission != null && draft.baseVersion == 0) {
+            if (onFirstSubmission != null && (draft.baseVersion == 0 || draft.restoredFromVersion != null)) {
                 onFirstSubmission(draft)
             } else {
                 chosen = draft
@@ -57,6 +59,7 @@ internal fun PublicationSection(
             }
         }) {
             val action = when {
+                draft.restoredFromVersion != null -> "核对恢复稿"
                 draft.baseVersion > 0 -> "提交修订"
                 draft.workId == null -> "投稿"
                 else -> "重新投稿"
@@ -247,7 +250,7 @@ internal fun PublicationSection(
                 "pending" -> "待审核"
                 "published" -> "已发布 · 第 ${work.contentVersion} 版"
                 "returned" -> "已退回"
-                "removed" -> "已下架"
+                "removed" -> work.takedownLabel ?: "已下架"
                 else -> "未知状态"
             }
             OutlinedButton(onClick = { expanded = !expanded }) { Text("${work.content.name} · $label") }
@@ -263,6 +266,8 @@ internal fun PublicationSection(
                 if (work.contentVersion > 0) {
                     if (work.status == "published") {
                         Button(onClick = { onEdit(work.correction(owner)) }) { Text("修订食单") }
+                    } else if (work.removedBy != null) {
+                        Text(work.nextStep)
                     } else if (work.status != "removed") {
                         Text("当前仍公开第 ${work.contentVersion} 版")
                     }
@@ -416,7 +421,9 @@ private fun SubmissionDialog(
         title = { Text("核对公开内容") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (baseVersion > 0) {
+                if (draft.restoredFromVersion != null || work?.removedBy != null) {
+                    Text("本次修订需要重新投稿审核，审核通过后才会公开。")
+                } else if (baseVersion > 0) {
                     Text("基于第 $baseVersion 版。确认后普通规则立即发布，新增或修改联系方式、涉及 10 家及以上或修改食单基本信息需审核。")
                 } else {
                     Text("审核通过后公开。")

@@ -1,5 +1,10 @@
 package com.campuseats.ui.settings
 
+import com.campuseats.campus.workVersions
+import com.campuseats.campus.compareVersion
+import com.campuseats.campus.takeDown
+import com.campuseats.ui.lists.WorkActions
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -267,8 +272,9 @@ internal fun CampusListsHost(
     }
 
     fun editPublishedWork(owner: String, work: AuthorWork) {
-        val existingRevision = findRevisionDraft(drafts, owner, work.id, work.contentVersion)
-            ?: drafts.firstOrNull { it.workId == work.id && it.owner == owner }
+        val ordinary = drafts.filter { it.restoredFromVersion == null }
+        val existingRevision = findRevisionDraft(ordinary, owner, work.id, work.contentVersion)
+            ?: ordinary.firstOrNull { it.workId == work.id && it.owner == owner }
         edit(existingRevision ?: work.correction(owner))
     }
 
@@ -415,7 +421,9 @@ internal fun CampusListsHost(
         val revisionBaseWork = publishingWork
             ?: myPublishedWorks.firstOrNull { it.id == activePublishingDraft.workId }
         val revisionOwner = author?.id ?: activePublishingDraft.owner
-        if (activePublishingDraft.isRevisionDraft && revisionBaseWork != null && revisionOwner != null && !publishingShowStatus) {
+        if (activePublishingDraft.isRevisionDraft && revisionBaseWork != null && revisionOwner != null &&
+            activePublishingDraft.restoredFromVersion == null && revisionBaseWork.removedBy == null && !publishingShowStatus
+        ) {
             PublishedRevisionSubmitScreen(
                 baseWork = revisionBaseWork,
                 draft = activePublishingDraft,
@@ -894,6 +902,37 @@ internal fun CampusListsHost(
                     }
 
                     MyFoodListsScreen(
+                        workActions = { work ->
+                            author?.id?.let { owner ->
+                                androidx.compose.runtime.key(owner, work.id, work.status, work.contentVersion) {
+                                    WorkActions(
+                                        work = work,
+                                        versions = { authorAccount.workVersions(owner, work.id) },
+                                        compare = { authorAccount.compareVersion(owner, work.id, it) },
+                                        onRestore = { comparison, parts ->
+                                            val latest = authorAccount.compareVersion(owner, work.id, comparison.snapshot.contentVersion)
+                                            check(latest == comparison)
+                                            val fresh = latest.restoreDraft(owner, parts)
+                                            check(authorAccount.author.value?.id == owner)
+                                            store.save(fresh)
+                                            draftRefresh++
+                                            edit(fresh)
+                                        },
+                                        onResubmit = {
+                                            publishingDraft = work.correction(owner)
+                                            publishingWork = work
+                                            publishingShowStatus = true
+                                        },
+                                        onTakeDown = {
+                                            val updated = authorAccount.takeDown(owner, work)
+                                            myPublishedWorks = myPublishedWorks.map { if (it.id == work.id) updated else it }
+                                            publicationRefresh++
+                                        },
+                                        onError = { onMessage("操作失败，请刷新后重试") },
+                                    )
+                                }
+                            }
+                        },
                         items = mergedItems,
                         searchQuery = myListsSearchQuery,
                         onSearchQueryChange = { myListsSearchQuery = it },
@@ -1008,7 +1047,7 @@ internal fun CampusListsHost(
                                         account = container.authorAccount,
                                         drafts = mine,
                                         onFirstSubmission = { draft ->
-                                            publishingShowStatus = false
+                                            publishingShowStatus = draft.restoredFromVersion != null
                                             publishingDraft = draft
                                             publishingWork = activeWorks.firstOrNull { it.id == draft.workId }
                                         },
