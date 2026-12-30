@@ -64,6 +64,8 @@ data class UserPreferences(
     val defaultReminderLeadMinutes: Int = 10,
     val calendarSyncEnabled: Boolean = false,
     val groupBuyRemindersMasterEnabled: Boolean = true,
+    val personalMentionReminderEnabled: Boolean = true,
+    val personalMentionMerchantOverrides: Map<String, String> = emptyMap(),
     val dndEnabled: Boolean = false,
     val l2BaseUrl: String = "",
     val l2ModelName: String = "",
@@ -292,6 +294,8 @@ class UserPreferencesRepository(
         UserPreferences(
             defaultReminderLeadMinutes = prefs[KEY_REMINDER_LEAD_MINUTES] ?: 10,
             calendarSyncEnabled = prefs[KEY_CALENDAR_SYNC_ENABLED] ?: false,
+            personalMentionReminderEnabled = prefs[KEY_MENTION_ENABLED] ?: true,
+            personalMentionMerchantOverrides = decodeStringMap(prefs[KEY_MENTION_OVERRIDES]),
             groupBuyRemindersMasterEnabled = prefs[KEY_GROUP_BUY_REMINDERS_MASTER_ENABLED] ?: true,
             dndEnabled = prefs[KEY_DND_ENABLED] ?: false,
             l2BaseUrl = prefs[KEY_L2_BASE_URL] ?: "",
@@ -355,7 +359,7 @@ class UserPreferencesRepository(
             notifyHostingPaused = prefs[KEY_NOTIFY_HOSTING_PAUSED] ?: false,
             notifyGlobalGroupMode = prefs[KEY_NOTIFY_GLOBAL_GROUP_MODE] ?: "KEEP",
             notifyReminderScope = prefs[KEY_NOTIFY_REMINDER_SCOPE] ?: "CURATED",
-            notifyPerGroupModes = decodeNotifyPerGroupModes(prefs[KEY_NOTIFY_PER_GROUP_MODES_JSON]),
+            notifyPerGroupModes = decodeStringMap(prefs[KEY_NOTIFY_PER_GROUP_MODES_JSON]),
             notifyCustomReminderChannels = prefs[KEY_NOTIFY_CUSTOM_REMINDER_CHANNELS].orEmpty().toSet(),
             takeoutEnabledPlatforms = prefs[KEY_TAKEOUT_ENABLED_PLATFORMS].orEmpty().toSet(),
             localProfile = decodeLocalProfile(prefs[KEY_LOCAL_PROFILE_JSON]),
@@ -721,6 +725,33 @@ class UserPreferencesRepository(
         dataStore.edit { it[KEY_GROUP_BUY_REMINDERS_MASTER_ENABLED] = enabled }
     }
 
+    suspend fun setPersonalMentionReminderEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_MENTION_ENABLED] = enabled }
+    }
+
+    suspend fun setPersonalMentionMerchantOverrides(overrides: Map<String, String>) {
+        val valid = overrides.filter { (id, mode) -> id.isNotBlank() && mode in setOf("ON", "OFF") }
+        dataStore.edit { it[KEY_MENTION_OVERRIDES] = backupJson.encodeToString(valid) }
+    }
+
+    // 与收件箱原文保留窗口一致，过期事件即使重放也不再提醒。
+    internal suspend fun claimPersonalMention(id: String, postedAt: Long): Boolean {
+        val cutoff = clock.nowEpochMillis() - 7L * 24 * 60 * 60 * 1000
+        if (postedAt < cutoff) return false
+        val event = "$postedAt:$id"
+        var claimed = false
+        dataStore.edit { prefs ->
+            val previous = prefs[KEY_MENTION_EVENTS].orEmpty()
+            if (event !in previous) {
+                prefs[KEY_MENTION_EVENTS] = previous.filterTo(mutableSetOf()) {
+                    (it.substringBefore(':').toLongOrNull() ?: 0L) >= cutoff
+                } + event
+                claimed = true
+            }
+        }
+        return claimed
+    }
+
     suspend fun setCalendarSyncEnabled(enabled: Boolean) {
         dataStore.edit { it[KEY_CALENDAR_SYNC_ENABLED] = enabled }
     }
@@ -1010,7 +1041,7 @@ class UserPreferencesRepository(
         backupJson.decodeFromString<Map<String, HostedRerunMarker>>(raw)
     }.getOrDefault(emptyMap())
 
-    private fun decodeNotifyPerGroupModes(raw: String?): Map<String, String> = runCatching {
+    private fun decodeStringMap(raw: String?): Map<String, String> = runCatching {
         if (raw == null) return emptyMap()
         backupJson.decodeFromString<Map<String, String>>(raw)
     }.getOrDefault(emptyMap())
@@ -1801,6 +1832,9 @@ class UserPreferencesRepository(
         private val KEY_LAST_UPDATE_CHECK = longPreferencesKey("last_update_check_epoch_millis")
         private val KEY_DISMISSED_UPDATE_VERSION_CODE = intPreferencesKey("dismissed_update_version_code")
         private val KEY_CACHED_UPDATE_MANIFEST = stringPreferencesKey("cached_update_manifest_json")
+        private val KEY_MENTION_ENABLED = booleanPreferencesKey("personal_mention_enabled")
+        private val KEY_MENTION_OVERRIDES = stringPreferencesKey("personal_mention_overrides")
+        private val KEY_MENTION_EVENTS = stringSetPreferencesKey("personal_mention_events")
         private val KEY_GROUP_BUY_REMINDERS_MASTER_ENABLED =
             booleanPreferencesKey("group_buy_reminders_master_enabled")
         private val KEY_EXPIRY_SUMMARY_ENABLED = booleanPreferencesKey("expiry_summary_enabled")

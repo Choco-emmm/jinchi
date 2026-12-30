@@ -61,6 +61,7 @@ class NotificationCaptureOrchestrator(
      */
     private val filteredNoiseByPackage = mutableMapOf<String, Int>()
 
+    private val mentions = PersonalMentionNotifier(preferences, watchSources, groupBuyReminderPort)
     private val collapseCoordinator = NotificationCollapseCoordinator(preferences, watchSources, dismissPort)
 
     suspend fun handle(snapshot: NotificationSnapshot): NotificationHandleResult {
@@ -96,6 +97,19 @@ class NotificationCaptureOrchestrator(
         // 解析入库只取通知正文，避免会话名污染候选商家名提取。
         // 扩展长文本更完整时优先采用，避免折叠摘要截断完整开团详情。
         val bodyText = policy.stripFoldedPrefix(snapshot.resolvableBody)
+        val folded = policy.isFolded(snapshot)
+        if (accepted.source == NotifySource.WECHAT_GROUP && !snapshot.isGroupSummary) {
+            val compact = snapshot.text.orEmpty()
+            val evidence = when {
+                compact.isBlank() -> snapshot.expandedText.orEmpty()
+                "[有人@我]" in compact -> compact
+                else -> bodyText
+            }
+            mentions.onMessage(
+                accepted.sourceKey, evidence, folded, snapshot.key,
+                snapshot.systemPostTimeMillis ?: snapshot.postTimeMillis,
+            )
+        }
         inboxEnqueuer?.let { enqueuer ->
             // 两段式管线采集段：白名单判定通过后毫秒级入队，立即释放唤醒锁；
             // 解析入库由消费段调度完成，本路径不等待网络或大模型响应。
@@ -111,7 +125,7 @@ class NotificationCaptureOrchestrator(
                         notificationKey = snapshot.key.takeIf { accepted.source == NotifySource.WECHAT_GROUP },
                         notificationTag = snapshot.tag,
                         notificationId = snapshot.id,
-                        isFolded = policy.isFolded(snapshot),
+                        isFolded = folded,
                         isGroupSummary = snapshot.isGroupSummary,
                         postTimeMillis = snapshot.systemPostTimeMillis ?: snapshot.postTimeMillis,
                         listenerSession = snapshot.listenerSession,

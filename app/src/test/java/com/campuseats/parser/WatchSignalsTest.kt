@@ -11,7 +11,27 @@ class WatchSignalsTest {
     private val keywords = resolveKeywords(StoredKeywordList.seed(), null)
 
     @Test
-    fun groupChatSignalRequiresAtAllMarker() {
+    fun directMentionsExcludeOtherRecipientsQuotesAndAmbiguousFoldedText() {
+        for (text in listOf("@我", "有人@我", "张三：@我 请查看", "[有人@我] 消息")) {
+            assertTrue(text, WatchSignals.isDirectPersonalMention(text))
+            assertTrue(text, WatchSignals.hasGroupChatSignal(text, keywords))
+            assertFalse(text, WatchSignals.isAtAll(text))
+        }
+        for (text in listOf("@所有人", "@全体成员")) {
+            assertTrue(WatchSignals.isAtAll(text))
+            assertFalse(WatchSignals.isDirectPersonalMention(text))
+        }
+        for (text in listOf("@张三", "@我们", "请@我", "有人提到你", "> [有人@我]", "「@我」", "引用：有人@我")) {
+            assertFalse(text, WatchSignals.isDirectPersonalMention(text))
+        }
+        assertTrue(WatchSignals.isDirectPersonalMention("> @张三\n@我 好吗"))
+        assertFalse(WatchSignals.isDirectPersonalMention("有人@我", isFolded = true))
+        assertFalse(WatchSignals.isDirectPersonalMention("@我", isFolded = true))
+        assertTrue(WatchSignals.isDirectPersonalMention("[有人@我]", isFolded = true))
+    }
+
+    @Test
+    fun groupChatSignalIncludesAtAllMarker() {
         assertTrue(WatchSignals.hasGroupChatSignal("@所有人 今晚取餐", keywords))
         assertFalse(WatchSignals.hasGroupChatSignal("今天吃什么", keywords))
         assertFalse(WatchSignals.hasGroupChatSignal("好的收到", keywords))

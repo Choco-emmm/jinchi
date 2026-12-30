@@ -7,7 +7,9 @@ import com.campuseats.parser.ParseMode
 import com.campuseats.notify.NotificationCollapseCoordinator
 import com.campuseats.notify.HostedBatchMessage
 import com.campuseats.notify.HostedBatchRequest
+import com.campuseats.notify.NotificationChannelPolicy
 import com.campuseats.notify.NotificationCaptureSink
+import com.campuseats.notify.PersonalMentionNotifier
 import com.campuseats.notify.NotificationDismissPort
 import com.campuseats.notify.NotificationDismissRequest
 import com.campuseats.notify.NotificationInboxEnqueuer
@@ -59,6 +61,7 @@ class DurableInboxConsumerService(
 ) : NotificationInboxEnqueuer {
     private val processing = Mutex()
 
+    private val mentions = PersonalMentionNotifier(preferences, watchSources, groupBuyReminderPort)
     private val collapseCoordinator = NotificationCollapseCoordinator(preferences, watchSources, dismissPort)
 
     private data class PendingDismissTarget(
@@ -88,6 +91,15 @@ class DurableInboxConsumerService(
             )
         }
         scheduler.scheduleScan(ENQUEUE_DEBOUNCE_MILLIS)
+        // 折叠与摘要标志仅在入队时可用，重试解析时不再推断。
+        if (!request.isOwnMessage && !request.isGroupSummary && entry.merchantId != null &&
+            (pkg == null || (key != null && pkg == NotificationChannelPolicy.WECHAT_PACKAGE))
+        ) {
+            mentions.onMessage(
+                request.sourceKey, request.text, request.isFolded, key ?: request.messageId,
+                request.postTimeMillis ?: entry.receivedAt,
+            )
+        }
     }
 
     /** 进程启动恢复：悬挂条目回 `PENDING`、清理过期原文，触发首轮扫描。 */
