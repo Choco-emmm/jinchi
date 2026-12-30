@@ -854,6 +854,13 @@ internal fun CampusListsHost(
                 zoneId = container.clock.zoneId(),
                 scopedMerchantId = recommendationMerchantId,
                 submitting = submittingRecommendations,
+                publicTemplates = rememberGroupLinkTemplates(
+                    container.watchSourceRepository,
+                    recommendationMerchantId?.let { listOf(it) } ?: unlinkedGroupBuyMerchants.map { it.localId },
+                    onMessage,
+                ),
+                globalKeywords = prefs.globalKeywords,
+                defaultTriggerAtAll = prefs.newSourceAtAll,
                 onConfirm = { recommendedDrafts, manualDrafts ->
                     if (submittingRecommendations) return@GroupLinkRecommendationDialog
                     submittingRecommendations = true
@@ -882,7 +889,7 @@ internal fun CampusListsHost(
                                     result.skippedAlreadyBound > 0 ->
                                         "所选商家或群已关联，未重复覆盖"
                                     else -> "未关联任何群"
-                                },
+                                } + if (result.appliedRuleCount > 0) "，已为 ${result.appliedRuleCount} 个群套用食单规则" else "",
                             )
                         }.onFailure {
                             onMessage(it.message ?: "关联失败，请重试")

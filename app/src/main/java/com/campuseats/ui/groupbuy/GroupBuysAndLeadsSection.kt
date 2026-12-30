@@ -335,6 +335,7 @@ fun GroupBuysAndLeadsSection(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
+        if (!pending) emptyStateConfig.laterLink()
         var adjustingSuggestion by remember(activityActions.windowSuggestion?.dedupeKey) {
             mutableStateOf<BookingWindowSuggestion?>(null)
         }

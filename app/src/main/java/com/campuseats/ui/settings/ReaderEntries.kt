@@ -2,17 +2,15 @@ package com.campuseats.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -48,6 +46,7 @@ private fun CatalogWork.readerEntries(): List<ReaderEntry> {
     return entryOrder.mapNotNull { rows.remove(it) } + rows.values
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ReaderEntries(
     container: AppContainer,
@@ -83,15 +82,7 @@ internal fun ReaderEntries(
         val subtitle = if (rec != null) {
             listOf(if (rec.kind == ListRecommendation.KIND_PLACE) "场所" else "单品", rec.merchantName, rec.placeName, rec.priceText)
         } else {
-            val places = listOfNotNull(item?.canteen, item?.floor, item?.stall, dish?.location)
-                .map(String::trim).filter(String::isNotBlank).distinct()
-            val cutoff = rules.firstOrNull { "截单" in it }?.substringBefore("截单")?.let { rule ->
-                if ("→" in rule) rule.substringBefore(' ') + " " + rule.substringAfterLast("→").trim()
-                else rule.trim()
-            }
-            listOfNotNull(dish?.name, dish?.price, cutoff?.let { "$it 截单" }) +
-                places.filterNot { part -> places.any { it != part && it.contains(part) } } +
-                rules.filter { it.startsWith("取餐 · ") }.map { it.removePrefix("取餐 · ") }
+            item?.previewFields(rules, includePrice = true).orEmpty()
         }.filter(String::isNotBlank).distinct().joinToString(" · ")
         val notes = listOfNotNull(rec?.reason, dish?.reason, item?.publicIntro, item?.ruleNote)
             .map(String::trim).filter(String::isNotBlank).distinct()
@@ -107,7 +98,7 @@ internal fun ReaderEntries(
                     }.heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(if (folded) Icons.Default.KeyboardArrowRight else Icons.Default.KeyboardArrowDown,
+                    Icon(if (folded) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Default.KeyboardArrowDown,
                         if (folded) "展开" else "收起", Modifier.size(18.dp))
                     Text(section, fontWeight = FontWeight.Bold)
                     Text(" · ${orderedSections.values.count { it == section }}", fontWeight = FontWeight.Bold)
@@ -130,9 +121,10 @@ internal fun ReaderEntries(
                     fontSize = 12.sp, modifier = Modifier.padding(end = 6.dp))
                 Box(Modifier.size(38.dp).background(PosterPalette.artBackground, CircleShape), contentAlignment = Alignment.Center) {
                     FoodArtImage(
-                        FoodArtInput(item = rec?.name ?: dish?.name.orEmpty(), dish = dish?.name.orEmpty(),
-                            merchant = shop?.name ?: rec?.merchantName.orEmpty(), aliases = item?.aliases.orEmpty(),
-                            merchantId = shop?.id, merchantView = shop != null && dish == null),
+                        item?.previewArt() ?: FoodArtInput(
+                            item = rec?.name.orEmpty(), merchant = shop?.name ?: rec?.merchantName.orEmpty(),
+                            merchantView = shop != null,
+                        ),
                         Modifier.size(36.dp),
                     )
                 }
@@ -158,7 +150,7 @@ internal fun ReaderEntries(
             if (open) {
                 if (item?.supplyMode == "CAMPUS_GROUP_MEAL") Text("今日开团情况未知", style = MaterialTheme.typography.bodySmall)
                 rules.filterNot { it in notes }.forEach { Text(it, color = muted, style = MaterialTheme.typography.bodySmall) }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(Modifier.fillMaxWidth()) {
                     if (shop != null) {
                         FavoriteActions(container, catalogFavorite(work, shop), onMessage)
                         ShareShopButton(container, work, shop, onMessage)

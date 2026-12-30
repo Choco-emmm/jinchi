@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,7 +42,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.campuseats.parser.StoredKeywordList
 import com.campuseats.storage.GroupListSourceDraft
+import com.campuseats.storage.db.PublicGroupTemplateEntity
 import com.campuseats.ui.theme.ToastCocoa
 import com.campuseats.ui.theme.ToastOrange
 import java.time.Instant
@@ -65,6 +68,9 @@ internal fun GroupLinkRecommendationDialog(
     zoneId: ZoneId,
     scopedMerchantId: String? = null,
     submitting: Boolean = false,
+    publicTemplates: Map<String, List<PublicGroupTemplateEntity>>? = emptyMap(),
+    globalKeywords: StoredKeywordList = StoredKeywordList(),
+    defaultTriggerAtAll: Boolean = false,
     onConfirm: (recommendedDrafts: List<GroupListSourceDraft>, manualDrafts: List<GroupListSourceDraft>) -> Unit,
     onOpenScreenshotImport: ((String?) -> Unit)? = null,
     onDismiss: () -> Unit,
@@ -101,7 +107,13 @@ internal fun GroupLinkRecommendationDialog(
     }
     var manualGroupName by remember { mutableStateOf("") }
 
-    val recommendedDrafts = buildList {
+    // A typed group replaces the suggested group for this merchant, even when preselected.
+    val manualTrimmed = manualGroupName.trim()
+    val manualTarget = manualMerchantId?.takeIf { id ->
+        manualTrimmed.isNotEmpty() && unlinkedMerchants.any { it.localId == id }
+    }
+    val recommendedDrafts = buildList<GroupListSourceDraft> {
+        if (!hasNotificationAccess) return@buildList
         highItems.forEach { rec ->
             if (rec.merchant.localId in selectedHighIds) {
                 rec.candidates.firstOrNull()?.let { candidate ->
@@ -118,15 +130,23 @@ internal fun GroupLinkRecommendationDialog(
         if (scopedMerchant != null && visibleRecommendations.isEmpty() && !selectedFallbackGroup.isNullOrBlank()) {
             add(GroupListSourceDraft(merchantId = scopedMerchant.localId, sourceName = selectedFallbackGroup!!))
         }
+    }.filterNot { it.merchantId == manualTarget }
+    val manualDraft = manualTarget?.let { GroupListSourceDraft(it, manualTrimmed) }
+    val targets = recommendedDrafts + listOfNotNull(manualDraft)
+    var choices by remember(publicTemplates, globalKeywords, defaultTriggerAtAll, scopedMerchantId) {
+        mutableStateOf(emptyMap<String, GroupRuleChoice>())
     }
-
-    val manualTrimmed = manualGroupName.trim()
-    val manualDrafts = if (manualTrimmed.isNotEmpty() && !manualMerchantId.isNullOrBlank()) {
-        listOf(GroupListSourceDraft(merchantId = manualMerchantId!!, sourceName = manualTrimmed))
-    } else {
-        emptyList()
+    val bindings = remember(targets, publicTemplates, choices, globalKeywords, defaultTriggerAtAll) {
+        targets.map { draft ->
+            draft.withGroupRule(
+                publicTemplates?.get(draft.merchantId).orEmpty(),
+                choices[draft.merchantId], globalKeywords, defaultTriggerAtAll,
+            )
+        }
     }
-    val totalSelectedCount = recommendedDrafts.size + manualDrafts.size
+    val totalSelectedCount = bindings.size
+    val pendingRules = bindings.count { it.needsChoice || it.needsExpansionConsent }
+    val ruleCount = bindings.count { it.draft.publicTemplateId != null }
 
     AlertDialog(
         onDismissRequest = { if (!submitting) onDismiss() },
@@ -209,11 +229,11 @@ internal fun GroupLinkRecommendationDialog(
                             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
                             highItems.forEach { rec ->
                                 val candidate = rec.candidates.firstOrNull() ?: return@forEach
-                                val checked = rec.merchant.localId in selectedHighIds
+                                val checked = rec.merchant.localId in selectedHighIds && rec.merchant.localId != manualTarget
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable {
+                                        .clickable(enabled = rec.merchant.localId != manualTarget) {
                                             selectedHighIds = if (checked) selectedHighIds - rec.merchant.localId
                                             else selectedHighIds + rec.merchant.localId
                                         }
@@ -223,6 +243,7 @@ internal fun GroupLinkRecommendationDialog(
                                 ) {
                                     Checkbox(
                                         checked = checked,
+                                        enabled = rec.merchant.localId != manualTarget,
                                         onCheckedChange = { next ->
                                             selectedHighIds = if (next) selectedHighIds + rec.merchant.localId
                                             else selectedHighIds - rec.merchant.localId
@@ -284,11 +305,11 @@ internal fun GroupLinkRecommendationDialog(
                                         )
                                     }
                                     rec.candidates.forEachIndexed { idx, candidate ->
-                                        val isSelected = picked == candidate.groupName
+                                        val isSelected = manualTarget != rec.merchant.localId && picked == candidate.groupName
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clickable {
+                                                .clickable(enabled = manualTarget != rec.merchant.localId) {
                                                     selectedAmbiguous = if (isSelected) {
                                                         selectedAmbiguous - rec.merchant.localId
                                                     } else {
@@ -301,6 +322,7 @@ internal fun GroupLinkRecommendationDialog(
                                         ) {
                                             RadioButton(
                                                 selected = isSelected,
+                                                enabled = manualTarget != rec.merchant.localId,
                                                 onClick = {
                                                     selectedAmbiguous = if (isSelected) {
                                                         selectedAmbiguous - rec.merchant.localId
@@ -348,11 +370,11 @@ internal fun GroupLinkRecommendationDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             allAuthorizedCandidates.forEachIndexed { idx, candidate ->
-                                val isSelected = selectedFallbackGroup == candidate.groupName
+                                val isSelected = manualTarget == null && selectedFallbackGroup == candidate.groupName
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable {
+                                        .clickable(enabled = manualTarget == null) {
                                             selectedFallbackGroup = if (isSelected) null else candidate.groupName
                                         }
                                         .padding(vertical = 4.dp)
@@ -361,6 +383,7 @@ internal fun GroupLinkRecommendationDialog(
                                 ) {
                                     RadioButton(
                                         selected = isSelected,
+                                        enabled = manualTarget == null,
                                         onClick = {
                                             selectedFallbackGroup = if (isSelected) null else candidate.groupName
                                         },
@@ -416,7 +439,9 @@ internal fun GroupLinkRecommendationDialog(
                         )
                         if (scopedMerchant == null && unlinkedMerchants.size > 1) {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                unlinkedMerchants.take(4).forEach { m ->
+                                var showAll by remember { mutableStateOf(false) }
+                                val rows = if (showAll) unlinkedMerchants else unlinkedMerchants.take(4)
+                                rows.forEach { m ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -433,6 +458,11 @@ internal fun GroupLinkRecommendationDialog(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
+                                    }
+                                }
+                                if (!showAll && rows.size < unlinkedMerchants.size) {
+                                    TextButton(onClick = { showAll = true }) {
+                                        Text("查看全部 ${unlinkedMerchants.size} 家")
                                     }
                                 }
                             }
@@ -457,6 +487,24 @@ internal fun GroupLinkRecommendationDialog(
                     }
                 }
 
+                if (manualTarget != null && (manualTarget in selectedHighIds ||
+                        manualTarget in selectedAmbiguous || selectedFallbackGroup != null)) {
+                    Text("这家店将使用手填群名", style = MaterialTheme.typography.bodySmall)
+                }
+                bindings.filter { it.templates.isNotEmpty() }.forEach { binding ->
+                    val id = binding.draft.merchantId
+                    key(id) {
+                        HorizontalDivider()
+                        GroupLinkRulePicker(
+                            binding = binding,
+                            merchantName = unlinkedMerchants.firstOrNull { it.localId == id }?.name.orEmpty(),
+                            globalKeywords = globalKeywords,
+                            defaultTriggerAtAll = defaultTriggerAtAll,
+                            onChange = { choices = choices + (id to it) },
+                        )
+                    }
+                }
+
                 onOpenScreenshotImport?.let { openScreenshot ->
                     OutlinedButton(
                         onClick = { openScreenshot(scopedMerchantId) },
@@ -469,8 +517,11 @@ internal fun GroupLinkRecommendationDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(recommendedDrafts, manualDrafts) },
-                enabled = totalSelectedCount > 0 && !submitting,
+                onClick = {
+                    val (manual, recommended) = bindings.map { it.draft }.partition { it.merchantId == manualTarget }
+                    onConfirm(recommended, manual)
+                },
+                enabled = totalSelectedCount > 0 && !submitting && publicTemplates != null && pendingRules == 0,
                 modifier = Modifier.heightIn(min = 44.dp).testTag("group_link_confirm"),
                 shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -480,7 +531,14 @@ internal fun GroupLinkRecommendationDialog(
                 border = BorderStroke(1.dp, ToastCocoa),
             ) {
                 Text(
-                    if (totalSelectedCount > 0) "确认关联 ($totalSelectedCount)" else "确认关联",
+                    when {
+                        publicTemplates == null -> "读取规则中"
+                        pendingRules > 0 -> "还有 $pendingRules 份规则待确认"
+                        ruleCount == totalSelectedCount && ruleCount > 0 -> "关联并套用规则 ($ruleCount)"
+                        ruleCount > 0 -> "关联 $totalSelectedCount 个群，套用 $ruleCount 份规则"
+                        totalSelectedCount > 0 -> "确认关联 ($totalSelectedCount)"
+                        else -> "确认关联"
+                    },
                     fontWeight = FontWeight.Bold,
                 )
             }

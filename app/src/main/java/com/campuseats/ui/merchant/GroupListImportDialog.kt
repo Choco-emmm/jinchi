@@ -52,7 +52,7 @@ private data class GroupListRowState(
     val name: String,
     val merchantId: String? = null,
     val bindAsSource: Boolean = true,
-    val publicTemplateId: String? = null,
+    val templateChoice: GroupTemplateChoice? = null,
     val confirmTriggerExpansion: Boolean = false,
 )
 
@@ -81,6 +81,8 @@ fun GroupListImportDialog(
     existingWatchSources: List<WatchSource> = emptyList(),
     launcher: com.campuseats.core.ExternalLaunchPort? = null,
 ) {
+    fun GroupListRowState.selectedRule(): String? = templateChoice.resolveFor(merchantId, publicTemplates[merchantId].orEmpty())
+
     val availableMerchants = remember(merchants, scopedMerchantId) {
         if (scopedMerchantId == null) merchants else merchants.filter { it.merchant.id == scopedMerchantId }
     }
@@ -160,14 +162,14 @@ fun GroupListImportDialog(
                 name = row.name.trim(),
                 merchantId = row.merchantId,
                 bindAsSource = row.bindAsSource,
-                publicTemplateId = row.publicTemplateId,
-                confirmTriggerExpansion = row.confirmTriggerExpansion,
+                publicTemplateId = row.selectedRule().takeIf { row.bindAsSource },
+                confirmTriggerExpansion = row.bindAsSource && row.confirmTriggerExpansion,
             )
         }
         val incomplete = decisions.filter { it.selected && (it.name.isEmpty() || it.merchantId == null) }
         val unconfirmedExpansion = rows.any { row ->
             if (!row.selected || !row.bindAsSource) return@any false
-            val templateId = row.publicTemplateId ?: return@any false
+            val templateId = row.selectedRule() ?: return@any false
             val template = publicTemplates[row.merchantId].orEmpty().firstOrNull { it.id == templateId }
                 ?: return@any false
             val existing = findExistingSource(row.merchantId, row.name)
@@ -177,6 +179,9 @@ fun GroupListImportDialog(
         when {
             decisions.none { it.selected } -> error = "请至少勾选一个会话"
             incomplete.isNotEmpty() -> error = "请为勾选的会话填写名称并选择归属商家"
+            rows.any { row -> row.selected && row.bindAsSource &&
+                needsRuleChoice(row.templateChoice, row.merchantId, publicTemplates[row.merchantId].orEmpty())
+            } -> error = GROUP_RULE_CHOICE_HINT
             unconfirmedExpansion -> error = "请先确认扩大触发范围后再导入"
             else -> onConfirm(decisions)
         }
@@ -285,7 +290,7 @@ fun GroupListImportDialog(
                             OutlinedTextField(
                                 value = row.name,
                                 onValueChange = {
-                                    updateRow(index) { r -> r.copy(name = it) }
+                                    updateRow(index) { r -> r.copy(name = it, confirmTriggerExpansion = false) }
                                     error = null
                                 },
                                 label = { Text("会话 / 群名") },
@@ -304,7 +309,7 @@ fun GroupListImportDialog(
                                     updateRow(index) { r ->
                                         r.copy(
                                             merchantId = id,
-                                            publicTemplateId = null,
+                                            templateChoice = null,
                                             confirmTriggerExpansion = false,
                                         )
                                     }
@@ -319,7 +324,7 @@ fun GroupListImportDialog(
                         ) {
                             Switch(
                                 checked = row.bindAsSource,
-                                onCheckedChange = { checked -> updateRow(index) { r -> r.copy(bindAsSource = checked) } },
+                                onCheckedChange = { checked -> updateRow(index) { r -> r.copy(bindAsSource = checked, confirmTriggerExpansion = false) } },
                                 modifier = Modifier.testTag("group_list_bind_$index"),
                             )
                             Text(
@@ -334,11 +339,12 @@ fun GroupListImportDialog(
                             val existingSource = findExistingSource(row.merchantId, row.name)
                             if (templates.isNotEmpty()) PublicTemplatePicker(
                                 templates = templates,
-                                selectedId = row.publicTemplateId,
+                                selectedId = row.selectedRule(),
+                                declined = row.templateChoice == GroupTemplateChoice(null),
                                 onSelect = { id ->
                                     updateRow(index) { r ->
                                         r.copy(
-                                            publicTemplateId = id,
+                                            templateChoice = GroupTemplateChoice(id),
                                             confirmTriggerExpansion = false,
                                         )
                                     }
@@ -350,7 +356,7 @@ fun GroupListImportDialog(
                                 defaultTriggerAtAll = existingSource?.triggerAtAll ?: defaultTriggerAtAll,
                                 confirmTriggerExpansion = row.confirmTriggerExpansion,
                                 onConfirmTriggerExpansionChange = { confirmed ->
-                                    updateRow(index) { r -> r.copy(confirmTriggerExpansion = confirmed) }
+                                    updateRow(index) { r -> r.copy(templateChoice = GroupTemplateChoice(row.selectedRule()), confirmTriggerExpansion = confirmed) }
                                     error = null
                                 },
                             )

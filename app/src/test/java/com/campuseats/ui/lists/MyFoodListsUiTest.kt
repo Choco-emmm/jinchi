@@ -211,6 +211,7 @@ class MyFoodListsUiTest {
         compose.waitForTag("my_food_lists_search_toggle").assertIsDisplayed()
         compose.onNodeWithTag("my_food_lists_search").assertDoesNotExist()
         drafts.forEach { compose.onNodeWithText(it.name).assertIsDisplayed() }
+        compose.onNodeWithText("25 条推荐").assertIsDisplayed()
         compose.runOnIdle {
             val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(bitmap))

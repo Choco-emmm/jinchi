@@ -170,7 +170,12 @@ class CampusListsVisualProofTest {
             composeRule.onAllNodesWithTag("campus_detail_back").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("reader_import_all").assertIsDisplayed()
+        composeRule.onNodeWithText("食单详情").assertDoesNotExist()
+        composeRule.onNodeWithTag("reader_author").assertIsDisplayed()
         capture(view, "work-detail-light-360")
+        composeRule.onNodeWithTag("reader_actions_shop:e1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("reader_more_e1").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_actions_shop:e1").performScrollTo().performClick()
         composeRule.onNodeWithText("排队快").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("campus_detail_back").assertIsDisplayed()
         composeRule.onNodeWithTag("reader_import_all").assertIsDisplayed()

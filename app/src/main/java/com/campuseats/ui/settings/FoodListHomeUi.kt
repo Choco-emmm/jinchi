@@ -82,13 +82,14 @@ import com.campuseats.campus.CatalogAggregation
 import com.campuseats.campus.CatalogRecommendation
 import com.campuseats.campus.CatalogWork
 import com.campuseats.foodart.FoodArtInput
-import com.campuseats.foodart.foodPictures
+import com.campuseats.campus.CatalogEntry
+import com.campuseats.campus.readingRules
 import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.ListCover
 import com.campuseats.storage.backup.ListRecommendation as BackupRecommendation
 import com.campuseats.storage.backup.RecommendedDish
 import com.campuseats.storage.backup.RulePackMerchant
-import com.campuseats.ui.components.LocalFoodArt
+import com.campuseats.ui.components.FoodArtImage
 import com.campuseats.ui.lists.FoodListAutoMetadata
 import com.campuseats.ui.lists.FoodListCoverCard
 import com.campuseats.ui.lists.FoodListCoverTheme
@@ -383,7 +384,7 @@ internal fun FoodListPrototypeHome(
                         campusWorks = campusWorks,
                         matches = matches,
                         school = school,
-                        campus = campus,
+                        location = currentLocation,
                         query = query,
                         selectedCategory = selectedCategory,
                         follows = follows,
@@ -640,7 +641,7 @@ private fun FoodListFeed(
     campusWorks: List<CatalogWork>,
     matches: List<CatalogWork>,
     school: String?,
-    campus: String?,
+    location: SavedHomeLocation,
     query: String,
     selectedCategory: String?,
     follows: List<com.campuseats.campus.FollowedList>,
@@ -745,7 +746,7 @@ private fun FoodListFeed(
         )
     }
 
-    val merchantPreviews = rememberHomeMerchantPreviews(visible, limit = 3)
+    val merchantPreviews = rememberHomeMerchantPreviews(visible, location, limit = 3)
     if (merchantPreviews.isNotEmpty()) {
         SectionTitle(
             title = if (!school.isNullOrBlank()) "同学们推荐的店" else "大家推荐的店",
@@ -848,15 +849,10 @@ private fun HomeMerchantRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        Image(
-            painter = painterResource(preview.art ?: R.drawable.jubao_pick),
-            contentDescription = null,
-            modifier = Modifier.size(46.dp),
-            contentScale = ContentScale.Fit,
-        )
+        FoodArtImage(preview.art, Modifier.size(40.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(preview.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
+            if (preview.subtitle.isNotBlank()) Text(
                 preview.subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = muted,
@@ -952,6 +948,7 @@ private fun WorkGrid(
 internal fun FoodListFeatureCover(
     work: CatalogWork,
     modifier: Modifier = Modifier,
+    scopeLabel: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val draft = remember(work) { work.toCoverDraft() }
@@ -972,7 +969,7 @@ internal fun FoodListFeatureCover(
         border = BorderStroke(1.dp, HomeInk.copy(alpha = 0.10f)),
         shape = shape,
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 146.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = if (onClick == null) 120.dp else 146.dp)) {
             val width = maxWidth
             Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(14.dp)) {
                 val side = size.height / 2
@@ -1015,7 +1012,7 @@ internal fun FoodListFeatureCover(
                     maxLines = if (onClick == null) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "${work.author.ifBlank { "同学" }}   ·   $summary",
+                    scopeLabel?.takeIf { it.isNotBlank() } ?: "${work.author.ifBlank { "同学" }}   ·   $summary",
                     fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = HomeInk,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
@@ -1073,63 +1070,58 @@ internal data class DerivedMerchantPreview(
     val name: String,
     val subtitle: String,
     val price: String,
-    val art: Int?,
+    val art: FoodArtInput,
 )
+
+// Catalog IDs are scoped to a public work and must never pick a private merchant's image.
+internal fun CatalogEntry.previewArt(): FoodArtInput {
+    val dish = recommendedDish?.name.orEmpty().trim()
+    return FoodArtInput(item = dish, dish = dish, merchant = name, aliases = aliases, merchantView = dish.isBlank())
+}
+
+internal fun CatalogEntry.previewFields(rules: List<String>, includePrice: Boolean): List<String> {
+    val dish = recommendedDish
+    val places = listOfNotNull(canteen, floor, stall, dish?.location)
+        .map(String::trim).filter(String::isNotBlank).distinct()
+    val cutoff = rules.firstOrNull { "截单" in it }?.substringBefore("截单")?.let { rule ->
+        if ("→" in rule) rule.substringBefore(' ') + " " + rule.substringAfterLast("→").trim()
+        else rule.trim()
+    }
+    return (listOfNotNull(dish?.name, dish?.price?.takeIf { includePrice }, cutoff?.let { "$it 截单" }) +
+        places.filterNot { part -> places.any { it != part && it.contains(part) } } +
+        rules.filter { it.startsWith("取餐 · ") }.map { it.removePrefix("取餐 · ") })
+        .map(String::trim).filter(String::isNotBlank).distinct()
+}
+
+internal fun CatalogEntry.previewSubtitle(rules: List<String>): String =
+    previewFields(rules, includePrice = false).joinToString(" · ").ifBlank {
+        listOfNotNull(recommendedDish?.reason, publicIntro, ruleNote)
+            .firstOrNull { it.isNotBlank() }.orEmpty().trim()
+    }
 
 @Composable
 private fun rememberHomeMerchantPreviews(
     works: List<CatalogWork>,
+    location: SavedHomeLocation,
     limit: Int,
-): List<DerivedMerchantPreview> {
-    val choices = LocalFoodArt.current
-    return remember(works, choices, limit) {
-        val out = mutableListOf<DerivedMerchantPreview>()
-        val seen = mutableSetOf<String>()
-        works.forEach { work ->
-            work.items.forEach { entry ->
-                if (out.size >= limit) return@forEach
+): List<DerivedMerchantPreview> = remember(works, location, limit) {
+    val seen = mutableSetOf<String>()
+    buildList {
+        for (work in works) {
+            for (entry in work.items) {
+                if (size >= limit) return@buildList
                 val name = entry.name.trim()
-                if (name.isEmpty() || !seen.add(name)) return@forEach
-                val dish = entry.recommendedDish
-                val dishText = dish?.name?.trim().orEmpty()
-                val place = listOfNotNull(entry.canteen, entry.stall, entry.floor)
-                    .map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" · ")
-                val meta = listOf(
-                    dishText,
-                    place.ifBlank { listOf(work.school, work.campus).filter { it.isNotBlank() }.joinToString(" ") },
-                ).filter { it.isNotBlank() }.joinToString(" · ")
-                val input = FoodArtInput(
-                    dish = dishText,
-                    item = dishText,
-                    merchant = name,
-                    aliases = entry.aliases,
-                    merchantView = dishText.isBlank(),
-                )
-                val resolvedId = choices.resolve(input).id
-                val fallbackArt = listOf(
-                    R.drawable.food_r03_thai_basil_rice,
-                    R.drawable.food_g02_bowl,
-                    R.drawable.food_w02_sandwich,
-                    R.drawable.food_b10_croissant,
-                    R.drawable.food_d01_boba,
-                )
-                val art = if (resolvedId == "food_g01_plate") {
-                    fallbackArt[(name.hashCode().and(0x7fffffff)) % fallbackArt.size]
-                } else {
-                    foodPictures[resolvedId]?.drawable
-                        ?: fallbackArt[(name.hashCode().and(0x7fffffff)) % fallbackArt.size]
-                }
-                out += DerivedMerchantPreview(
+                if (name.isEmpty() || !seen.add(name)) continue
+                add(DerivedMerchantPreview(
                     work = work,
                     entryId = entry.id,
                     name = name,
-                    subtitle = meta.ifBlank { "${work.author.ifBlank { "同学" }}推荐" },
-                    price = dish?.price?.trim().orEmpty(),
-                    art = art,
-                )
+                    subtitle = entry.previewSubtitle(entry.readingRules(location)),
+                    price = entry.recommendedDish?.price?.trim().orEmpty(),
+                    art = entry.previewArt(),
+                ))
             }
         }
-        out
     }
 }
 

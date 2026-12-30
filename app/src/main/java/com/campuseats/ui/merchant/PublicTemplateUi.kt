@@ -44,6 +44,26 @@ import com.campuseats.storage.effectiveOpenWords
 import com.campuseats.storage.parsedTriggerAttachments
 import com.campuseats.storage.previewPublicTemplate
 
+/** null choice is untouched. A choice with a null id explicitly declines reuse. */
+internal data class GroupTemplateChoice(val id: String?)
+
+internal fun defaultGroupTemplateId(merchantId: String?, templates: List<PublicGroupTemplateEntity>): String? =
+    templates.singleOrNull { it.merchantId == merchantId && formatTemplateRuleLines(it).isNotEmpty() }?.id
+
+internal fun needsRuleChoice(
+    choice: GroupTemplateChoice?,
+    merchantId: String?,
+    templates: List<PublicGroupTemplateEntity>,
+): Boolean = choice == null && templates.count {
+    it.merchantId == merchantId && formatTemplateRuleLines(it).isNotEmpty()
+} > 1
+
+internal const val GROUP_RULE_CHOICE_HINT = "有多份食单规则，请选一份或选择不套用"
+
+internal fun GroupTemplateChoice?.resolveFor(merchantId: String?, templates: List<PublicGroupTemplateEntity>): String? =
+    if (this == null) defaultGroupTemplateId(merchantId, templates)
+    else id?.takeIf { key -> templates.any { it.merchantId == merchantId && it.id == key } }
+
 internal fun formatTemplateRuleLines(template: PublicGroupTemplateEntity): List<String> = buildList {
     val open = template.effectiveOpenWords()
     if (open.isNotEmpty()) add("开团词：${open.joinToString("、")}")
@@ -159,6 +179,7 @@ internal fun PublicTemplatePicker(
     defaultTriggerAtAll: Boolean = false,
     confirmTriggerExpansion: Boolean = false,
     onConfirmTriggerExpansionChange: ((Boolean) -> Unit)? = null,
+    declined: Boolean = false,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selected = templates.firstOrNull { it.id == selectedId }
@@ -167,7 +188,12 @@ internal fun PublicTemplatePicker(
             onClick = { expanded = true },
             modifier = Modifier.testTag("${tagPrefix}_select"),
         ) {
-            Text(selected?.let { "套用参考规则：${it.referenceName}" } ?: "选用参考规则（可选）")
+            Text(when {
+                selected != null -> "使用规则 · ${selected.referenceName}"
+                declined -> "不套用参考规则"
+                templates.size > 1 -> "选择食单规则或不套用"
+                else -> "选用参考规则（可选）"
+            })
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
@@ -252,7 +278,7 @@ internal fun MerchantReferenceRulesCard(
             )
             if (skipped && watchSources.isEmpty()) {
                 Text(
-                    text = "已先跳过绑定。加入自己的群后，可随时回到本页继续选用参考规则。",
+                    text = "已保存规则，进群后再关联。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("detail_reference_rules_skipped_hint"),
@@ -267,7 +293,7 @@ internal fun MerchantReferenceRulesCard(
             }
 
             Text(
-                text = "参考群名只用于查看规则，不会自动创建实际绑定。进群后可选用套到自己的群。",
+                text = "群名不同也能用。选择自己加入的群，多个群可以分别关联。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -352,11 +378,11 @@ internal fun ApplyPublicTemplateDialog(
     var selectedSourceId by remember(watchSources, initialSourceId) {
         mutableStateOf(
             initialSourceId?.takeIf { id -> watchSources.any { it.id == id } }
-                ?: watchSources.firstOrNull()?.id,
+                ?: watchSources.singleOrNull()?.id,
         )
     }
     var selectedTemplateId by remember(templates) {
-        mutableStateOf(templates.singleOrNull()?.id ?: templates.firstOrNull()?.id)
+        mutableStateOf(defaultGroupTemplateId(templates.firstOrNull()?.merchantId, templates))
     }
     var confirmExpansion by remember(selectedSourceId, selectedTemplateId) { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -497,5 +523,54 @@ internal fun ApplyPublicTemplateDialog(
                 Text("取消")
             }
         },
+    )
+}
+
+@Composable
+internal fun ManageMerchantGroupsDialog(
+    sources: List<WatchSource>,
+    hasRules: Boolean,
+    onEdit: (WatchSource) -> Unit,
+    onApply: (WatchSource) -> Unit,
+    onAdd: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("维护群关联") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    "原群改名了？按微信通知里的名称修改。换了群或加入多个群，可以另加关联。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                sources.forEach { source ->
+                    HorizontalDivider()
+                    Text(source.sourceName, fontWeight = FontWeight.Bold)
+                    Row {
+                        TextButton(
+                            onClick = { onEdit(source) },
+                            modifier = Modifier.testTag("detail_correct_source_${source.id}"),
+                        ) { Text("核对名称") }
+                        if (hasRules && source.sourceType == com.campuseats.parser.WatchSourceType.GROUP_CHAT) {
+                            TextButton(
+                                onClick = { onApply(source) },
+                                modifier = Modifier.testTag("detail_reuse_rule_${source.id}"),
+                            ) { Text("补充食单规则") }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            FilledTonalButton(onClick = onAdd, modifier = Modifier.testTag("detail_link_another_group")) {
+                Text("关联新群")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
     )
 }

@@ -395,7 +395,7 @@ internal fun CatalogImportSuccessGuide(
                 )
                 Text(
                     when (goal) {
-                        ImportGuideGoal.GROUP_BUY -> "先关联一家常跟的微信群就能接收开团，其余可以稍后处理。"
+                        ImportGuideGoal.GROUP_BUY -> "选你自己的群就能用食单规则。还没进群也可以先看商家和取餐时间。"
                         ImportGuideGoal.FLIP -> "可以直接翻牌选餐，或者打开新收录的商家看看。"
                         ImportGuideGoal.BROWSE -> "点开任意一家即可查看位置与资料，随时都能开始选餐。"
                     },

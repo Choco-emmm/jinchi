@@ -75,9 +75,6 @@ import com.campuseats.core.AppContainer
 import com.campuseats.foodart.FoodArtInput
 import com.campuseats.storage.UserPreferences
 import com.campuseats.ui.components.FoodArtImage
-import com.campuseats.ui.lists.FoodListCoverTheme
-import com.campuseats.ui.lists.rememberCoverDrawables
-import com.campuseats.ui.lists.resolveCoverThemeCode
 import com.campuseats.storage.backup.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -1358,9 +1355,12 @@ private fun GuideDetailPane(
         }
     }
     val followed = follows.firstOrNull { it.workId == work.id }
-    val coverDraft = remember(work) { work.toCoverDraft() }
-    val coverTheme = remember(coverDraft) { resolveCoverThemeCode(coverDraft) }
-    val coverDrawables = rememberCoverDrawables(coverDraft, coverTheme)
+    val scopeLabel = when (work.effectiveScopeKind()) {
+        SCOPE_MULTI_CAMPUS -> work.scopeTargets.orEmpty().joinToString("、") { "${it.school} ${it.campus}" }
+        SCOPE_REGION -> if (work.region == REGION_GZ_UNIVERSITY_TOWN) "广州大学城" else work.region.orEmpty()
+        SCOPE_ANYWHERE -> "不限地点"
+        else -> listOf(work.school, work.campus).filter(String::isNotBlank).joinToString(" · ")
+    }
     val ink = MaterialTheme.colorScheme.onSurface
     val orange = PosterPalette.listAction
     val group = work.merchants.isNotEmpty() && work.isGroupList()
@@ -1370,13 +1370,21 @@ private fun GuideDetailPane(
             IconButton(onClick = onBack, modifier = Modifier.testTag("campus_detail_back")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回目录")
             }
-            Text(
-                if (onEditOwnWork != null) "我的食单" else "食单详情",
-                modifier = Modifier.weight(1f),
-                fontSize = 20.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            Row(
+                Modifier.weight(1f).clickable(onClick = onAuthor).testTag("reader_author").heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(Modifier.size(28.dp).background(PosterPalette.artBackground, CircleShape), contentAlignment = Alignment.Center) {
+                    Text(work.author.take(1).ifBlank { "食" }, fontWeight = FontWeight.Bold, color = ink)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(work.author.ifBlank { "同学" }, fontSize = 14.sp, lineHeight = 17.sp,
+                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("第 ${work.contentVersion} 版", fontSize = 12.sp, lineHeight = 15.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             IconButton(
                 enabled = !busy,
                 onClick = { onSaveWork(saved != null) },
@@ -1415,40 +1423,11 @@ private fun GuideDetailPane(
         }
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            FoodListFeatureCover(work)
-            Row(
-                Modifier.fillMaxWidth().clickable(onClick = onAuthor).testTag("reader_author").padding(vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(Modifier.size(34.dp).background(PosterPalette.artBackground, CircleShape), contentAlignment = Alignment.Center) {
-                    Text(work.author.take(1).ifBlank { "食" }, fontWeight = FontWeight.Bold, color = ink)
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(work.author.ifBlank { "同学" }, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        buildString {
-                            append("第 ${work.contentVersion} 版")
-                            when (work.effectiveScopeKind()) {
-                                SCOPE_MULTI_CAMPUS -> append(" · " + work.scopeTargets.orEmpty().joinToString("、") { "${it.school} ${it.campus}" })
-                                SCOPE_REGION -> append(" · " + if (work.region == REGION_GZ_UNIVERSITY_TOWN) "广州大学城" else work.region.orEmpty())
-                                SCOPE_ANYWHERE -> append(" · 不限地点")
-                            }
-                            if (work.effectiveScopeKind() !in setOf(SCOPE_MULTI_CAMPUS, SCOPE_REGION, SCOPE_ANYWHERE) && work.school.isNotBlank()) {
-                                append(" · ")
-                                append(work.school)
-                                if (work.campus.isNotBlank()) append(" ${work.campus}")
-                            }
-                        },
-                        fontSize = 12.sp, lineHeight = 16.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            FoodListFeatureCover(work, scopeLabel = scopeLabel)
             if (work.note.isNotBlank()) {
-                Text(work.note, fontSize = 15.sp, lineHeight = 22.sp, color = ink)
+                Text(work.note, Modifier.padding(top = 8.dp), fontSize = 15.sp, lineHeight = 22.sp, color = ink)
             }
             work.derivedFrom?.let {
                 Text(
@@ -1520,7 +1499,10 @@ private fun GuideDetailPane(
                     onClick = {
                         collapsed.clear()
                         choosing = true
-                        scope.launch { anchors["shop:" + work.merchants.first().id]?.bringIntoView() }
+                        scope.launch {
+                            androidx.compose.runtime.withFrameNanos { }
+                            anchors["shop:" + work.merchants.first().id]?.bringIntoView()
+                        }
                     },
                     modifier = Modifier.weight(1f).testTag("reader_pick"),
                 ) { Text("挑选导入") }

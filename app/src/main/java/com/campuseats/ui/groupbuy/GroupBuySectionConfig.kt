@@ -117,4 +117,5 @@ data class GroupBuyEmptyStateConfig(
     val onRequestNotificationPermission: () -> Unit = {},
     val onOpenMessageHealth: () -> Unit = {},
     val onBrowseMerchants: () -> Unit = {},
+    val laterLink: @androidx.compose.runtime.Composable () -> Unit = {},
 )

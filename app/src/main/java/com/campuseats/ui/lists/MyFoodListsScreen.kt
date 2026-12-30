@@ -18,6 +18,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -773,6 +775,7 @@ private fun MyListThumbnail(title: String, themeCode: String, drawables: List<In
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MyFoodListGridCard(
     item: MyFoodListItem,
@@ -814,7 +817,7 @@ private fun MyFoodListGridCard(
         MyListThumbnail(item.title, themeCode, drawables)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             val count = (draft?.merchants?.size ?: 0) + (draft?.recommendations?.size ?: 0)
-            val cardCaption = if (count > 0) "$count 个推荐" else "暂无条目"
+            val cardCaption = if (count > 0) "$count 条推荐" else "暂无条目"
             Text(
                 cardCaption,
                 style = MaterialTheme.typography.labelSmall,
@@ -837,10 +840,9 @@ private fun MyFoodListGridCard(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onOpenStatus != null && item.work != null) {
                 val statusActionLabel = when (item.status) {

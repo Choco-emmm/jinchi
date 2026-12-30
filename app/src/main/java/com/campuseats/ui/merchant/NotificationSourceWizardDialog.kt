@@ -40,7 +40,7 @@ private data class WizardRowState(
     val selected: Boolean = false,
     val candidate: ActiveNotificationSourceItem,
     val merchantId: String? = null,
-    val publicTemplateId: String? = null,
+    val templateChoice: GroupTemplateChoice? = null,
     val confirmTriggerExpansion: Boolean = false,
 )
 
@@ -64,6 +64,8 @@ fun NotificationSourceWizardDialog(
     globalKeywords: StoredKeywordList = StoredKeywordList(),
     defaultTriggerAtAll: Boolean = false,
 ) {
+    fun WizardRowState.selectedRule(): String? = templateChoice.resolveFor(merchantId, publicTemplates[merchantId].orEmpty())
+
     val availableMerchants = remember(merchants, scopedMerchantId) {
         if (scopedMerchantId == null) merchants else merchants.filter { it.merchant.id == scopedMerchantId }
     }
@@ -87,7 +89,7 @@ fun NotificationSourceWizardDialog(
         val selected = rows.filter { it.selected }
         val incomplete = selected.filter { it.merchantId.isNullOrBlank() }
         val unconfirmedExpansion = selected.any { row ->
-            val templateId = row.publicTemplateId ?: return@any false
+            val templateId = row.selectedRule() ?: return@any false
             val template = publicTemplates[row.merchantId].orEmpty().firstOrNull { it.id == templateId }
                 ?: return@any false
             val preview = previewPublicTemplate(null, template, globalKeywords, defaultTriggerAtAll)
@@ -96,13 +98,16 @@ fun NotificationSourceWizardDialog(
         when {
             selected.isEmpty() -> error = "请至少勾选一个会话"
             incomplete.isNotEmpty() -> error = "请为勾选的会话选择归属商家（或快建新商家）"
+            selected.any { row ->
+                needsRuleChoice(row.templateChoice, row.merchantId, publicTemplates[row.merchantId].orEmpty())
+            } -> error = GROUP_RULE_CHOICE_HINT
             unconfirmedExpansion -> error = "请先确认扩大触发范围后再绑定"
             else -> onConfirm(
                 selected.map { row ->
                     GroupListSourceDraft(
                         merchantId = row.merchantId!!,
                         sourceName = row.candidate.groupName.trim(),
-                        publicTemplateId = row.publicTemplateId,
+                        publicTemplateId = row.selectedRule(),
                         confirmTriggerExpansion = row.confirmTriggerExpansion,
                     )
                 },
@@ -176,7 +181,7 @@ fun NotificationSourceWizardDialog(
                                 updateRow(index) {
                                     it.copy(
                                         merchantId = merchantId,
-                                        publicTemplateId = null,
+                                        templateChoice = null,
                                         confirmTriggerExpansion = false,
                                     )
                                 }
@@ -189,11 +194,12 @@ fun NotificationSourceWizardDialog(
                                 .filter { it.merchantId == row.merchantId }
                             if (templates.isNotEmpty()) PublicTemplatePicker(
                                 templates = templates,
-                                selectedId = row.publicTemplateId,
+                                selectedId = row.selectedRule(),
+                                declined = row.templateChoice == GroupTemplateChoice(null),
                                 onSelect = { id ->
                                     updateRow(index) {
                                         it.copy(
-                                            publicTemplateId = id,
+                                            templateChoice = GroupTemplateChoice(id),
                                             confirmTriggerExpansion = false,
                                         )
                                     }
@@ -203,7 +209,7 @@ fun NotificationSourceWizardDialog(
                                 defaultTriggerAtAll = defaultTriggerAtAll,
                                 confirmTriggerExpansion = row.confirmTriggerExpansion,
                                 onConfirmTriggerExpansionChange = { confirmed ->
-                                    updateRow(index) { it.copy(confirmTriggerExpansion = confirmed) }
+                                    updateRow(index) { it.copy(templateChoice = GroupTemplateChoice(row.selectedRule()), confirmTriggerExpansion = confirmed) }
                                 },
                             )
                         }

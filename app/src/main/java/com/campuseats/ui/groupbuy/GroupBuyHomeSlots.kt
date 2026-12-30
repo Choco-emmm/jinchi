@@ -600,6 +600,11 @@ internal fun rememberGroupBuyHomeSlots(
                     },
                 ),
                 emptyStateConfig = GroupBuyEmptyStateConfig(
+                    laterLink = {
+                        com.campuseats.ui.settings.LaterGroupLink(
+                            container, merchants, watchSources, auditLogs, preferences, showMessage,
+                        )
+                    },
                     hasEnabledWatchSource = watchSources.any { it.enabled },
                     hasNotificationPermission = listenerConnected,
                     hasReceivedNotification = auditLogs.isNotEmpty(),

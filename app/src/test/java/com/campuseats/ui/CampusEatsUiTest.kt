@@ -537,7 +537,7 @@ class CampusEatsUiTest {
             CampusEatsApp(container = container)
         }
 
-        composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
+        composeRule.waitForTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("merchant_add").performClick()
         composeRule.waitForText("新建商家").assertIsDisplayed()
         composeRule.waitForText("导入收藏商家").assertIsDisplayed()
