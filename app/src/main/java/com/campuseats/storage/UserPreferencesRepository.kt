@@ -50,8 +50,14 @@ data class FirstCapturedGroupBuyState(
     val feedbackShown: Boolean = false,
 )
 
+internal fun deliveryAlertMigration(context: Context) =
+    androidx.datastore.preferences.SharedPreferencesMigration(
+        context, "delivery_alerts", setOf("near_and_arrived"),
+    )
+
 private val Context.userPreferencesDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "campus_eats_user_preferences",
+    produceMigrations = { context -> listOf(deliveryAlertMigration(context)) },
 )
 
 /** 旧版内置屏蔽词里的配送 / 履约 / 物流词：升级时从用户词表移除，改由系统事件路由层识别。 */
@@ -59,6 +65,16 @@ private val LEGACY_DELIVERY_BLOCK_WORDS: Set<String> =
     (OrderStatusKeywords.FULFILLMENT + OrderStatusKeywords.LOGISTICS).map { it.trim() }.toSet()
 
 enum class GroupNotificationMuteOverride { FOLLOW_DEFAULT, MUTE, KEEP }
+
+enum class DeliveryReminderOverride { FOLLOW_DEFAULT, ON, OFF }
+
+enum class DeliveryReminderKind(val label: String) {
+    APPROACHING("即将到达我的取餐点"),
+    ARRIVED("已送达我的取餐点"),
+    DELAY_CANCEL("配送延迟或取消");
+
+    internal fun key(merchantId: String) = "$name:$merchantId"
+}
 
 enum class MerchantReminderScope { OFF, ALL_MERCHANTS, SELECTED_MERCHANTS }
 
@@ -74,6 +90,10 @@ data class UserPreferences(
     val cutoffSoonReminderScope: String = "OFF",
     val cutoffSoonReminderMerchantIds: Set<String> = emptySet(),
     val groupBuyRemindersMasterEnabled: Boolean = true,
+    val deliveryApproachingReminderEnabled: Boolean = false,
+    val deliveryArrivedReminderEnabled: Boolean = true,
+    val deliveryDelayCancelReminderEnabled: Boolean = true,
+    val deliveryReminderMerchantOverrides: Map<String, String> = emptyMap(),
     val personalMentionReminderEnabled: Boolean = true,
     val personalMentionMerchantOverrides: Map<String, String> = emptyMap(),
     val dndEnabled: Boolean = false,
@@ -206,6 +226,25 @@ data class UserPreferences(
     // 显式保存的 KEEP 和从未配置过托管的默认值相同。
     val hasStoredNotifyHostingSettings: Boolean = false,
 ) {
+    fun deliveryOverride(kind: DeliveryReminderKind, merchantId: String): DeliveryReminderOverride {
+        val mode = deliveryReminderMerchantOverrides[kind.key(merchantId)]
+        return DeliveryReminderOverride.entries.firstOrNull { it.name == mode }
+            ?: DeliveryReminderOverride.FOLLOW_DEFAULT
+    }
+
+    fun deliveryEnabled(kind: DeliveryReminderKind, merchantId: String? = null): Boolean {
+        when (merchantId?.let { deliveryOverride(kind, it) }) {
+            DeliveryReminderOverride.ON -> return true
+            DeliveryReminderOverride.OFF -> return false
+            else -> Unit
+        }
+        return when (kind) {
+            DeliveryReminderKind.APPROACHING -> deliveryApproachingReminderEnabled
+            DeliveryReminderKind.ARRIVED -> deliveryArrivedReminderEnabled
+            DeliveryReminderKind.DELAY_CANCEL -> deliveryDelayCancelReminderEnabled
+        }
+    }
+
     fun groupMuteOverrideFor(sourceId: String): GroupNotificationMuteOverride =
         GroupNotificationMuteOverride.entries.firstOrNull { it.name == groupMuteBySourceId[sourceId] }
             ?: GroupNotificationMuteOverride.FOLLOW_DEFAULT
@@ -319,6 +358,10 @@ class UserPreferencesRepository(
             newGroupBuyReminderMerchantIds = prefs[OPEN_IDS] ?: emptySet(),
             cutoffSoonReminderScope = prefs[CUTOFF_SCOPE] ?: "OFF",
             cutoffSoonReminderMerchantIds = prefs[CUTOFF_IDS] ?: emptySet(),
+            deliveryApproachingReminderEnabled = prefs[KEY_APPROACHING] ?: false,
+            deliveryArrivedReminderEnabled = prefs[KEY_ARRIVED] ?: true,
+            deliveryDelayCancelReminderEnabled = prefs[KEY_DELAY_CANCEL] ?: true,
+            deliveryReminderMerchantOverrides = decodeStringMap(prefs[KEY_DELIVERY_OVERRIDES]),
             personalMentionReminderEnabled = prefs[KEY_MENTION_ENABLED] ?: true,
             personalMentionMerchantOverrides = decodeStringMap(prefs[KEY_MENTION_OVERRIDES]),
             groupBuyRemindersMasterEnabled = prefs[KEY_GROUP_BUY_REMINDERS_MASTER_ENABLED] ?: true,
@@ -794,6 +837,41 @@ class UserPreferencesRepository(
 
     suspend fun setGroupBuyRemindersMasterEnabled(enabled: Boolean) {
         dataStore.edit { it[KEY_GROUP_BUY_REMINDERS_MASTER_ENABLED] = enabled }
+    }
+
+    suspend fun setDeliveryReminderEnabled(kind: DeliveryReminderKind, enabled: Boolean) {
+        val key = when (kind) {
+            DeliveryReminderKind.APPROACHING -> KEY_APPROACHING
+            DeliveryReminderKind.ARRIVED -> KEY_ARRIVED
+            DeliveryReminderKind.DELAY_CANCEL -> KEY_DELAY_CANCEL
+        }
+        dataStore.edit { it[key] = enabled }
+    }
+
+    suspend fun setDeliveryOverride(merchantId: String, kind: DeliveryReminderKind, mode: DeliveryReminderOverride) {
+        dataStore.edit { prefs ->
+            val overrides = decodeStringMap(prefs[KEY_DELIVERY_OVERRIDES]).toMutableMap()
+            val key = kind.key(merchantId)
+            if (mode == DeliveryReminderOverride.FOLLOW_DEFAULT) overrides.remove(key)
+            else overrides[key] = mode.name
+            prefs[KEY_DELIVERY_OVERRIDES] = backupJson.encodeToString(overrides)
+        }
+    }
+
+    // 进展包含静默事件，单独保存实际提醒的阶段，避免重启后重复打扰。
+    internal suspend fun claimDeliveryReminder(key: String): Boolean {
+        var claimed = false
+        val now = clock.nowEpochMillis()
+        dataStore.edit { prefs ->
+            val events = decodeStringMap(prefs[KEY_DELIVERY_EVENTS]).filterValues {
+                (it.toLongOrNull() ?: 0L) >= now - 7L * 24 * 60 * 60 * 1000
+            }
+            if (key !in events) {
+                prefs[KEY_DELIVERY_EVENTS] = backupJson.encodeToString(events + (key to now.toString()))
+                claimed = true
+            }
+        }
+        return claimed
     }
 
     suspend fun setPersonalMentionReminderEnabled(enabled: Boolean) {
@@ -1941,6 +2019,11 @@ class UserPreferencesRepository(
         private val OPEN_IDS = stringSetPreferencesKey("newGroupBuyReminderMerchantIds")
         private val CUTOFF_SCOPE = stringPreferencesKey("cutoffSoonReminderScope")
         private val CUTOFF_IDS = stringSetPreferencesKey("cutoffSoonReminderMerchantIds")
+        private val KEY_APPROACHING = booleanPreferencesKey("near_and_arrived")
+        private val KEY_ARRIVED = booleanPreferencesKey("delivery_arrived")
+        private val KEY_DELAY_CANCEL = booleanPreferencesKey("delivery_delay_cancel")
+        private val KEY_DELIVERY_OVERRIDES = stringPreferencesKey("delivery_overrides")
+        private val KEY_DELIVERY_EVENTS = stringPreferencesKey("delivery_reminded")
         private val KEY_MENTION_ENABLED = booleanPreferencesKey("personal_mention_enabled")
         private val KEY_MENTION_OVERRIDES = stringPreferencesKey("personal_mention_overrides")
         private val KEY_MENTION_EVENTS = stringSetPreferencesKey("personal_mention_events")

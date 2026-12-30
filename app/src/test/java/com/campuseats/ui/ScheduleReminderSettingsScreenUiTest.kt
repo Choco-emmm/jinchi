@@ -1,5 +1,7 @@
 package com.campuseats.ui
 
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -41,6 +43,7 @@ class ScheduleReminderSettingsScreenUiTest {
 
     @Test
     fun sectionsRender_showMissingPermissionAndFireToggleCallbacks() {
+        var deliveryToggle: Pair<String, Boolean>? = null
         var masterToggled: Boolean? = null
         var expiryToggled: Boolean? = null
         var adviceToggled: Boolean? = null
@@ -49,6 +52,7 @@ class ScheduleReminderSettingsScreenUiTest {
 
         composeRule.setContent {
             ScheduleReminderSettingsScreen(
+                onDeliveryToggle = { kind, enabled -> deliveryToggle = kind.name to enabled },
                 groupBuyRemindersMasterEnabled = true,
                 onToggleGroupBuyReminders = { masterToggled = it },
                 needsReminderPermission = true,
@@ -76,6 +80,12 @@ class ScheduleReminderSettingsScreenUiTest {
         composeRule.onNodeWithText("系统通知权限未开启", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("group_buy_reminders_master_switch").performScrollTo().performClick()
         assertThat(masterToggled).isFalse()
+        composeRule.onNodeWithTag("delivery_approaching_switch").performScrollTo().assertIsOff().performClick()
+        assertThat(deliveryToggle).isEqualTo("APPROACHING" to true)
+        composeRule.onNodeWithTag("delivery_arrived_switch").performScrollTo().assertIsOn().performClick()
+        assertThat(deliveryToggle).isEqualTo("ARRIVED" to false)
+        composeRule.onNodeWithTag("delivery_delay_cancel_switch").performScrollTo().assertIsOn().performClick()
+        assertThat(deliveryToggle).isEqualTo("DELAY_CANCEL" to false)
 
         composeRule.onNodeWithTag("expiry_summary_switch").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("expiry_summary_time_button").performScrollTo().assertIsDisplayed()
@@ -120,7 +130,17 @@ class ScheduleReminderSettingsScreenUiTest {
         assertThat(cutoff).isEqualTo(MerchantReminderScope.ALL_MERCHANTS to emptySet<String>())
     }
 
+    @Test
+    fun merchantDeliveryChoice_targetsOnlySelectedMerchantAndEvent() {
+        var choice = ""
+        renderDisabledSettings(onDelivery = { choice = it })
+        composeRule.onNodeWithText("按商家设置配送提醒").performScrollTo().performClick()
+        composeRule.onNodeWithTag("delivery_rice_APPROACHING_ON").performScrollTo().performClick()
+        assertThat(choice).isEqualTo("rice:APPROACHING:ON")
+    }
+
     private fun renderDisabledSettings(
+        onDelivery: (String) -> Unit = {},
         onOpen: (MerchantReminderScope, Set<String>) -> Unit = { _, _ -> },
         onCutoff: (MerchantReminderScope, Set<String>) -> Unit = { _, _ -> },
     ) {
@@ -130,6 +150,7 @@ class ScheduleReminderSettingsScreenUiTest {
                     TestFixtures.merchantProfile("rice", "米饭铺"),
                     TestFixtures.merchantProfile("noodles", "面馆"),
                 ),
+                onDeliveryOverride = { id, kind, mode -> onDelivery("$id:$kind:$mode") },
                 onOpenScope = onOpen,
                 onCutoffScope = onCutoff,
                 groupBuyRemindersMasterEnabled = false,

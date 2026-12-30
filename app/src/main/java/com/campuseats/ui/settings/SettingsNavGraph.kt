@@ -574,6 +574,13 @@ internal fun NavGraphBuilder.scheduleAndPreferenceDestinations(
             }
         }
         ScheduleReminderSettingsScreen(
+            deliveryPreferences = preferences,
+            onDeliveryToggle = { kind, enabled ->
+                scope.launch { container.preferencesRepository.setDeliveryReminderEnabled(kind, enabled) }
+            },
+            onDeliveryOverride = { id, kind, mode ->
+                scope.launch { container.preferencesRepository.setDeliveryOverride(id, kind, mode) }
+            },
             merchants = currentActiveMerchants(),
             openScope = preferences.newGroupBuyReminderScope,
             openIds = preferences.newGroupBuyReminderMerchantIds,
