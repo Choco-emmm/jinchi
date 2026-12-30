@@ -114,6 +114,7 @@ class NotificationOrchestratorTest {
         auditRepository = CaptureAuditLogRepository(database, clock)
         reminderPort = FakeGroupBuyReminderPort()
         deliveryTrackingService = DeliveryTrackingService(
+            deliveryPreferences = { preferences.observePreferences().first() },
             activities = groupBuys,
             watchSources = watchSources,
             pickupPoints = pickupPoints,
@@ -1976,6 +1977,7 @@ class NotificationOrchestratorTest {
 
     @Test
     fun ownPointNear_notifies() = runTest {
+        preferences.setDeliveryReminderEnabled(com.campuseats.storage.DeliveryReminderKind.APPROACHING, true)
         val activity = setupJoinedSource()
         val orch = buildOrchestrator(FakeDismissPort())
 

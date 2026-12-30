@@ -8,6 +8,9 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import com.campuseats.storage.MerchantProfile
+import com.campuseats.storage.DeliveryReminderKind
+import com.campuseats.storage.DeliveryReminderOverride
+import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.MerchantReminderScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -76,6 +79,9 @@ fun ScheduleReminderSettingsScreen(
     onTogglePlan: (PriceCheckPlan, Boolean) -> Unit,
     onBack: () -> Unit,
     merchants: List<MerchantProfile> = emptyList(),
+    deliveryPreferences: UserPreferences = UserPreferences(),
+    onDeliveryToggle: (DeliveryReminderKind, Boolean) -> Unit = { _, _ -> },
+    onDeliveryOverride: (String, DeliveryReminderKind, DeliveryReminderOverride) -> Unit = { _, _, _ -> },
     openScope: String = "OFF",
     openIds: Set<String> = emptySet(),
     cutoffScope: String = "OFF",
@@ -126,15 +132,17 @@ fun ScheduleReminderSettingsScreen(
             MerchantReminderCard("新开团提醒", merchants, openScope, openIds, onOpenScope)
             MerchantReminderCard("即将截单提醒", merchants, cutoffScope, cutoffIds, onCutoffScope)
             SettingsCard(title = "团餐配送提醒") {
-                val context = androidx.compose.ui.platform.LocalContext.current
-                val alerts = remember(context) { com.campuseats.delivery.DeliveryAlertPreferences(context) }
-                var enabled by remember(alerts) { mutableStateOf(alerts.twoStage) }
-                PreferenceToggleRow(
-                    description = "将到和送达各提醒一次。关闭时仅在明确送达我的取餐点时提醒。",
-                    checked = enabled,
-                    onToggle = { enabled = it; alerts.twoStage = it },
-                    switchTag = "delivery_two_stage_switch",
-                )
+                DeliveryReminderKind.entries.forEach { kind ->
+                    PreferenceToggleRow(
+                        description = kind.label,
+                        checked = deliveryPreferences.deliveryEnabled(kind),
+                        onToggle = { onDeliveryToggle(kind, it) },
+                        switchTag = "delivery_${kind.name.lowercase()}_switch",
+                    )
+                }
+                if (merchants.isNotEmpty()) {
+                    DeliveryMerchantSettings(merchants, deliveryPreferences, onDeliveryOverride)
+                }
             }
             ExpirySummaryCard(
                 enabled = expirySummaryEnabled,
@@ -410,4 +418,39 @@ private fun MerchantReminderCard(
         },
         dismissButton = { TextButton(onClick = { picking = false }) { Text("取消") } },
     )
+}
+
+@Composable
+private fun DeliveryMerchantSettings(
+    merchants: List<MerchantProfile>,
+    preferences: UserPreferences,
+    onChange: (String, DeliveryReminderKind, DeliveryReminderOverride) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    TextButton(onClick = { expanded = !expanded }) {
+        Text(if (expanded) "收起商家设置" else "按商家设置配送提醒")
+    }
+    if (!expanded) return
+    merchants.forEach { profile ->
+        val merchant = profile.merchant
+        Text(merchant.name, style = MaterialTheme.typography.titleSmall)
+        DeliveryReminderKind.entries.forEach { kind ->
+            Text(kind.label, style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                DeliveryReminderOverride.entries.forEach { mode ->
+                    val label = when (mode) {
+                        DeliveryReminderOverride.FOLLOW_DEFAULT -> "跟随默认"
+                        DeliveryReminderOverride.ON -> "提醒"
+                        DeliveryReminderOverride.OFF -> "不提醒"
+                    }
+                    FilterChip(
+                        selected = preferences.deliveryOverride(kind, merchant.id) == mode,
+                        onClick = { onChange(merchant.id, kind, mode) },
+                        label = { Text(label) },
+                        modifier = Modifier.testTag("delivery_${merchant.id}_${kind.name}_${mode.name}"),
+                    )
+                }
+            }
+        }
+    }
 }
