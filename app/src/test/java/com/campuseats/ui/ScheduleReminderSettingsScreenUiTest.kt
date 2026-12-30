@@ -1,9 +1,15 @@
 package com.campuseats.ui
 
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import com.campuseats.testutil.TestFixtures
+import com.campuseats.storage.MerchantReminderScope
 import androidx.compose.ui.test.performScrollTo
 import com.campuseats.storage.PriceCheckPlan
 import com.campuseats.ui.settings.ScheduleReminderSettingsScreen
@@ -36,7 +42,11 @@ class ScheduleReminderSettingsScreenUiTest {
     )
 
     @Test
-    fun allThreeSectionsRender_andTogglesFireCallbacks() {
+    fun sectionsRender_showMissingPermissionAndFireToggleCallbacks() {
+        var deliveryToggle: Pair<String, Boolean>? = null
+        var alertsToggled: Boolean? = null
+        var masterToggled: Boolean? = null
+        var mentionToggled: Boolean? = null
         var expiryToggled: Boolean? = null
         var adviceToggled: Boolean? = null
         var adviceNotifyToggled: Boolean? = null
@@ -44,6 +54,13 @@ class ScheduleReminderSettingsScreenUiTest {
 
         composeRule.setContent {
             ScheduleReminderSettingsScreen(
+                onDeliveryToggle = { kind, enabled -> deliveryToggle = kind.name to enabled },
+                groupBuyRemindersMasterEnabled = true,
+                captureAlertsEnabled = true,
+                onToggleCaptureAlerts = { alertsToggled = it },
+                onToggleGroupBuyReminders = { masterToggled = it },
+                onTogglePersonalMention = { mentionToggled = it },
+                needsReminderPermission = true,
                 expirySummaryEnabled = true,
                 expirySummaryHour = 10,
                 expirySummaryMinute = 0,
@@ -64,7 +81,23 @@ class ScheduleReminderSettingsScreenUiTest {
             )
         }
 
-        // 三类迁移过来的设置项都在新页可找到。
+        composeRule.onNodeWithText("团餐提醒总开关").assertIsDisplayed()
+        composeRule.onNodeWithText("系统通知权限未开启", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("group_buy_reminders_master_switch").performScrollTo().performClick()
+        assertThat(masterToggled).isFalse()
+        composeRule.onNodeWithText("收到开团时显示横幅").assertExists()
+        composeRule.onNodeWithTag("capture_alerts_switch").performScrollTo().assertIsOn().performClick()
+        assertThat(alertsToggled).isFalse()
+        composeRule.onNodeWithText("有人单独 @ 我时提醒").assertExists()
+        composeRule.onNodeWithTag("personal_mention_reminder_switch").performScrollTo().performClick()
+        assertThat(mentionToggled).isFalse()
+        composeRule.onNodeWithTag("delivery_approaching_switch").performScrollTo().assertIsOff().performClick()
+        assertThat(deliveryToggle).isEqualTo("APPROACHING" to true)
+        composeRule.onNodeWithTag("delivery_arrived_switch").performScrollTo().assertIsOn().performClick()
+        assertThat(deliveryToggle).isEqualTo("ARRIVED" to false)
+        composeRule.onNodeWithTag("delivery_delay_cancel_switch").performScrollTo().assertIsOn().performClick()
+        assertThat(deliveryToggle).isEqualTo("DELAY_CANCEL" to false)
+
         composeRule.onNodeWithTag("expiry_summary_switch").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("expiry_summary_time_button").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("advice_auto_switch").performScrollTo().assertIsDisplayed()
@@ -86,9 +119,54 @@ class ScheduleReminderSettingsScreenUiTest {
     }
 
     @Test
-    fun disabledSectionsHideTimeRows() {
+    fun merchantPickerSearchesAndSavesOnlyTheChosenScope() {
+        var open: Pair<MerchantReminderScope, Set<String>>? = null
+        var cutoff: Pair<MerchantReminderScope, Set<String>>? = null
+        renderDisabledSettings(
+            onOpen = { scope, ids -> open = scope to ids },
+            onCutoff = { scope, ids -> cutoff = scope to ids },
+        )
+        composeRule.onNodeWithTag("即将截单提醒-全部商家").performScrollTo().performClick()
+        composeRule.onNodeWithTag("新开团提醒-指定商家").performScrollTo().performClick()
+        composeRule.onNodeWithText("全选").performClick()
+        composeRule.onNodeWithText("已选 2 家").assertExists()
+        composeRule.onNodeWithText("清空").performClick()
+        composeRule.onNodeWithText("已选 0 家").assertExists()
+        composeRule.onNodeWithTag("reminder_search").performTextInput("米饭")
+        composeRule.onNodeWithText("面馆").assertDoesNotExist()
+        composeRule.onNodeWithText("米饭铺").performScrollTo().performClick()
+        composeRule.onNodeWithText("已选 1 家").assertExists()
+        composeRule.onNodeWithText("确定").performClick()
+        assertThat(open).isEqualTo(MerchantReminderScope.SELECTED_MERCHANTS to setOf("rice"))
+        assertThat(cutoff).isEqualTo(MerchantReminderScope.ALL_MERCHANTS to emptySet<String>())
+    }
+
+    @Test
+    fun merchantDeliveryChoice_targetsOnlySelectedMerchantAndEvent() {
+        var choice = ""
+        renderDisabledSettings(onDelivery = { choice = it })
+        composeRule.onNodeWithText("按商家设置配送提醒").performScrollTo().performClick()
+        composeRule.onNodeWithTag("delivery_rice_APPROACHING_ON").performScrollTo().performClick()
+        assertThat(choice).isEqualTo("rice:APPROACHING:ON")
+    }
+
+    private fun renderDisabledSettings(
+        onDelivery: (String) -> Unit = {},
+        onOpen: (MerchantReminderScope, Set<String>) -> Unit = { _, _ -> },
+        onCutoff: (MerchantReminderScope, Set<String>) -> Unit = { _, _ -> },
+    ) {
         composeRule.setContent {
             ScheduleReminderSettingsScreen(
+                merchants = listOf(
+                    TestFixtures.merchantProfile("rice", "米饭铺"),
+                    TestFixtures.merchantProfile("noodles", "面馆"),
+                ),
+                onDeliveryOverride = { id, kind, mode -> onDelivery("$id:$kind:$mode") },
+                onOpenScope = onOpen,
+                onCutoffScope = onCutoff,
+                groupBuyRemindersMasterEnabled = false,
+                onToggleGroupBuyReminders = {},
+                needsReminderPermission = false,
                 expirySummaryEnabled = false,
                 expirySummaryHour = 10,
                 expirySummaryMinute = 0,
@@ -108,7 +186,11 @@ class ScheduleReminderSettingsScreenUiTest {
                 onBack = {},
             )
         }
+    }
 
+    @Test
+    fun disabledSectionsHideTimeRows() {
+        renderDisabledSettings()
         composeRule.onNodeWithTag("expiry_summary_switch").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("expiry_summary_time_button").assertDoesNotExist()
         composeRule.onNodeWithTag("advice_auto_switch").performScrollTo().assertIsDisplayed()

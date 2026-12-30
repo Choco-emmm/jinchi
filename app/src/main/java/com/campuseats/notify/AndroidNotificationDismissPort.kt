@@ -8,14 +8,31 @@ package com.campuseats.notify
  */
 class AndroidNotificationDismissPort : NotificationDismissPort {
 
-    override fun dismiss(request: NotificationDismissRequest): DismissOutcome {
-        val service = CampusEatsNotificationListenerService.boundService ?: return DismissOutcome.UNAVAILABLE
-        val active = runCatching { service.activeNotifications }.getOrDefault(emptyArray())
-        val match = active.firstOrNull { it.key == request.key } ?: return DismissOutcome.NOT_PRESENT
-        if (match.packageName != request.packageName || match.id != request.id) {
-            return DismissOutcome.NOT_PRESENT
+    override fun dismiss(request: NotificationDismissRequest): DismissOutcome = dismissTracked(request).outcome
+
+    override fun dismissTracked(request: NotificationDismissRequest): DismissAttempt {
+        val service = CampusEatsNotificationListenerService.boundService ?: return DismissAttempt(DismissOutcome.UNAVAILABLE)
+        val session = service.listenerSession
+        if (session == 0L || (request.listenerSession != null && request.listenerSession != session)) {
+            return DismissAttempt(DismissOutcome.UNAVAILABLE)
         }
-        return runCatching { service.cancelNotification(request.key) }
-            .fold({ DismissOutcome.DISMISSED }, { DismissOutcome.UNAVAILABLE })
+        val active = runCatching { service.activeNotifications }.getOrNull() ?: return DismissAttempt(DismissOutcome.UNAVAILABLE)
+        val match = active.singleOrNull { it.key == request.key } ?: return DismissAttempt(DismissOutcome.NOT_PRESENT)
+        if (match.packageName != request.packageName || match.id != request.id || match.tag != request.tag ||
+            (request.postTimeMillis != null && match.postTime != request.postTimeMillis) ||
+            (match.notification.flags and android.app.Notification.FLAG_GROUP_SUMMARY) != 0
+        ) {
+            return DismissAttempt(DismissOutcome.NOT_PRESENT)
+        }
+        request.conversationEvidence?.let { expected ->
+            if (!WechatFoldedEvidenceEvaluator.stillMatches(expected, service.snapshotOf(match))) {
+                return DismissAttempt(DismissOutcome.NOT_PRESENT)
+            }
+        }
+        if (service !== CampusEatsNotificationListenerService.boundService || session != service.listenerSession) {
+            return DismissAttempt(DismissOutcome.UNAVAILABLE)
+        }
+        // 删除回调只能提供实例身份，跟踪器不保留会话字段。
+        return service.requestDismiss(request.copy(postTimeMillis = match.postTime, conversationEvidence = null), session)
     }
 }

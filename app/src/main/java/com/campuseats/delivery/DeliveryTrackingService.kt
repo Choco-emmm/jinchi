@@ -5,6 +5,8 @@ import kotlinx.coroutines.sync.withLock
 import com.campuseats.reminder.GroupBuyReminderMessage
 import com.campuseats.reminder.GroupBuyReminderPort
 import com.campuseats.storage.BoundSourceMatch
+import com.campuseats.storage.DeliveryReminderKind
+import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyRepository
 import com.campuseats.storage.PickupPoint
@@ -31,7 +33,7 @@ data class DeliveryEvaluation(
  * - 本地规则优先；AI 只在 [DeliveryAiGate] 放行时辅助把口语 / 多条上下文归一为规范文本，
  *   到餐与点位结论仍由本地证据规则复核；关闭、失败、撤权或切换模型都保留已落库事件；
  * - 不凭订单、固定间隔、他处送达推断本人到餐；不生成虚假定位或精确倒计时；
- * - 同一场只提醒一次：已有本人点位提醒证据后，后续到餐消息只记进展，不再重复提醒。
+ * - 同场按点位和配送阶段分别去重，静默进展不消耗提醒。
  */
 class DeliveryTrackingService(
     private val activities: GroupBuyRepository,
@@ -39,8 +41,12 @@ class DeliveryTrackingService(
     private val pickupPoints: PickupPointRepository,
     private val aiAssist: DeliveryAiAssistPort = NoOpDeliveryAiAssistPort,
     private val permissionResolver: DeliveryAiPermissionResolver? = null,
-    private val twoStage: () -> Boolean = { false },
+    private val deliveryPreferences: suspend () -> UserPreferences = { UserPreferences() },
+    private val claimReminder: suspend (String) -> Boolean = { true },
+    private val remindersEnabled: suspend () -> Boolean = { true },
 ) {
+    private val estimate = Regex("预计|估计|预估|大约|稍后|将于|分钟后|小时后|ETA", RegexOption.IGNORE_CASE)
+    private val allMembers = Regex("全体|所有人|全部订单|本场|整团")
     private val recording = Mutex()
     private val remindedKeys = mutableSetOf<String>()
 
@@ -90,34 +96,48 @@ class DeliveryTrackingService(
     ): DeliveryEvaluation? = recording.withLock {
         val resolved = resolve(sourceKey, notice) ?: return@withLock null
         val id = resolved.activity.id
-        val raw = classifyResolved(resolved, sourceKey, notice)
-        val prior = activities.listDeliveryEvents(id)
+        val classified = classifyResolved(resolved, sourceKey, notice)
         val own = resolved.target.ownPoint
-        val selectionAt = resolved.activity.updatedAtEpochMillis
-        fun reminded(stage: DeliveryStage, samePoint: Boolean): Boolean {
-            val key = "$id:${own?.id}:${stage.name}"
-            if (own != null && remindedKeys.contains(key)) return true
-            return prior.any { event ->
-                event.stage == stage &&
-                    (!samePoint || event.pointId == own?.id) &&
-                    event.recordedAtEpochMillis > selectionAt
+        // 同名取餐点可能分属不同校区，明确标注校区时需要本人点位或别名佐证。
+        val campusMatches = "校区" !in notice.body || own != null && (own.aliases + own.name).any {
+            "校区" in it && (it.substringBefore("校区") + "校区") in notice.body
+        }
+        val raw = when {
+            classified.stage == DeliveryStage.ARRIVED && estimate.containsMatchIn(notice.body) ->
+                classified.copy(
+                    stage = DeliveryStage.UNKNOWN, remindUser = false, preserveOriginal = true,
+                    reason = "预计时间，尚未确认送达",
+                )
+            !campusMatches && classified.pointMatch == DeliveryPointMatch.OWN_POINT ->
+                classified.copy(
+                    pointMatch = DeliveryPointMatch.UNMATCHED, matchedPointId = null, matchedAlias = null,
+                    remindUser = false, preserveOriginal = true, reason = "未确认本人校区",
+                )
+            else -> classified
+        }
+        val kind = when (raw.stage) {
+            DeliveryStage.NEAR -> DeliveryReminderKind.APPROACHING.takeIf { raw.remindUser && own != null }
+            DeliveryStage.ARRIVED -> DeliveryReminderKind.ARRIVED.takeIf { raw.remindUser && own != null }
+            DeliveryStage.DELAYED, DeliveryStage.CANCELLED -> DeliveryReminderKind.DELAY_CANCEL.takeIf {
+                raw.pointMatch == DeliveryPointMatch.OWN_POINT ||
+                    (raw.pointMatch == DeliveryPointMatch.UNMATCHED &&
+                        (own != null || allMembers.containsMatchIn(notice.body)))
             }
+            else -> null
         }
-        val already = when (raw.stage) {
-            DeliveryStage.CANCELLED -> reminded(DeliveryStage.CANCELLED, samePoint = false)
-            DeliveryStage.NEAR -> reminded(DeliveryStage.NEAR, true) || reminded(DeliveryStage.ARRIVED, true)
-            DeliveryStage.ARRIVED -> reminded(DeliveryStage.ARRIVED, true)
-            else -> false
+        val key = if (kind == DeliveryReminderKind.DELAY_CANCEL) {
+            "$id:${raw.stage.name}"
+        } else {
+            "$id:${own?.id}:${raw.stage.name}"
         }
-        val notify = own != null && when (raw.stage) {
-            DeliveryStage.CANCELLED -> !already
-            DeliveryStage.NEAR, DeliveryStage.ARRIVED -> raw.remindUser &&
-                (raw.stage == DeliveryStage.ARRIVED || twoStage()) && !already
-            else -> false
-        }
-        if (notify && own != null) remindedKeys.add("$id:${own.id}:${raw.stage.name}")
+        val eligible = kind != null && campusMatches && remindersEnabled() &&
+            deliveryPreferences().let { prefs ->
+                prefs.groupBuyRemindersMasterEnabled && prefs.deliveryEnabled(kind, resolved.activity.merchantId)
+            } && key !in remindedKeys
+        recordEvent(id, raw, sourceKey, notice)
+        val notify = eligible && claimReminder(key)
+        if (notify) remindedKeys.add(key)
         val result = raw.copy(remindUser = notify, preserveOriginal = !notify)
-        recordEvent(id, result, sourceKey, notice)
         if (notify) reminders?.notifyNow(buildReminderMessage(id, result))
         DeliveryEvaluation(id, result)
     }

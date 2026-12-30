@@ -10,6 +10,7 @@ import com.campuseats.campus.localMerchantFavorite
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -125,6 +126,7 @@ import com.campuseats.storage.SuspectedRuleCategory
 import com.campuseats.storage.SuspectedRuleStatus
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.menuSectionTitle
+import com.campuseats.storage.GroupNotificationMuteOverride
 import com.campuseats.storage.WatchSource
 import com.campuseats.storage.db.PublicGroupTemplateEntity
 import com.campuseats.storage.previewPublicTemplate
@@ -167,6 +169,8 @@ fun MerchantDetailScreen(
     messageAdviceSources: List<MerchantMessageAdviceSource> = emptyList(),
     watchSources: List<WatchSource> = emptyList(),
     publicTemplates: List<PublicGroupTemplateEntity> = emptyList(),
+    isConfirmedSource: (WatchSource) -> Boolean = { it.merchantId.isNotBlank() },
+    onGroupMuteChange: (String, GroupNotificationMuteOverride) -> Unit = { _, _ -> },
     sourcePreferences: com.campuseats.storage.UserPreferences = com.campuseats.storage.UserPreferences(),
     smartConfig: @Composable (MerchantProfile, List<WatchSource>) -> Unit = { _, _ -> },
     groupLinkSlot: @Composable (
@@ -1278,6 +1282,9 @@ fun MerchantDetailScreen(
     editingSource?.let { source ->
         WatchSourceEditDialog(
             sourcePreferences = sourcePreferences,
+            onGroupMuteChange = if (source.sourceType == WatchSourceType.GROUP_CHAT && isConfirmedSource(source)) {
+                { mode -> onGroupMuteChange(source.id, mode) }
+            } else null,
             source = source,
             points = pickupPoints,
             merchantDefaultPointIds = profile?.merchant?.defaultPickupPointIds.orEmpty(),
@@ -2147,6 +2154,7 @@ private fun WatchSourceAddDialog(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WatchSourceEditDialog(
+    onGroupMuteChange: ((GroupNotificationMuteOverride) -> Unit)?,
     sourcePreferences: com.campuseats.storage.UserPreferences,
     source: WatchSource,
     points: List<PickupPoint>,
@@ -2370,6 +2378,28 @@ private fun WatchSourceEditDialog(
                             .fillMaxWidth()
                             .testTag("detail_source_edit_rule_note"),
                     )
+
+                    if (onGroupMuteChange != null) {
+                        val muted = sourcePreferences.effectiveGroupMute(source.id)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                                .testTag("detail_source_group_mute")
+                                .toggleable(muted, role = androidx.compose.ui.semantics.Role.Switch) { enabled ->
+                                    onGroupMuteChange(
+                                        if (enabled) GroupNotificationMuteOverride.MUTE else GroupNotificationMuteOverride.KEEP,
+                                    )
+                                },
+                        ) {
+                            Text("屏蔽微信群通知", modifier = Modifier.weight(1f))
+                            androidx.compose.material3.Switch(checked = muted, onCheckedChange = null)
+                        }
+                        if (muted != sourcePreferences.globalGroupNotificationMuteDefault) {
+                            TextButton(onClick = { onGroupMuteChange(GroupNotificationMuteOverride.FOLLOW_DEFAULT) }) {
+                                Text("恢复跟随默认")
+                            }
+                        }
+                    }
 
                     Text(
                         text = "配送通知习惯",

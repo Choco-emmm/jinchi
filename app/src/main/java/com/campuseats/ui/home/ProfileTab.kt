@@ -227,6 +227,12 @@ fun ProfileTabBody(
             tag = "profile_creator",
             onClick = onOpenCreator,
         )
+        ProfileEntryCard(
+            title = "食单广场",
+            description = "发现公开食单、已导入与关注作者",
+            tag = "profile_my_lists",
+            onClick = onOpenCampusLists,
+        )
 
         if (dailyEnabled || onOpenOnboarding != null) {
             SectionLabel("常用工具")
@@ -259,7 +265,7 @@ fun ProfileTabBody(
         ProfileGroupedCard {
             if (groupsEnabled) {
                 ProfileGroupRow(
-                    title = "群消息识别",
+                    title = "群消息管理",
                     tag = "profile_notify",
                     badge = if (keepAlivePending) "后台保活待处理" else null,
                     badgeTag = "profile_keepalive_badge",

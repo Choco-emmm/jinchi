@@ -1,5 +1,7 @@
 package com.campuseats.storage
 
+import com.campuseats.notify.LegacyMuteMigrationPolicy
+
 import com.campuseats.foodart.FoodArtChoice
 import com.campuseats.foodart.FoodArtTarget
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -48,13 +50,33 @@ data class FirstCapturedGroupBuyState(
     val feedbackShown: Boolean = false,
 )
 
+internal fun deliveryAlertMigration(context: Context) =
+    androidx.datastore.preferences.SharedPreferencesMigration(
+        context, "delivery_alerts", setOf("near_and_arrived"),
+    )
+
 private val Context.userPreferencesDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "campus_eats_user_preferences",
+    produceMigrations = { context -> listOf(deliveryAlertMigration(context)) },
 )
 
 /** 旧版内置屏蔽词里的配送 / 履约 / 物流词：升级时从用户词表移除，改由系统事件路由层识别。 */
 private val LEGACY_DELIVERY_BLOCK_WORDS: Set<String> =
     (OrderStatusKeywords.FULFILLMENT + OrderStatusKeywords.LOGISTICS).map { it.trim() }.toSet()
+
+enum class GroupNotificationMuteOverride { FOLLOW_DEFAULT, MUTE, KEEP }
+
+enum class DeliveryReminderOverride { FOLLOW_DEFAULT, ON, OFF }
+
+enum class DeliveryReminderKind(val label: String) {
+    APPROACHING("即将到达我的取餐点"),
+    ARRIVED("已送达我的取餐点"),
+    DELAY_CANCEL("配送延迟或取消");
+
+    internal fun key(merchantId: String) = "$name:$merchantId"
+}
+
+enum class MerchantReminderScope { OFF, ALL_MERCHANTS, SELECTED_MERCHANTS }
 
 /**
  * Non-secret local preferences stored in Jetpack DataStore (ADR-0002).
@@ -63,6 +85,17 @@ private val LEGACY_DELIVERY_BLOCK_WORDS: Set<String> =
 data class UserPreferences(
     val defaultReminderLeadMinutes: Int = 10,
     val calendarSyncEnabled: Boolean = false,
+    val newGroupBuyReminderScope: String = "OFF",
+    val newGroupBuyReminderMerchantIds: Set<String> = emptySet(),
+    val cutoffSoonReminderScope: String = "OFF",
+    val cutoffSoonReminderMerchantIds: Set<String> = emptySet(),
+    val groupBuyRemindersMasterEnabled: Boolean = true,
+    val deliveryApproachingReminderEnabled: Boolean = false,
+    val deliveryArrivedReminderEnabled: Boolean = true,
+    val deliveryDelayCancelReminderEnabled: Boolean = true,
+    val deliveryReminderMerchantOverrides: Map<String, String> = emptyMap(),
+    val personalMentionReminderEnabled: Boolean = true,
+    val personalMentionMerchantOverrides: Map<String, String> = emptyMap(),
     val dndEnabled: Boolean = false,
     val l2BaseUrl: String = "",
     val l2ModelName: String = "",
@@ -187,7 +220,42 @@ data class UserPreferences(
     val lastCatalogCheckEpochMillis: Long? = null,
     /** 上次成功导出个人全量备份的时间戳（毫秒）；失败路径不回写，仅本机状态不外传。 */
     val lastBackupEpochMillis: Long? = null,
-)
+    val groupMuteBySourceId: Map<String, String> = emptyMap(),
+    val notifyMuteScopeConfirmed: Boolean = false,
+    val notifyMuteMigrationPrompted: Boolean = false,
+    // 显式保存的 KEEP 和从未配置过托管的默认值相同。
+    val hasStoredNotifyHostingSettings: Boolean = false,
+    val globalGroupNotificationMuteDefault: Boolean = false,
+) {
+    fun deliveryOverride(kind: DeliveryReminderKind, merchantId: String): DeliveryReminderOverride {
+        val mode = deliveryReminderMerchantOverrides[kind.key(merchantId)]
+        return DeliveryReminderOverride.entries.firstOrNull { it.name == mode }
+            ?: DeliveryReminderOverride.FOLLOW_DEFAULT
+    }
+
+    fun deliveryEnabled(kind: DeliveryReminderKind, merchantId: String? = null): Boolean {
+        when (merchantId?.let { deliveryOverride(kind, it) }) {
+            DeliveryReminderOverride.ON -> return true
+            DeliveryReminderOverride.OFF -> return false
+            else -> Unit
+        }
+        return when (kind) {
+            DeliveryReminderKind.APPROACHING -> deliveryApproachingReminderEnabled
+            DeliveryReminderKind.ARRIVED -> deliveryArrivedReminderEnabled
+            DeliveryReminderKind.DELAY_CANCEL -> deliveryDelayCancelReminderEnabled
+        }
+    }
+
+    fun groupMuteOverrideFor(sourceId: String): GroupNotificationMuteOverride =
+        GroupNotificationMuteOverride.entries.firstOrNull { it.name == groupMuteBySourceId[sourceId] }
+            ?: GroupNotificationMuteOverride.FOLLOW_DEFAULT
+
+    fun effectiveGroupMute(sourceId: String): Boolean = when (groupMuteOverrideFor(sourceId)) {
+        GroupNotificationMuteOverride.MUTE -> true
+        GroupNotificationMuteOverride.KEEP -> false
+        GroupNotificationMuteOverride.FOLLOW_DEFAULT -> globalGroupNotificationMuteDefault
+    }
+}
 
 class UserPreferencesRepository(
     private val dataStore: DataStore<Preferences>,
@@ -287,10 +355,23 @@ class UserPreferencesRepository(
         dataStore.data.first()[KEY_ACTIVE_IMPORT_ACTIVITIES].orEmpty()
             .lineSequence().any { it == activityId }
 
-    fun observePreferences(): Flow<UserPreferences> = dataStore.data.map { prefs ->
-        UserPreferences(
+    fun observePreferences(): Flow<UserPreferences> = dataStore.data.map { readPreferences(it) }
+
+    private fun readPreferences(prefs: Preferences): UserPreferences {
+        return UserPreferences(
             defaultReminderLeadMinutes = prefs[KEY_REMINDER_LEAD_MINUTES] ?: 10,
             calendarSyncEnabled = prefs[KEY_CALENDAR_SYNC_ENABLED] ?: false,
+            newGroupBuyReminderScope = prefs[OPEN_SCOPE] ?: "OFF",
+            newGroupBuyReminderMerchantIds = prefs[OPEN_IDS] ?: emptySet(),
+            cutoffSoonReminderScope = prefs[CUTOFF_SCOPE] ?: "OFF",
+            cutoffSoonReminderMerchantIds = prefs[CUTOFF_IDS] ?: emptySet(),
+            deliveryApproachingReminderEnabled = prefs[KEY_APPROACHING] ?: false,
+            deliveryArrivedReminderEnabled = prefs[KEY_ARRIVED] ?: true,
+            deliveryDelayCancelReminderEnabled = prefs[KEY_DELAY_CANCEL] ?: true,
+            deliveryReminderMerchantOverrides = decodeStringMap(prefs[KEY_DELIVERY_OVERRIDES]),
+            personalMentionReminderEnabled = prefs[KEY_MENTION_ENABLED] ?: true,
+            personalMentionMerchantOverrides = decodeStringMap(prefs[KEY_MENTION_OVERRIDES]),
+            groupBuyRemindersMasterEnabled = prefs[KEY_GROUP_BUY_REMINDERS_MASTER_ENABLED] ?: true,
             dndEnabled = prefs[KEY_DND_ENABLED] ?: false,
             l2BaseUrl = prefs[KEY_L2_BASE_URL] ?: "",
             l2ModelName = prefs[KEY_L2_MODEL_NAME] ?: "",
@@ -353,7 +434,13 @@ class UserPreferencesRepository(
             notifyHostingPaused = prefs[KEY_NOTIFY_HOSTING_PAUSED] ?: false,
             notifyGlobalGroupMode = prefs[KEY_NOTIFY_GLOBAL_GROUP_MODE] ?: "KEEP",
             notifyReminderScope = prefs[KEY_NOTIFY_REMINDER_SCOPE] ?: "CURATED",
-            notifyPerGroupModes = decodeNotifyPerGroupModes(prefs[KEY_NOTIFY_PER_GROUP_MODES_JSON]),
+            groupMuteBySourceId = decodeStringMap(prefs[KEY_GROUP_MUTE]),
+            notifyMuteScopeConfirmed = prefs[KEY_MUTE_CONFIRMED] ?: false,
+            notifyMuteMigrationPrompted = prefs[KEY_MUTE_PROMPTED] ?: false,
+            hasStoredNotifyHostingSettings = KEY_NOTIFY_HOSTING_ENABLED in prefs ||
+                KEY_NOTIFY_GLOBAL_GROUP_MODE in prefs || KEY_NOTIFY_PER_GROUP_MODES_JSON in prefs,
+            globalGroupNotificationMuteDefault = prefs[KEY_GLOBAL_GROUP_MUTE] ?: false,
+            notifyPerGroupModes = decodeStringMap(prefs[KEY_NOTIFY_PER_GROUP_MODES_JSON]),
             notifyCustomReminderChannels = prefs[KEY_NOTIFY_CUSTOM_REMINDER_CHANNELS].orEmpty().toSet(),
             takeoutEnabledPlatforms = prefs[KEY_TAKEOUT_ENABLED_PLATFORMS].orEmpty().toSet(),
             localProfile = decodeLocalProfile(prefs[KEY_LOCAL_PROFILE_JSON]),
@@ -715,6 +802,113 @@ class UserPreferencesRepository(
         dataStore.edit { it[KEY_REMINDER_LEAD_MINUTES] = minutes }
     }
 
+    suspend fun setNewGroupBuyReminderScope(scope: MerchantReminderScope, merchantIds: Set<String>) {
+        dataStore.edit {
+            it[OPEN_SCOPE] = scope.name
+            it[OPEN_IDS] = merchantIds
+        }
+    }
+
+    suspend fun setCutoffSoonReminderScope(scope: MerchantReminderScope, merchantIds: Set<String>) {
+        dataStore.edit {
+            it[CUTOFF_SCOPE] = scope.name
+            it[CUTOFF_IDS] = merchantIds
+        }
+    }
+
+    // 手动重新解析会清零队列重试次数，单独保留标记以跨进程恢复。
+    internal suspend fun markReminderResubmission(id: String, inboxIds: Set<String>) {
+        dataStore.edit {
+            it[RESUBMITTED_IDS] = it[RESUBMITTED_IDS].orEmpty().intersect(inboxIds) + id
+        }
+    }
+
+    // 在同一次 DataStore 事务中核对最新偏好并去重，避免同窗闹钟或批消息重复发送。
+    internal suspend fun claimReminders(
+        activeIds: Set<String>? = null,
+        inboxId: String? = null,
+        eligibleKeys: (UserPreferences) -> Set<String>,
+    ): Set<String> {
+        var claimed = emptySet<String>()
+        dataStore.edit { prefs ->
+            if (inboxId != null && inboxId in prefs[RESUBMITTED_IDS].orEmpty()) return@edit
+            val sent = prefs[SENT_REMINDERS].orEmpty()
+            claimed = eligibleKeys(readPreferences(prefs)) - sent
+            if (claimed.isEmpty()) return@edit
+            val retained = if (activeIds == null) sent else sent.filterTo(mutableSetOf()) {
+                it.substringBeforeLast(':') in activeIds
+            }
+            prefs[SENT_REMINDERS] = retained + claimed
+        }
+        return claimed
+    }
+
+    suspend fun setGroupBuyRemindersMasterEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_GROUP_BUY_REMINDERS_MASTER_ENABLED] = enabled }
+    }
+
+    suspend fun setDeliveryReminderEnabled(kind: DeliveryReminderKind, enabled: Boolean) {
+        val key = when (kind) {
+            DeliveryReminderKind.APPROACHING -> KEY_APPROACHING
+            DeliveryReminderKind.ARRIVED -> KEY_ARRIVED
+            DeliveryReminderKind.DELAY_CANCEL -> KEY_DELAY_CANCEL
+        }
+        dataStore.edit { it[key] = enabled }
+    }
+
+    suspend fun setDeliveryOverride(merchantId: String, kind: DeliveryReminderKind, mode: DeliveryReminderOverride) {
+        dataStore.edit { prefs ->
+            val overrides = decodeStringMap(prefs[KEY_DELIVERY_OVERRIDES]).toMutableMap()
+            val key = kind.key(merchantId)
+            if (mode == DeliveryReminderOverride.FOLLOW_DEFAULT) overrides.remove(key)
+            else overrides[key] = mode.name
+            prefs[KEY_DELIVERY_OVERRIDES] = backupJson.encodeToString(overrides)
+        }
+    }
+
+    // 进展包含静默事件，单独保存实际提醒的阶段，避免重启后重复打扰。
+    internal suspend fun claimDeliveryReminder(key: String): Boolean {
+        var claimed = false
+        val now = clock.nowEpochMillis()
+        dataStore.edit { prefs ->
+            val events = decodeStringMap(prefs[KEY_DELIVERY_EVENTS]).filterValues {
+                (it.toLongOrNull() ?: 0L) >= now - 7L * 24 * 60 * 60 * 1000
+            }
+            if (key !in events) {
+                prefs[KEY_DELIVERY_EVENTS] = backupJson.encodeToString(events + (key to now.toString()))
+                claimed = true
+            }
+        }
+        return claimed
+    }
+
+    suspend fun setPersonalMentionReminderEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_MENTION_ENABLED] = enabled }
+    }
+
+    suspend fun setPersonalMentionMerchantOverrides(overrides: Map<String, String>) {
+        val valid = overrides.filter { (id, mode) -> id.isNotBlank() && mode in setOf("ON", "OFF") }
+        dataStore.edit { it[KEY_MENTION_OVERRIDES] = backupJson.encodeToString(valid) }
+    }
+
+    // 与收件箱原文保留窗口一致，过期事件即使重放也不再提醒。
+    internal suspend fun claimPersonalMention(id: String, postedAt: Long): Boolean {
+        val cutoff = clock.nowEpochMillis() - 7L * 24 * 60 * 60 * 1000
+        if (postedAt < cutoff) return false
+        val event = "$postedAt:$id"
+        var claimed = false
+        dataStore.edit { prefs ->
+            val previous = prefs[KEY_MENTION_EVENTS].orEmpty()
+            if (event !in previous) {
+                prefs[KEY_MENTION_EVENTS] = previous.filterTo(mutableSetOf()) {
+                    (it.substringBefore(':').toLongOrNull() ?: 0L) >= cutoff
+                } + event
+                claimed = true
+            }
+        }
+        return claimed
+    }
+
     suspend fun setCalendarSyncEnabled(enabled: Boolean) {
         dataStore.edit { it[KEY_CALENDAR_SYNC_ENABLED] = enabled }
     }
@@ -1004,7 +1198,7 @@ class UserPreferencesRepository(
         backupJson.decodeFromString<Map<String, HostedRerunMarker>>(raw)
     }.getOrDefault(emptyMap())
 
-    private fun decodeNotifyPerGroupModes(raw: String?): Map<String, String> = runCatching {
+    private fun decodeStringMap(raw: String?): Map<String, String> = runCatching {
         if (raw == null) return emptyMap()
         backupJson.decodeFromString<Map<String, String>>(raw)
     }.getOrDefault(emptyMap())
@@ -1537,6 +1731,48 @@ class UserPreferencesRepository(
         dataStore.edit { it[KEY_NOTIFY_REMINDER_SCOPE] = normalized.name }
     }
 
+    suspend fun keepLegacyMuteScope() {
+        dataStore.edit { prefs ->
+            if (LegacyMuteMigrationPolicy.shouldPrompt(readPreferences(prefs))) {
+                prefs[KEY_MUTE_PROMPTED] = true
+            }
+        }
+    }
+
+    suspend fun confirmLegacyMuteScopeMigration(selectedIds: Set<String>, boundSources: List<WatchSource>) {
+        dataStore.edit { prefs ->
+            val current = readPreferences(prefs)
+            val ids = LegacyMuteMigrationPolicy.confirmedIds(current, boundSources, selectedIds)
+            if (ids.isEmpty()) return@edit
+            val modes = current.groupMuteBySourceId + ids.associateWith { GroupNotificationMuteOverride.MUTE.name }
+            prefs[KEY_GROUP_MUTE] = backupJson.encodeToString(modes)
+            prefs[KEY_MUTE_CONFIRMED] = true
+            prefs[KEY_MUTE_PROMPTED] = true
+        }
+    }
+
+    /** 仅按绑定记录 ID 保存，重绑同名群不会继承旧设置。 */
+    suspend fun setGlobalGroupNotificationMuteDefault(enabled: Boolean) {
+        dataStore.edit { it[KEY_GLOBAL_GROUP_MUTE] = enabled }
+    }
+
+    suspend fun setGroupMuteOverride(sourceId: String, override: GroupNotificationMuteOverride) =
+        setGroupMuteOverrides(setOf(sourceId), override)
+
+    internal suspend fun setGroupMuteOverrides(sourceIds: Set<String>, override: GroupNotificationMuteOverride) {
+        if (sourceIds.isEmpty()) return
+        require(sourceIds.none { it.isBlank() })
+        dataStore.edit { prefs ->
+            val modes = decodeStringMap(prefs[KEY_GROUP_MUTE]).toMutableMap()
+            for (sourceId in sourceIds) {
+                if (override == GroupNotificationMuteOverride.FOLLOW_DEFAULT) modes.remove(sourceId)
+                else modes[sourceId] = override.name
+            }
+            if (modes.isEmpty()) prefs.remove(KEY_GROUP_MUTE)
+            else prefs[KEY_GROUP_MUTE] = backupJson.encodeToString(modes)
+        }
+    }
+
     /** 整体替换逐群档位覆盖；键按归一化会话名落库，空档位 / 空键被剔除。 */
     suspend fun setNotifyPerGroupModes(modes: Map<String, String>) {
         val cleaned = modes.mapNotNull { (rawName, mode) ->
@@ -1795,6 +2031,22 @@ class UserPreferencesRepository(
         private val KEY_LAST_UPDATE_CHECK = longPreferencesKey("last_update_check_epoch_millis")
         private val KEY_DISMISSED_UPDATE_VERSION_CODE = intPreferencesKey("dismissed_update_version_code")
         private val KEY_CACHED_UPDATE_MANIFEST = stringPreferencesKey("cached_update_manifest_json")
+        private val SENT_REMINDERS = stringSetPreferencesKey("sent_group_buy_reminders")
+        private val RESUBMITTED_IDS = stringSetPreferencesKey("resubmitted_reminder_inbox_ids")
+        private val OPEN_SCOPE = stringPreferencesKey("newGroupBuyReminderScope")
+        private val OPEN_IDS = stringSetPreferencesKey("newGroupBuyReminderMerchantIds")
+        private val CUTOFF_SCOPE = stringPreferencesKey("cutoffSoonReminderScope")
+        private val CUTOFF_IDS = stringSetPreferencesKey("cutoffSoonReminderMerchantIds")
+        private val KEY_APPROACHING = booleanPreferencesKey("near_and_arrived")
+        private val KEY_ARRIVED = booleanPreferencesKey("delivery_arrived")
+        private val KEY_DELAY_CANCEL = booleanPreferencesKey("delivery_delay_cancel")
+        private val KEY_DELIVERY_OVERRIDES = stringPreferencesKey("delivery_overrides")
+        private val KEY_DELIVERY_EVENTS = stringPreferencesKey("delivery_reminded")
+        private val KEY_MENTION_ENABLED = booleanPreferencesKey("personal_mention_enabled")
+        private val KEY_MENTION_OVERRIDES = stringPreferencesKey("personal_mention_overrides")
+        private val KEY_MENTION_EVENTS = stringSetPreferencesKey("personal_mention_events")
+        private val KEY_GROUP_BUY_REMINDERS_MASTER_ENABLED =
+            booleanPreferencesKey("group_buy_reminders_master_enabled")
         private val KEY_EXPIRY_SUMMARY_ENABLED = booleanPreferencesKey("expiry_summary_enabled")
         private val KEY_EXPIRY_SUMMARY_HOUR = intPreferencesKey("expiry_summary_hour")
         private val KEY_EXPIRY_SUMMARY_MINUTE = intPreferencesKey("expiry_summary_minute")
@@ -1821,6 +2073,10 @@ class UserPreferencesRepository(
         private val KEY_NOTIFY_HOSTING_PAUSED = booleanPreferencesKey("notify_hosting_paused")
         private val KEY_NOTIFY_GLOBAL_GROUP_MODE = stringPreferencesKey("notify_global_group_mode")
         private val KEY_NOTIFY_REMINDER_SCOPE = stringPreferencesKey("notify_reminder_scope")
+        private val KEY_GROUP_MUTE = stringPreferencesKey("group_mute_by_source_id")
+        private val KEY_MUTE_CONFIRMED = booleanPreferencesKey("notify_mute_scope_confirmed")
+        private val KEY_MUTE_PROMPTED = booleanPreferencesKey("notify_mute_migration_prompted")
+        private val KEY_GLOBAL_GROUP_MUTE = booleanPreferencesKey("global_group_notification_mute_default")
         private val KEY_NOTIFY_PER_GROUP_MODES_JSON = stringPreferencesKey("notify_per_group_modes_json")
         private val KEY_NOTIFY_CUSTOM_REMINDER_CHANNELS = stringSetPreferencesKey("notify_custom_reminder_channels")
         private val KEY_ADVICE_AUTO_GENERATE_ENABLED = booleanPreferencesKey("advice_auto_generate_enabled")
@@ -1876,6 +2132,8 @@ class UserPreferencesRepository(
          * 包含新版选餐/首页键，以及冷启动或后台自动写入的更新检查、通知健康、词表指纹等系统键。
          */
         private val NON_LEGACY_ONBOARDING_KEYS = setOf(
+            OPEN_SCOPE.name, OPEN_IDS.name, CUTOFF_SCOPE.name, CUTOFF_IDS.name,
+            SENT_REMINDERS.name, RESUBMITTED_IDS.name,
             "meal_planning_scenes",
             "meal_home_sections",
             "meal_home_order",

@@ -26,6 +26,9 @@ enum class OnboardingStep {
  */
 object OnboardingPlanner {
 
+    fun offerGroupSetup(newUser: Boolean, campusSelected: Boolean, seen: Boolean): Boolean =
+        newUser && campusSelected && !seen
+
     fun plan(
         scenes: Set<MealPlanningScene>,
         autoFollow: Boolean,

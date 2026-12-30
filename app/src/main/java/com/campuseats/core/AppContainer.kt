@@ -57,6 +57,7 @@ import com.campuseats.reminder.CalendarPort
 import com.campuseats.reminder.ExpiryAlarmPort
 import com.campuseats.reminder.ExpiryReminderScheduler
 import com.campuseats.reminder.ExpirySummaryService
+import com.campuseats.reminder.GroupBuyReminderGate
 import com.campuseats.reminder.GroupBuyReminderScheduler
 import com.campuseats.reminder.GroupBuyReminderTrigger
 import com.campuseats.reminder.GroupBuyReminderPort
@@ -166,7 +167,6 @@ open class AppContainer(
     private val currentVersion: com.campuseats.update.AppVersion = com.campuseats.update.AppVersion.current,
     val catalogDeviceId: String = java.util.UUID.randomUUID().toString(),
     private val orderImageDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO,
-    private val deliveryAlerts: com.campuseats.delivery.DeliveryAlertPreferences? = null,
 ) {
     internal val pendingListImports = com.campuseats.storage.backup.PendingListImports(pendingImportsDir, currentVersion)
     /** 商家多选带入清单创作的一次性内存传递状态（不落库）。 */
@@ -243,6 +243,7 @@ open class AppContainer(
         com.campuseats.storage.WatchSourceRepository(
             database, clock, preferencesRepository.observeGlobalKeywords(),
             preferencesRepository.observePreferences().map { it.newSourceAtAll },
+            preferences = preferencesRepository,
         )
     }
 
@@ -272,7 +273,11 @@ open class AppContainer(
             activities = groupBuyRepository,
             watchSources = watchSourceRepository,
             pickupPoints = pickupPointRepository,
-            twoStage = { deliveryAlerts?.twoStage == true },
+            deliveryPreferences = { preferencesRepository.observePreferences().first() },
+            claimReminder = preferencesRepository::claimDeliveryReminder,
+            remindersEnabled = {
+                GroupBuyReminderGate.canNotify(preferencesRepository.observePreferences().first())
+            },
             aiAssist = com.campuseats.delivery.L2DeliveryAssistAdapter(l2Client),
             permissionResolver = com.campuseats.delivery.DefaultDeliveryAiPermissionResolver(
                 preferencesRepository,
@@ -548,7 +553,8 @@ open class AppContainer(
             watchSources = watchSourceRepository,
             alerts = captureAlertPort,
             alertsEnabled = {
-                preferencesRepository.observePreferences().first().captureAlertsEnabled
+                val prefs = preferencesRepository.observePreferences().first()
+                prefs.captureAlertsEnabled && prefs.groupBuyRemindersMasterEnabled
             },
             ignoredSourcesProvider = { preferencesRepository.observePreferences().first().ignoredSources },
             mutedUnboundGroupsProvider = {
@@ -627,6 +633,7 @@ open class AppContainer(
 
     val notificationOrchestrator: NotificationCaptureOrchestrator by lazy {
         NotificationCaptureOrchestrator(
+            clock = clock,
             sink = groupBuyCaptureService,
             auditRepository = captureAuditLogRepository,
             preferences = preferencesRepository,
@@ -892,7 +899,6 @@ open class AppContainer(
             val appContext = context.applicationContext
             val clock = SystemClock()
             return AppContainer(
-                deliveryAlerts = com.campuseats.delivery.DeliveryAlertPreferences(appContext),
                 clock = clock,
                 database = CampusEatsDatabase.create(appContext),
                 preferencesRepository = UserPreferencesRepository.create(appContext, clock),

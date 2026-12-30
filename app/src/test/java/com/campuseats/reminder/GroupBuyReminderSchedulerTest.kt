@@ -1,6 +1,8 @@
 package com.campuseats.reminder
 
 import android.content.Context
+import com.campuseats.capture.GroupBuyCaptureOutcome
+import com.campuseats.storage.MerchantReminderScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.capture.GroupBuyActivitySavePort
@@ -37,11 +39,17 @@ import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeGroupBuyReminderPort
 import com.campuseats.testutil.FakeL2ParserClient
 import com.google.common.truth.Truth.assertThat
+import com.campuseats.testutil.TestFixtures
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -51,6 +59,11 @@ import java.time.ZoneId
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class GroupBuyReminderSchedulerTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val dataStoreScope = TestScope(UnconfinedTestDispatcher())
 
     private lateinit var database: CampusEatsDatabase
     private lateinit var clock: FakeClock
@@ -77,7 +90,9 @@ class GroupBuyReminderSchedulerTest {
         )
         merchants = MerchantRepository(database, clock)
         activities = GroupBuyRepository(database, clock)
-        preferences = UserPreferencesRepository.create(context)
+        preferences = UserPreferencesRepository(
+            TestFixtures.newTestDataStore(tempFolder.newFolder("prefs"), dataStoreScope),
+        )
         reminderPort = FakeGroupBuyReminderPort()
         calendarPort = FakeCalendarPort()
         scheduler = GroupBuyReminderScheduler(activities, reminderPort, calendarPort, preferences, clock)
@@ -86,6 +101,7 @@ class GroupBuyReminderSchedulerTest {
 
     @After
     fun tearDown() {
+        dataStoreScope.cancel()
         database.close()
     }
 
@@ -136,6 +152,7 @@ class GroupBuyReminderSchedulerTest {
 
     @Test
     fun uncertainCutoffPausesJustThisSessionUntilVerifiedAndNeverRevivesAfterCutoff() = runTest {
+        preferences.setCutoffSoonReminderScope(MerchantReminderScope.ALL_MERCHANTS, emptySet())
         val shop = merchant("午晚餐").merchant.id
         val lunch = GroupBuyActivityDraft(
             merchantId = shop, openAtEpochMillis = at(9, 0), cutoffAtEpochMillis = at(11, 30),
@@ -248,6 +265,109 @@ class GroupBuyReminderSchedulerTest {
         calendarPort.failWrites = false
         assertThat(scheduler.onCalendarSyncToggled(true)).isTrue()
         assertThat(activities.getActivity(target.id)!!.calendarEventId).isNotNull()
+    }
+
+    @Test
+    fun independentScopesDefaultOffAndNeverWidenEmptySelections() = runTest {
+        val defaults = preferences.observePreferences().first()
+        assertThat(defaults.newGroupBuyReminderScope).isEqualTo("OFF")
+        assertThat(defaults.cutoffSoonReminderScope).isEqualTo("OFF")
+        assertThat(defaults.newGroupBuyReminderMerchantIds).isEmpty()
+        assertThat(defaults.cutoffSoonReminderMerchantIds).isEmpty()
+        val all = MerchantReminderScope.ALL_MERCHANTS
+        val selected = MerchantReminderScope.SELECTED_MERCHANTS
+        for (openAll in listOf(true, false)) {
+            preferences.setNewGroupBuyReminderScope(if (openAll) all else selected, setOf("a"))
+            preferences.setCutoffSoonReminderScope(if (openAll) selected else all, setOf("b"))
+            val prefs = preferences.observePreferences().first()
+            assertThat(GroupBuyReminderGate.shouldNotifyOpen(prefs, "a")).isTrue()
+            assertThat(GroupBuyReminderGate.shouldNotifyCutoff(prefs, "b")).isTrue()
+            assertThat(GroupBuyReminderGate.shouldNotifyOpen(prefs, "b")).isEqualTo(openAll)
+            assertThat(GroupBuyReminderGate.shouldNotifyCutoff(prefs, "a")).isEqualTo(!openAll)
+            val disabled = prefs.copy(groupBuyRemindersMasterEnabled = false)
+            assertThat(GroupBuyReminderGate.shouldNotifyOpen(disabled, "a")).isFalse()
+            assertThat(GroupBuyReminderGate.shouldNotifyCutoff(disabled, "b")).isFalse()
+        }
+        preferences.setNewGroupBuyReminderScope(selected, emptySet())
+        preferences.setCutoffSoonReminderScope(selected, emptySet())
+        val empty = preferences.observePreferences().first()
+        assertThat(GroupBuyReminderGate.shouldNotifyOpen(empty, "a")).isFalse()
+        assertThat(GroupBuyReminderGate.shouldNotifyCutoff(empty, "b")).isFalse()
+    }
+
+    @Test
+    fun previewDoesNotClaimOpenUntilDue() = runTest {
+        val id = merchant("预告群").merchant.id
+        val opens = at(11, 0)
+        val outcome = GroupBuyCaptureOutcome.AutoPromoted(listOf(activity(id, opens, at(12, 0))))
+        preferences.setNewGroupBuyReminderScope(MerchantReminderScope.ALL_MERCHANTS, emptySet())
+
+        GroupBuyReminderGate.notifyCreated(outcome, preferences, reminderPort, nowMillis = opens - 1)
+        assertThat(reminderPort.notified).isEmpty()
+        GroupBuyReminderGate.notifyCreated(outcome, preferences, reminderPort, nowMillis = opens)
+        assertThat(reminderPort.notified).hasSize(1)
+    }
+
+    @Test
+    fun fiveMessagesForOneSessionNotifyOnceAndSecondSessionStillNotifies() = runTest {
+        val id = merchant("午餐群").merchant.id
+        val lunch = activity(id, null, at(12, 0))
+        val dinner = activity(id, null, at(18, 0))
+        preferences.setNewGroupBuyReminderScope(MerchantReminderScope.SELECTED_MERCHANTS, setOf(id))
+        preferences.markReminderResubmission("retry", setOf("retry"))
+        GroupBuyReminderGate.notifyCreated(
+            GroupBuyCaptureOutcome.AutoPromoted(listOf(lunch)), preferences, reminderPort, "retry", clock.nowEpochMillis(),
+        )
+        assertThat(reminderPort.notified).isEmpty()
+        repeat(5) { index ->
+            GroupBuyReminderGate.notifyCreated(
+                GroupBuyCaptureOutcome.AutoPromoted(listOf(lunch), createdCount = if (index == 0) 1 else 0),
+                preferences, reminderPort, nowMillis = clock.nowEpochMillis(),
+            )
+        }
+        assertThat(reminderPort.notified.single().activityIds).containsExactly(lunch.id)
+        val batch = GroupBuyCaptureOutcome.AutoPromoted(
+            listOf(lunch, dinner), createdCount = 1, createdActivityIds = setOf(dinner.id),
+        )
+        repeat(2) {
+            GroupBuyReminderGate.notifyCreated(batch, preferences, reminderPort, nowMillis = clock.nowEpochMillis())
+        }
+        assertThat(reminderPort.notified.map { it.activityIds }).containsExactly(listOf(lunch.id), listOf(dinner.id))
+    }
+
+    @Test
+    fun queuedBucketUsesCurrentSelectionAndDoesNotRepeatCutoff() = runTest {
+        val first = activity(merchant("甲").merchant.id, null, at(12, 0))
+        val second = activity(merchant("乙").merchant.id, null, at(12, 2))
+        preferences.setCutoffSoonReminderScope(MerchantReminderScope.ALL_MERCHANTS, emptySet())
+        scheduler.rescheduleAll()
+        val queued = reminderPort.scheduledFor(first.id).single().message.id
+        preferences.setCutoffSoonReminderScope(MerchantReminderScope.SELECTED_MERCHANTS, emptySet())
+        assertThat(trigger.onAlarm(queued)).isEqualTo(GroupBuyReminderTrigger.Result.Dismissed)
+        preferences.setCutoffSoonReminderScope(MerchantReminderScope.SELECTED_MERCHANTS, setOf(second.merchantId))
+        trigger.onAlarm(queued)
+        val other = reminderPort.scheduledFor(second.id).single().message.id
+        assertThat(trigger.onAlarm(other)).isEqualTo(GroupBuyReminderTrigger.Result.Dismissed)
+        assertThat(reminderPort.notified.single().activityIds).containsExactly(second.id)
+    }
+
+    @Test
+    fun queuedAlarmReadsMasterAtSendTimeAndLaterAlarmsStillFire() = runTest {
+        preferences.setCutoffSoonReminderScope(MerchantReminderScope.ALL_MERCHANTS, emptySet())
+        val merchantId = merchant("午餐群").merchant.id
+        val first = activity(merchantId, openAt = null, cutoffAt = at(12, 0))
+        val later = activity(merchantId, openAt = null, cutoffAt = at(13, 0))
+        scheduler.rescheduleAll()
+        val queued = reminderPort.scheduledFor(first.id).single().message.id
+        val future = reminderPort.scheduledFor(later.id).single().message.id
+
+        preferences.setGroupBuyRemindersMasterEnabled(false)
+        assertThat(trigger.onAlarm(queued)).isEqualTo(GroupBuyReminderTrigger.Result.Dismissed)
+        assertThat(reminderPort.notified).isEmpty()
+
+        preferences.setGroupBuyRemindersMasterEnabled(true)
+        assertThat(trigger.onAlarm(future)).isInstanceOf(GroupBuyReminderTrigger.Result.Notified::class.java)
+        assertThat(reminderPort.notified.single().activityIds).containsExactly(later.id)
     }
 
     @Test
@@ -422,6 +542,7 @@ class GroupBuyReminderSchedulerTest {
 
     @Test
     fun trigger_mergesSameFiveMinuteBucketIntoOneSummaryOrderedByUrgency() = runTest {
+        preferences.setCutoffSoonReminderScope(MerchantReminderScope.ALL_MERCHANTS, emptySet())
         val m = merchant("甜品商家A")
         // 截单 12:00 与 12:03，提前 10 分钟 → 触发 11:50 / 11:53，落在同一 5 分钟桶（11:50 起）。
         val earlier = activity(m.merchant.id, openAt = null, cutoffAt = at(12, 0), summary = "A 套餐")
@@ -446,6 +567,7 @@ class GroupBuyReminderSchedulerTest {
 
     @Test
     fun trigger_firesEvenWhenAlarmArrivesJustAfterTriggerTime() = runTest {
+        preferences.setCutoffSoonReminderScope(MerchantReminderScope.ALL_MERCHANTS, emptySet())
         val m = merchant("甜品商家A")
         // 12:00 截单、提前 10 分钟 → 11:50 触发；系统闹钟常在 11:50 之后几百毫秒才送达。
         val target = activity(m.merchant.id, openAt = null, cutoffAt = at(12, 0), summary = "A 套餐")
@@ -463,6 +585,7 @@ class GroupBuyReminderSchedulerTest {
 
     @Test
     fun trigger_dismissedActivityPostsNoSummary() = runTest {
+        preferences.setCutoffSoonReminderScope(MerchantReminderScope.ALL_MERCHANTS, emptySet())
         val m = merchant("甜品商家A")
         val target = activity(
             m.merchant.id, openAt = at(12, 0), cutoffAt = at(12, 30),

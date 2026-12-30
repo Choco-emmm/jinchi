@@ -1,6 +1,17 @@
 package com.campuseats.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Badge
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import com.campuseats.storage.MerchantProfile
+import com.campuseats.storage.DeliveryReminderKind
+import com.campuseats.storage.DeliveryReminderOverride
+import com.campuseats.storage.UserPreferences
+import com.campuseats.storage.MerchantReminderScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,12 +53,14 @@ import com.campuseats.ui.components.JinchiSectionCard
 import com.campuseats.ui.pricecheck.PriceCheckPlanListContent
 
 /**
- * 「定时与提醒」设置页：统一承接每日临期汇总通知、每日定时生成 AI 采购建议与查价计划。
- * 三类设置项均从通知捕获设置页迁出；本页只做动作分发，不直接调度闹钟。
+ * 「定时与提醒」统一管理团餐提醒、临期汇总、采购建议与查价计划。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScheduleReminderSettingsScreen(
+    groupBuyRemindersMasterEnabled: Boolean,
+    onToggleGroupBuyReminders: (Boolean) -> Unit,
+    needsReminderPermission: Boolean,
     expirySummaryEnabled: Boolean,
     expirySummaryHour: Int,
     expirySummaryMinute: Int,
@@ -65,6 +78,19 @@ fun ScheduleReminderSettingsScreen(
     onOpenPlan: (PriceCheckPlan) -> Unit,
     onTogglePlan: (PriceCheckPlan, Boolean) -> Unit,
     onBack: () -> Unit,
+    merchants: List<MerchantProfile> = emptyList(),
+    deliveryPreferences: UserPreferences = UserPreferences(),
+    onTogglePersonalMention: (Boolean) -> Unit = {},
+    onDeliveryToggle: (DeliveryReminderKind, Boolean) -> Unit = { _, _ -> },
+    onDeliveryOverride: (String, DeliveryReminderKind, DeliveryReminderOverride) -> Unit = { _, _, _ -> },
+    openScope: String = "OFF",
+    openIds: Set<String> = emptySet(),
+    cutoffScope: String = "OFF",
+    cutoffIds: Set<String> = emptySet(),
+    onOpenScope: (MerchantReminderScope, Set<String>) -> Unit = { _, _ -> },
+    onCutoffScope: (MerchantReminderScope, Set<String>) -> Unit = { _, _ -> },
+    captureAlertsEnabled: Boolean = true,
+    onToggleCaptureAlerts: (Boolean) -> Unit = {},
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -91,16 +117,47 @@ fun ScheduleReminderSettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            SettingsCard(title = "团餐配送提醒") {
-                val context = androidx.compose.ui.platform.LocalContext.current
-                val alerts = remember(context) { com.campuseats.delivery.DeliveryAlertPreferences(context) }
-                var enabled by remember(alerts) { mutableStateOf(alerts.twoStage) }
+            SettingsCard(title = "团餐提醒总开关") {
                 PreferenceToggleRow(
-                    description = "将到和送达各提醒一次。关闭时仅在明确送达我的取餐点时提醒。",
-                    checked = enabled,
-                    onToggle = { enabled = it; alerts.twoStage = it },
-                    switchTag = "delivery_two_stage_switch",
+                    description = "关闭后，今吃只暂停发送团餐提醒。微信静音设置不变，消息捕获照常运行，仍可在应用内查看团餐和配送进度。",
+                    checked = groupBuyRemindersMasterEnabled,
+                    onToggle = onToggleGroupBuyReminders,
+                    switchTag = "group_buy_reminders_master_switch",
                 )
+                PreferenceToggleRow(
+                    description = "收到开团时显示横幅",
+                    checked = captureAlertsEnabled,
+                    onToggle = onToggleCaptureAlerts,
+                    switchTag = "capture_alerts_switch",
+                )
+                PreferenceToggleRow(
+                    description = "有人单独 @ 我时提醒",
+                    checked = deliveryPreferences.personalMentionReminderEnabled,
+                    onToggle = onTogglePersonalMention,
+                    switchTag = "personal_mention_reminder_switch",
+                )
+                if (needsReminderPermission) {
+                    Text(
+                        "系统通知权限未开启，今吃无法发送提醒。可在系统设置中允许通知。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            MerchantReminderCard("新开团提醒", merchants, openScope, openIds, onOpenScope)
+            MerchantReminderCard("即将截单提醒", merchants, cutoffScope, cutoffIds, onCutoffScope)
+            SettingsCard(title = "团餐配送提醒") {
+                DeliveryReminderKind.entries.forEach { kind ->
+                    PreferenceToggleRow(
+                        description = kind.label,
+                        checked = deliveryPreferences.deliveryEnabled(kind),
+                        onToggle = { onDeliveryToggle(kind, it) },
+                        switchTag = "delivery_${kind.name.lowercase()}_switch",
+                    )
+                }
+                if (merchants.isNotEmpty()) {
+                    DeliveryMerchantSettings(merchants, deliveryPreferences, onDeliveryOverride)
+                }
             }
             ExpirySummaryCard(
                 enabled = expirySummaryEnabled,
@@ -293,6 +350,121 @@ private fun AdviceAutoGenerateCard(
                     onCheckedChange = onToggleNotify,
                     modifier = Modifier.testTag("advice_notify_switch"),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MerchantReminderCard(
+    title: String,
+    merchants: List<MerchantProfile>,
+    scope: String,
+    ids: Set<String>,
+    onChange: (MerchantReminderScope, Set<String>) -> Unit,
+) {
+    var picking by remember { mutableStateOf(false) }
+    SettingsCard(title) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            MerchantReminderScope.entries.forEach { option ->
+                val label = when (option) {
+                    MerchantReminderScope.OFF -> "不提醒"
+                    MerchantReminderScope.ALL_MERCHANTS -> "全部商家"
+                    MerchantReminderScope.SELECTED_MERCHANTS -> "指定商家"
+                }
+                FilterChip(
+                    selected = scope == option.name,
+                    onClick = {
+                        if (option == MerchantReminderScope.SELECTED_MERCHANTS) picking = true
+                        else onChange(option, ids)
+                    },
+                    label = { Text(label) },
+                    modifier = Modifier.testTag("$title-$label"),
+                )
+            }
+        }
+        if (scope == MerchantReminderScope.SELECTED_MERCHANTS.name) {
+            TextButton(onClick = { picking = true }) {
+                Text(if (ids.isEmpty()) "未选择商家，暂不提醒" else "已选 ${ids.size} 家，点击修改")
+            }
+        }
+    }
+    if (!picking) return
+    var query by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf(ids) }
+    val visible = merchants.map { it.merchant }.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    AlertDialog(
+        onDismissRequest = { picking = false },
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("搜索商家") },
+                    singleLine = true,
+                    modifier = Modifier.testTag("reminder_search"),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Badge { Text("已选 ${selected.size} 家") }
+                    TextButton(onClick = { selected = selected + visible.map { it.id } }) { Text("全选") }
+                    TextButton(onClick = { selected = emptySet() }) { Text("清空") }
+                }
+                if (visible.isEmpty()) Text("没有匹配的商家")
+                visible.forEach { merchant ->
+                    val checked = merchant.id in selected
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked) {
+                            selected = if (it) selected + merchant.id else selected - merchant.id
+                        },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked, onCheckedChange = null)
+                        Text(merchant.name, Modifier.padding(start = 12.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onChange(MerchantReminderScope.SELECTED_MERCHANTS, selected)
+                picking = false
+            }) { Text("确定") }
+        },
+        dismissButton = { TextButton(onClick = { picking = false }) { Text("取消") } },
+    )
+}
+
+@Composable
+private fun DeliveryMerchantSettings(
+    merchants: List<MerchantProfile>,
+    preferences: UserPreferences,
+    onChange: (String, DeliveryReminderKind, DeliveryReminderOverride) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    TextButton(onClick = { expanded = !expanded }) {
+        Text(if (expanded) "收起商家设置" else "按商家设置配送提醒")
+    }
+    if (!expanded) return
+    merchants.forEach { profile ->
+        val merchant = profile.merchant
+        Text(merchant.name, style = MaterialTheme.typography.titleSmall)
+        DeliveryReminderKind.entries.forEach { kind ->
+            Text(kind.label, style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                DeliveryReminderOverride.entries.forEach { mode ->
+                    val label = when (mode) {
+                        DeliveryReminderOverride.FOLLOW_DEFAULT -> "跟随默认"
+                        DeliveryReminderOverride.ON -> "提醒"
+                        DeliveryReminderOverride.OFF -> "不提醒"
+                    }
+                    FilterChip(
+                        selected = preferences.deliveryOverride(kind, merchant.id) == mode,
+                        onClick = { onChange(merchant.id, kind, mode) },
+                        label = { Text(label) },
+                        modifier = Modifier.testTag("delivery_${merchant.id}_${kind.name}_${mode.name}"),
+                    )
+                }
             }
         }
     }

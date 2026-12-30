@@ -98,6 +98,17 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.time.LocalDate
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.withContext
+
+// 通知入口统一按商家偏好发送新场次，避免捕获层再弹一次。其他手动捕获入口仍沿用原行为。
+private object ManagedOpenReminder : CoroutineContext.Element, CoroutineContext.Key<ManagedOpenReminder> {
+    override val key: CoroutineContext.Key<*> get() = this
+}
+
+internal suspend fun <T> withManagedOpenReminder(block: suspend () -> T): T =
+    withContext(ManagedOpenReminder) { block() }
 
 /**
  * 自动捕获编排结果。
@@ -113,6 +124,9 @@ sealed interface GroupBuyCaptureOutcome {
         val hit: KeywordHit? = null,
         /** activities 包括更新和重复转发；新增数只取仓储事务实际插入的场次。 */
         val createdCount: Int = activities.size,
+        val createdActivityIds: Set<String> = if (createdCount == activities.size) {
+            activities.mapTo(mutableSetOf()) { it.id }
+        } else emptySet(),
     ) : GroupBuyCaptureOutcome {
         val auditLabel get() = if (createdCount == 0) "ExistingActivity" else "AutoPromoted"
         override val auditOutcome: String get() = auditLabel
@@ -790,6 +804,7 @@ class GroupBuyCaptureService(
                 leadRepository.markAutoCaptured(activity)
                 if (write.created) notifyAlert(
                     sourceKey = sourceKey,
+                    newActivity = true,
                     title = "预告捕获 · ${target.profile.merchant.name}",
                     body = activity.summary.ifBlank { "已登记正式预告，到点可订" },
                     activityId = activity.id,
@@ -865,6 +880,7 @@ class GroupBuyCaptureService(
                 if (newActivities.isNotEmpty()) {
                     notifyAlert(
                         sourceKey = sourceKey,
+                        newActivity = true,
                         title = "开团捕获 · ${target.profile.merchant.name}",
                         body = activitySummary(newActivities),
                         activityId = newActivities.first().id,
@@ -873,6 +889,7 @@ class GroupBuyCaptureService(
                 return GroupBuyCaptureOutcome.AutoPromoted(
                     activities = activities,
                     createdCount = newActivities.size,
+                    createdActivityIds = newActivities.mapTo(mutableSetOf()) { it.id },
                     reason = activityReason(target, evidence) + hitClue(openHit),
                     hit = evidence.openKeywordHit ?: result.matchedHit,
                 )
@@ -992,7 +1009,7 @@ class GroupBuyCaptureService(
 
     // 同场连续消息共享活动回指，只有第一条记为新增，避免每条都计一次。
     private fun GroupBuyCaptureOutcome.forMessage(index: Int): GroupBuyCaptureOutcome =
-        if (index > 0 && this is GroupBuyCaptureOutcome.AutoPromoted) copy(createdCount = 0) else this
+        if (index > 0 && this is GroupBuyCaptureOutcome.AutoPromoted) copy(createdCount = 0, createdActivityIds = emptySet()) else this
 
     private fun receiptClock(receivedAt: Long) = object : Clock {
         override fun nowEpochMillis() = receivedAt
@@ -1013,7 +1030,7 @@ class GroupBuyCaptureService(
         val results = mutableMapOf<String, GroupBuyCaptureOutcome>()
         val failed = mutableSetOf<String>()
         val landed = mutableListOf<GroupBuyActivity>()
-        var created = 0
+        val created = mutableSetOf<String>()
         for ((date, messages) in groups) {
             if (date == null) {
                 // 未标明场次的同批补充不归给任何一场。
@@ -1034,13 +1051,13 @@ class GroupBuyCaptureService(
             messages.forEachIndexed { index, message -> results[message.id] = outcome.forMessage(index) }
             if (outcome is GroupBuyCaptureOutcome.AutoPromoted) {
                 landed += outcome.activities
-                created += outcome.createdCount
+                created += outcome.createdActivityIds
             }
         }
         val primary = if (landed.isEmpty()) {
             results.values.firstOrNull { it != GroupBuyCaptureOutcome.Ignored } ?: GroupBuyCaptureOutcome.Ignored
         } else {
-            GroupBuyCaptureOutcome.AutoPromoted(landed.distinctBy { it.id }, createdCount = created)
+            GroupBuyCaptureOutcome.AutoPromoted(landed.distinctBy { it.id }, createdCount = created.size, createdActivityIds = created)
         }
         return HostedBatchResult(primary, results, failed)
     }
@@ -1590,7 +1607,7 @@ class GroupBuyCaptureService(
             }.distinct().singleOrNull()
         } else null
         val landed = linkedMapOf<String, GroupBuyActivity>()
-        var createdCount = 0
+        val createdIds = mutableSetOf<String>()
         val closed = mutableListOf<GroupBuyActivity>()
         val appliedTargets = mutableSetOf<String>()
 
@@ -1704,9 +1721,10 @@ class GroupBuyCaptureService(
                     }
                     leadRepository.markAutoCaptured(activity)
                     if (write.created) {
-                        createdCount++
+                        createdIds += activity.id
                         notifyAlert(
                             sourceKey = sourceKey,
+                            newActivity = true,
                             title = "开团捕获 · ${profile.merchant.name}",
                             body = activity.summary.ifBlank { "已登记开团活动" },
                             activityId = activity.id,
@@ -1718,7 +1736,7 @@ class GroupBuyCaptureService(
             }
         }
         return when {
-            landed.isNotEmpty() -> GroupBuyCaptureOutcome.AutoPromoted(landed.values.toList(), createdCount = createdCount)
+            landed.isNotEmpty() -> GroupBuyCaptureOutcome.AutoPromoted(landed.values.toList(), createdCount = createdIds.size, createdActivityIds = createdIds)
             closed.isNotEmpty() -> GroupBuyCaptureOutcome.ClosedExisting(closed)
             else -> GroupBuyCaptureOutcome.Ignored
         }
@@ -2103,6 +2121,7 @@ class GroupBuyCaptureService(
         leadRepository.markAutoCaptured(activity)
         notifyAlert(
             sourceKey = sourceKey,
+            newActivity = true,
             title = "截单预告 · ${merchant.name}",
             body = activity.summary.ifBlank { "截单时间待核实，保留原文" },
             activityId = activity.id,
@@ -2162,7 +2181,14 @@ class GroupBuyCaptureService(
         )
     }
 
-    private suspend fun notifyAlert(sourceKey: String?, title: String, body: String, activityId: String?) {
+    private suspend fun notifyAlert(
+        sourceKey: String?,
+        title: String,
+        body: String,
+        activityId: String?,
+        newActivity: Boolean = false,
+    ) {
+        if (newActivity && coroutineContext[ManagedOpenReminder] != null) return
         if (!alertsEnabled()) return
         val key = sourceKey?.takeIf { it.isNotBlank() } ?: DEFAULT_ALERT_KEY
         val now = clock.nowEpochMillis()

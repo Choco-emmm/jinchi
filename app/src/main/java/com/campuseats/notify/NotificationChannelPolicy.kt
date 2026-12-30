@@ -7,7 +7,7 @@ import com.campuseats.parser.OrderStatusTemplate
 import com.campuseats.storage.ChannelPlatform
 import java.text.Normalizer
 
-/** 渠道拒绝原因；每条都只做静默丢弃，绝不清除用户系统通知。 */
+/** 渠道拒绝原因；拒绝捕获不影响用户独立设置的整群屏蔽。 */
 enum class RejectReason {
     /** 非已收录的监听平台。 */
     UNKNOWN_PACKAGE,
@@ -198,7 +198,7 @@ class NotificationChannelPolicy {
         const val MEITUAN_PACKAGE = PlatformPackages.MEITUAN
         const val TAOBAO_PACKAGE = PlatformPackages.TAOBAO
 
-        private const val WECHAT_SERVICE_NOTICE_TITLE = "服务通知"
+        internal const val WECHAT_SERVICE_NOTICE_TITLE = "服务通知"
 
         private val FULFILLMENT_KEYWORDS = OrderStatusKeywords.FULFILLMENT
         private val LOGISTICS_KEYWORDS = OrderStatusKeywords.LOGISTICS

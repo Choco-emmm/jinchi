@@ -128,11 +128,16 @@ class NotificationInboxEnqueueOrchestratorTest {
             inboxEnqueuer = enqueuer,
         )
 
-        val result = orchestrator.handle(snap("甜品商家A：明天 11:40 开团下单", id = 1))
+        val snapshot = snap("甜品商家A：明天 11:40 开团下单", id = 1)
+            .copy(isGroupSummary = true, systemPostTimeMillis = 123L, listenerSession = 7L)
+        val result = orchestrator.handle(snapshot)
 
         // 入队一条，载荷携带来源键与正文。
         assertThat(enqueuer.requests).hasSize(1)
         val request = enqueuer.requests.single()
+        assertThat(request.postTimeMillis).isEqualTo(123L)
+        assertThat(request.listenerSession).isEqualTo(7L)
+        assertThat(request.isGroupSummary).isTrue()
         assertThat(request.sourceKey).isEqualTo("甜品团")
         assertThat(request.text).contains("11:40 开团下单")
         assertThat(request.epochMillis).isEqualTo(clock.nowEpochMillis())

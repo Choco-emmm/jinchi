@@ -35,10 +35,24 @@ data class CaptureAuditLogEntity(
     /** 命中词来源词表：GLOBAL / GROUP。 */
     val hitOrigin: String? = null,
     val createdAtEpochMillis: Long,
+    val dismissStatus: String? = null,
+    val notificationInstanceId: String? = null,
 )
 
 @Dao
 interface CaptureAuditLogDao {
+
+    @Query(
+        "UPDATE capture_audit_logs SET dismissStatus = :status, cleaned = (:cleaned AND :status = 'CONFIRMED') " +
+            "WHERE notificationInstanceId = :instanceId AND dismissStatus = 'REQUESTED'"
+    )
+    suspend fun updateDismissStatusByInstance(instanceId: String, status: String, cleaned: Boolean)
+
+    @Query(
+        "UPDATE capture_audit_logs SET dismissStatus = 'UNCONFIRMED', cleaned = 0 " +
+            "WHERE dismissStatus = 'REQUESTED' AND createdAtEpochMillis < :before"
+    )
+    suspend fun expireDismissRequests(before: Long)
 
     @Query("SELECT * FROM capture_audit_logs WHERE activityId = :activityId AND outcome = 'AutoPromoted' ORDER BY createdAtEpochMillis DESC, rowid DESC LIMIT 1")
     suspend fun findLatestByActivityId(activityId: String): CaptureAuditLogEntity?
@@ -48,6 +62,16 @@ interface CaptureAuditLogDao {
 
     @Query("SELECT * FROM capture_audit_logs ORDER BY createdAtEpochMillis DESC")
     suspend fun getAll(): List<CaptureAuditLogEntity>
+
+    // 只补解析结果，保留异步确认状态，也不重建已清空的记录。
+    @Query(
+        "UPDATE capture_audit_logs SET outcome = :outcome, leadId = :leadId, activityId = :activityId, " +
+            "rejectReason = :reason, hitKeyword = :keyword, hitOrigin = :origin WHERE id = :id"
+    )
+    suspend fun completeInboxAudit(
+        id: String, outcome: String, leadId: String?, activityId: String?,
+        reason: String?, keyword: String?, origin: String?,
+    ): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: CaptureAuditLogEntity)

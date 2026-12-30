@@ -2,13 +2,14 @@ package com.campuseats.notify
 
 import com.campuseats.capture.GroupBuyCaptureOutcome
 import com.campuseats.delivery.DeliveryTrackingService
-import com.campuseats.parser.ParseMode
+import com.campuseats.capture.withManagedOpenReminder
+import com.campuseats.core.Clock
+import com.campuseats.core.SystemClock
+import com.campuseats.reminder.GroupBuyReminderGate
 import com.campuseats.reminder.GroupBuyReminderPort
 import com.campuseats.reminder.NoOpGroupBuyReminderPort
-import com.campuseats.storage.BoundSourceMatch
 import com.campuseats.storage.CaptureAuditLogRepository
 import com.campuseats.storage.InboxEnqueueRequest
-import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.takeout.NoOpTakeoutDiagnosticRecorder
@@ -32,8 +33,7 @@ data class NotificationHandleResult(
  * 1. 非目标应用、用户屏蔽来源与不可监听渠道直接静默丢弃，不留任何日志；
  * 2. 命中开团 / 接龙 / 截单特征的消息才落「捕获线索」，普通私聊连同正文一起丢弃；
  * 3. 健康卡只存通知时间、来源 App、正文长度与存在性标志，标题 / 正文 / 群名不落盘；
- * 4. 仅在用户开启托管、确认绑定且成功保存后，才按逐群档位收起被捕获的那一条通知；
- *    私聊、合并、未知来源、模糊取餐消息、保存失败或通知已替换一律保留原通知。
+ * 4. 已绑定群可独立屏蔽原通知，默认仍按托管设置在捕获成功后精确收起。
  */
 class NotificationCaptureOrchestrator(
     private val sink: NotificationCaptureSink,
@@ -45,9 +45,9 @@ class NotificationCaptureOrchestrator(
     /** 持久化收件箱入队接缝；注入后采集段只入队并释放唤醒锁，不等网络 / 模型响应。 */
     private val inboxEnqueuer: NotificationInboxEnqueuer? = null,
     /** 绑定来源解析接缝：用于确认「已绑定且启用」的群；未注入时不收起任何通知。 */
-    private val watchSources: WatchSourceRepository? = null,
+    watchSources: WatchSourceRepository? = null,
     /** 系统通知收起端口；默认不可用，原通知保留。 */
-    private val dismissPort: NotificationDismissPort = NoOpNotificationDismissPort,
+    dismissPort: NotificationDismissPort = NoOpNotificationDismissPort,
     /** 外卖待办编排；注入后美团等平台通知走独立授权链路，不入群团餐收件箱。 */
     private val takeoutService: TakeoutOrderService? = null,
     /** Debug 专属外卖脱敏诊断采样端口；正式版固定为空实现。 */
@@ -56,6 +56,7 @@ class NotificationCaptureOrchestrator(
     private val deliveryTrackingService: DeliveryTrackingService? = null,
     /** 到餐提醒接缝；命中本人点位将到 / 已到证据时即时通知本人。 */
     private val groupBuyReminderPort: GroupBuyReminderPort = NoOpGroupBuyReminderPort,
+    private val clock: Clock = SystemClock(),
 ) {
 
     /**
@@ -63,6 +64,9 @@ class NotificationCaptureOrchestrator(
      * 同一口径；不含标题 / 正文 / 群名，仅供诊断过滤效果。
      */
     private val filteredNoiseByPackage = mutableMapOf<String, Int>()
+
+    private val mentions = PersonalMentionNotifier(preferences, watchSources, groupBuyReminderPort)
+    private val collapseCoordinator = NotificationCollapseCoordinator(preferences, watchSources, dismissPort)
 
     suspend fun handle(snapshot: NotificationSnapshot): NotificationHandleResult {
         wakeLockPort.acquire(WAKE_LOCK_TIMEOUT_MILLIS)
@@ -81,7 +85,53 @@ class NotificationCaptureOrchestrator(
         val decision = policy.decide(snapshot, notificationPolicy)
 
         val accepted = decision as? ChannelDecision.Accepted
+        // 已接受的队列消息由入队端处理，渠道过滤掉的群消息仍遵循用户的整群屏蔽。
+        val target = NotificationDismissRequest(
+            snapshot.packageName, snapshot.key, snapshot.tag, snapshot.id,
+            snapshot.systemPostTimeMillis ?: snapshot.postTimeMillis, snapshot.listenerSession,
+            conversationEvidence = WechatFoldedEvidenceEvaluator.capture(snapshot),
+        )
+        val title = snapshot.title?.trim().orEmpty()
+        val rejection = (decision as? ChannelDecision.Rejected)?.reason
+        val statusNotice = rejection == RejectReason.FULFILLMENT_NOTICE || rejection == RejectReason.ORDER_STATUS_NOTICE
+        val filteredMessage = statusNotice || rejection == RejectReason.IGNORED_SOURCE
+        val filteredGroup = statusNotice && snapshot.packageName == NotificationChannelPolicy.WECHAT_PACKAGE &&
+            title.isNotBlank() && title != NotificationChannelPolicy.WECHAT_SERVICE_NOTICE_TITLE &&
+            notificationPolicy.ignoredSources.none { policy.normalize(it) == policy.normalize(title) }
+        if (!snapshot.isGroupSummary && (accepted?.source == NotifySource.WECHAT_GROUP || filteredGroup)) {
+            val compact = snapshot.text.orEmpty()
+            val evidence = when {
+                compact.isBlank() -> snapshot.expandedText.orEmpty()
+                "[有人@我]" in compact -> policy.stripFoldedPrefix(compact)
+                else -> policy.stripFoldedPrefix(snapshot.resolvableBody)
+            }
+            mentions.onMessage(
+                accepted?.sourceKey ?: title, evidence, policy.isFolded(snapshot), snapshot.key,
+                snapshot.systemPostTimeMillis ?: snapshot.postTimeMillis,
+            )
+        }
+        val entryResult = if (title != NotificationChannelPolicy.WECHAT_SERVICE_NOTICE_TITLE &&
+            (filteredMessage || (accepted?.source == NotifySource.WECHAT_GROUP && inboxEnqueuer == null))
+        ) {
+            collapseCoordinator.maybeCollapseMutedEntry(title, target, policy.isFolded(snapshot), snapshot.isGroupSummary)
+        } else null
+        if (entryResult?.repeated == true) return NotificationHandleResult(decision, null)
+        val entryAttempt = entryResult?.collapse?.first
+        suspend fun recordIgnoredDismissal() {
+            val attempt = entryAttempt ?: return
+            if (attempt.status != DismissStatus.CONFIRMED && attempt.status != DismissStatus.REQUESTED) return
+            auditRepository.record(
+                sourceName = NotifySource.WECHAT_GROUP.name,
+                channelId = snapshot.channelId,
+                title = title,
+                bodyPreview = policy.stripFoldedPrefix(snapshot.resolvableBody),
+                outcome = "Ignored",
+                cleaned = false,
+                dismissAttempt = attempt,
+            )
+        }
         if (accepted == null) {
+            recordIgnoredDismissal()
             recordFilteredNoise(snapshot.packageName)
             return NotificationHandleResult(decision, outcome = null)
         }
@@ -97,6 +147,7 @@ class NotificationCaptureOrchestrator(
         // 解析入库只取通知正文，避免会话名污染候选商家名提取。
         // 扩展长文本更完整时优先采用，避免折叠摘要截断完整开团详情。
         val bodyText = policy.stripFoldedPrefix(snapshot.resolvableBody)
+        val folded = policy.isFolded(snapshot)
         inboxEnqueuer?.let { enqueuer ->
             // 两段式管线采集段：白名单判定通过后毫秒级入队，立即释放唤醒锁；
             // 解析入库由消费段调度完成，本路径不等待网络或大模型响应。
@@ -109,10 +160,14 @@ class NotificationCaptureOrchestrator(
                         epochMillis = snapshot.postTimeMillis,
                         channelTarget = accepted.channelTarget,
                         notificationPackage = snapshot.packageName,
-                        notificationKey = snapshot.key,
+                        notificationKey = snapshot.key.takeIf { accepted.source == NotifySource.WECHAT_GROUP },
                         notificationTag = snapshot.tag,
                         notificationId = snapshot.id,
-                        isFolded = policy.isFolded(snapshot),
+                        isFolded = folded,
+                        isGroupSummary = snapshot.isGroupSummary,
+                        postTimeMillis = snapshot.systemPostTimeMillis ?: snapshot.postTimeMillis,
+                        listenerSession = snapshot.listenerSession,
+                        conversationEvidence = target.conversationEvidence,
                     )
                 )
             } catch (c: CancellationException) {
@@ -135,38 +190,42 @@ class NotificationCaptureOrchestrator(
             return NotificationHandleResult(decision, outcome = null)
         }
         val outcome = try {
-            sink.ingestNotification(
-                groupKey = accepted.sourceKey,
-                messageId = snapshot.key,
-                text = bodyText,
-                epochMillis = snapshot.postTimeMillis,
-                channelTarget = accepted.channelTarget,
-            )
+            withManagedOpenReminder {
+                sink.ingestNotification(
+                    groupKey = accepted.sourceKey,
+                    messageId = snapshot.key,
+                    text = bodyText,
+                    epochMillis = snapshot.postTimeMillis,
+                    channelTarget = accepted.channelTarget,
+                )
+            }
         } catch (c: CancellationException) {
             throw c
         } catch (t: Throwable) {
-            // 写库 / 解析异常：只留失败标记，不落正文，也不触碰系统通知。
+            // 解析异常仅为已跟踪的收起操作保留脱敏摘要。
             runCatching {
                 auditRepository.record(
                     sourceName = accepted.source.name,
                     channelId = snapshot.channelId,
                     title = accepted.sourceKey,
-                    bodyPreview = null,
+                    bodyPreview = bodyText.takeIf { entryAttempt != null },
                     outcome = FAILED_OUTCOME,
                     cleaned = false,
+                    dismissAttempt = entryResult?.collapse?.first,
                     rejectReason = t.message,
                 )
             }
             return NotificationHandleResult(decision, outcome = null)
         }
 
-        // 未命中开团 / 接龙 / 截单特征：静默丢弃，不写线索也不写捕获日志。
+        // 普通聊天仅在有收起操作时记录。
         if (outcome == GroupBuyCaptureOutcome.Ignored) {
+            recordIgnoredDismissal()
             recordFilteredNoise(snapshot.packageName)
             return NotificationHandleResult(decision, outcome)
         }
         // 纯履约到货 / 存柜通知：忽略且不新建活动；B30 另归到本场已跟团活动记配送进展，
-        // 命中本人点位将到 / 已到才提醒，其余形态保留原通知，不收起、不猜测图内地点。
+        // 命中本人点位将到 / 已到才提醒，不猜测图内地点。
         if (outcome == GroupBuyCaptureOutcome.FulfillmentIgnored) {
             val deliveryFailure = recordDeliveryProgress(
                 accepted.sourceKey, bodyText, snapshot.postTimeMillis,
@@ -175,9 +234,10 @@ class NotificationCaptureOrchestrator(
                 sourceName = accepted.source.name,
                 channelId = snapshot.channelId,
                 title = accepted.sourceKey,
-                bodyPreview = snapshot.text,
+                bodyPreview = if (entryAttempt != null) bodyText else snapshot.text,
                 outcome = "Ignored",
                 cleaned = false,
+                dismissAttempt = entryResult?.collapse?.first,
                 rejectReason = if (deliveryFailure == null) {
                     "纯履约到货 / 存柜通知"
                 } else {
@@ -187,31 +247,19 @@ class NotificationCaptureOrchestrator(
             return NotificationHandleResult(decision, outcome)
         }
 
-        // 托管收起判定：仅在开启、未暂停、档位为自动收起、未合并、识别确定且确认绑定时执行；
-        // 收起前再次按通知键 / 包名 / 实例 id 精确匹配，通知已替换或端口不可用则保留原通知。
-        val collapse = evaluateCollapse(snapshot, accepted, outcome, notificationPolicy.hosting, prefs)
-        var collapsed = false
-        val collapseReason: String? = when (collapse) {
-            is CollapsePlan.Collapse -> {
-                val request = NotificationDismissRequest(
-                    packageName = snapshot.packageName,
-                    key = snapshot.key,
-                    tag = snapshot.tag,
-                    id = snapshot.id,
-                )
-                when (dismissPort.dismiss(request)) {
-                    DismissOutcome.DISMISSED -> {
-                        collapsed = true
-                        "已收起同一条通知"
-                    }
-                    DismissOutcome.NOT_PRESENT -> "通知已替换或不存在，保留原通知"
-                    DismissOutcome.UNAVAILABLE -> "收起端口不可用，保留原通知"
-                }
-            }
-            is CollapsePlan.Skip -> null
+        val (attempt, collapseReason) = if (accepted.source == NotifySource.WECHAT_GROUP) {
+            entryResult?.collapse ?: collapseCoordinator.maybeCollapse(
+                accepted.sourceKey, outcome,
+                target,
+                isFolded = policy.isFolded(snapshot),
+                isGroupSummary = snapshot.isGroupSummary,
+            )
+        } else {
+            null to null
         }
 
         if (outcome is GroupBuyCaptureOutcome.AutoPromoted && outcome.createdCount > 0) {
+            GroupBuyReminderGate.notifyCreated(outcome, preferences, groupBuyReminderPort, nowMillis = clock.nowEpochMillis())
             outcome.activities.firstOrNull()?.id?.let { firstId ->
                 runCatching { preferences.recordFirstCapturedGroupBuyActivity(firstId) }
             }
@@ -233,9 +281,10 @@ class NotificationCaptureOrchestrator(
             sourceName = accepted.source.name,
             channelId = snapshot.channelId,
             title = accepted.sourceKey,
-            bodyPreview = snapshot.text,
+            bodyPreview = if (attempt != null) bodyText else snapshot.text,
             outcome = outcome.auditOutcome,
-            cleaned = collapsed,
+            cleaned = false,
+            dismissAttempt = attempt,
             leadId = leadId,
             activityId = activityId,
             rejectReason = collapseReason,
@@ -257,49 +306,6 @@ class NotificationCaptureOrchestrator(
         epochMillis: Long,
     ): String? {
         return deliveryTrackingService?.recordMessage(sourceKey, bodyText, epochMillis, groupBuyReminderPort)
-    }
-
-    /** 收起计划：[CollapsePlan.Collapse] 满足全部安全条件；[CollapsePlan.Skip] 携带保留原因。 */
-    private sealed interface CollapsePlan {
-        data object Collapse : CollapsePlan
-        data class Skip(val reason: String) : CollapsePlan
-    }
-
-    private suspend fun evaluateCollapse(
-        snapshot: NotificationSnapshot,
-        accepted: ChannelDecision.Accepted,
-        outcome: GroupBuyCaptureOutcome,
-        hosting: NotificationHostingPolicy,
-        prefs: UserPreferences,
-    ): CollapsePlan {
-        if (!hosting.enabled) return CollapsePlan.Skip("托管未开启，保留原通知")
-        if (hosting.paused) return CollapsePlan.Skip("处理已暂停，保留原通知")
-        val mode = hosting.modeFor(accepted.sourceKey)
-        if (mode != NotificationGroupMode.AUTO_COLLAPSE) {
-            return CollapsePlan.Skip("档位 ${mode.name} 不收起，保留原通知")
-        }
-        if (policy.isFolded(snapshot)) return CollapsePlan.Skip("多条合并通知，保留原通知")
-        if (outcome == GroupBuyCaptureOutcome.Ignored ||
-            outcome == GroupBuyCaptureOutcome.FulfillmentIgnored
-        ) {
-            return CollapsePlan.Skip("识别不确定，保留原通知")
-        }
-        val bound = watchSources?.resolveBound(accepted.sourceKey)
-        if (bound !is BoundSourceMatch.Bound || !bound.source.enabled) {
-            return CollapsePlan.Skip("未确认绑定，保留原通知")
-        }
-        // 双层 AI 门禁：全局 AI 群消息开关关闭时任何 AI 来源都不外发 / 不托管；
-        // 全局开启后仍按逐来源 parseMode 授权，AI 托管来源还需 AI 托管开关开启。本地规则来源不受此限制。
-        val source = bound.source
-        if (source.parseMode.usesAi) {
-            if (!prefs.aiGroupMessageEnabled) {
-                return CollapsePlan.Skip("AI 群消息识别开关未开启，保留原通知")
-            }
-            if (source.parseMode == ParseMode.AI_HOSTED && !prefs.aiHostingEnabled) {
-                return CollapsePlan.Skip("AI 托管开关未开启，保留原通知")
-            }
-        }
-        return CollapsePlan.Collapse
     }
 
     /** 来源级被过滤通知计数快照（只读）：键为来源 App 包名；诊断过滤效果用，不含标题 / 正文 / 会话名。 */

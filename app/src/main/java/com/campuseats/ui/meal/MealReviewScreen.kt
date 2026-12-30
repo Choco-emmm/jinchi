@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.campuseats.core.Money
+import com.campuseats.notify.WeeklyNotificationStats
 import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MealReviewAggregator
 import com.campuseats.storage.PantryItem
@@ -73,6 +74,7 @@ fun MealReviewScreen(
     pantry: List<PantryItem> = emptyList(),
     onOpenActivity: ((String) -> Unit)? = null,
     onEditPantryItem: ((PantryItem) -> Unit)? = null,
+    weeklyStats: WeeklyNotificationStats? = null,
 ) {
     var period by remember { mutableStateOf(ReviewPeriod.WEEK) }
     val pantryById = remember(pantry) { pantry.associateBy { it.id } }
@@ -135,7 +137,7 @@ fun MealReviewScreen(
             }
 
             item {
-                ReviewSummaryCard(summary = summary, hideAmounts = hideAmounts)
+                ReviewSummaryCard(summary, hideAmounts, weeklyStats)
             }
 
             if (!summary.hasData) {
@@ -237,7 +239,7 @@ fun MealReviewScreen(
 }
 
 @Composable
-private fun ReviewSummaryCard(summary: ReviewSummary, hideAmounts: Boolean) {
+private fun ReviewSummaryCard(summary: ReviewSummary, hideAmounts: Boolean, weeklyStats: WeeklyNotificationStats?) {
     JinchiCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (summary.periodLabel.isNotBlank()) {
@@ -246,6 +248,17 @@ private fun ReviewSummaryCard(summary: ReviewSummary, hideAmounts: Boolean) {
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("review_period_label"),
+                )
+            }
+            if (summary.period == ReviewPeriod.WEEK && weeklyStats != null) {
+                Text(
+                    text = if (weeklyStats.hasReliableData) {
+                        "已收起 ${weeklyStats.confirmedCollapsedCount} 条通知 · 整理了 ${weeklyStats.organizedGroupBuyCount} 场开团"
+                    } else {
+                        "本周暂无可确认的通知收起或开团记录"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -3,6 +3,7 @@ package com.campuseats.storage
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.campuseats.notify.DismissStatus
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.google.common.truth.Truth.assertThat
@@ -33,6 +34,71 @@ class CaptureAuditLogRepositoryTest {
             .build()
         clock = FakeClock(1_760_000_000_000L)
         repository = CaptureAuditLogRepository(database, clock)
+    }
+
+    @Test
+    fun confirmedPreviewIsBoundedAndLateCallbacksCannotRestoreDeletedRows() = runTest {
+        suspend fun request(id: String) {
+            repository.record(
+                "WECHAT_GROUP", null, "午餐群",
+                "联系人 13800138000，订单号 1234567890123，收货地址 广州市天河区大学城内环东路1号，" +
+                    "可见内容".repeat(50),
+                "Ignored", false, dismissStatus = DismissStatus.REQUESTED.name, notificationInstanceId = id,
+            )
+            repeat(2) { repository.updateDismissStatusByInstance(id, DismissStatus.CONFIRMED) }
+        }
+        request("expired")
+        val row = database.captureAuditLogDao().getAll().single()
+        assertThat(row.cleaned).isTrue()
+        val preview = row.bodyPreview.orEmpty()
+        assertThat(preview).hasLength(120)
+        assertThat(preview).doesNotContain("13800138000")
+        assertThat(preview).doesNotContain("1234567890123")
+        assertThat(preview).doesNotContain("内环东路1号")
+        clock.advanceByMillis(7 * dayMillis + 1)
+        repository.pruneExpired()
+        assertThat(database.captureAuditLogDao().getAll()).isEmpty()
+        request("cleared")
+        repository.clearAll()
+        val reopened = CaptureAuditLogRepository(database, clock)
+        reopened.updateDismissStatusByInstance("cleared", DismissStatus.CONFIRMED)
+        assertThat(reopened.observeLogs().first()).isEmpty()
+    }
+
+    @Test
+    fun onlyPendingInstanceCanBeConfirmedAndTerminalResultsAreStable() = runTest {
+        for (instance in listOf("one", "two")) {
+            val row = repository.record(
+                null, null, null, null, "AutoPromoted", true,
+                dismissStatus = DismissStatus.REQUESTED.name, notificationInstanceId = instance,
+            )
+            assertThat(row.cleaned).isFalse()
+        }
+        repository.updateDismissStatusByInstance("one", DismissStatus.CONFIRMED)
+        repository.updateDismissStatusByInstance("one", DismissStatus.FAILED)
+        database.captureAuditLogDao().updateDismissStatusByInstance("two", "UNCONFIRMED", true)
+        repository.updateDismissStatusByInstance("two", DismissStatus.CONFIRMED)
+        val rows = repository.observeLogs().first().associateBy { it.notificationInstanceId }
+        assertThat(rows.getValue("one").cleaned).isTrue()
+        assertThat(rows.getValue("one").dismissStatus).isEqualTo("CONFIRMED")
+        assertThat(rows.getValue("two").dismissStatus).isEqualTo("UNCONFIRMED")
+        assertThat(database.captureAuditLogDao().getAll().count { it.cleaned }).isEqualTo(1)
+    }
+
+    @Test
+    fun recoveryExpiresOnlyRequestsBeforeReconnect() = runTest {
+        suspend fun request(id: String) = repository.record(
+            null, null, null, null, "AutoPromoted", false,
+            dismissStatus = "REQUESTED", notificationInstanceId = id,
+        )
+        request("old")
+        clock.advanceByMillis(1L)
+        val connectedAt = clock.nowEpochMillis()
+        request("new")
+        repository.expireDismissRequests(connectedAt)
+        val rows = repository.observeLogs().first().associateBy { it.notificationInstanceId }
+        assertThat(rows.getValue("old").dismissStatus).isEqualTo("UNCONFIRMED")
+        assertThat(rows.getValue("new").dismissStatus).isEqualTo("REQUESTED")
     }
 
     @After

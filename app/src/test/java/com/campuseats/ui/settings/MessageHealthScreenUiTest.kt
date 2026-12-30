@@ -91,6 +91,27 @@ class MessageHealthScreenUiTest {
         createdAtEpochMillis = now - 2 * 3_600_000L,
     )
 
+    @Test
+    fun collapsedFilterExcludesUnconfirmedRowsAndShowsEmptyState() {
+        val logs = listOf("REQUESTED", "UNCONFIRMED", "FAILED", "SKIPPED").map {
+            audit("Ignored", id = it).copy(dismissStatus = it, bodyPreview = it)
+        }
+        ui.setThemedContent { AuditLogCard(logs, ZoneId.of("Asia/Shanghai"), onClear = {}) }
+        ui.onNodeWithText("已收起的通知").performClick()
+        ui.onNodeWithText("近 7 天暂无已收起的通知。").assertIsDisplayed()
+        ui.onNodeWithText("已收起的通知").performClick()
+        ui.onNodeWithText("REQUESTED").assertIsDisplayed()
+    }
+
+    @Test
+    fun collapsedFilterShowsSourceSummaryAndResult() {
+        val log = audit("Ignored").copy(title = "午餐群", cleaned = true, dismissStatus = "CONFIRMED")
+        ui.setThemedContent { AuditLogCard(listOf(log), ZoneId.of("Asia/Shanghai"), onClear = {}) }
+        ui.onNodeWithText("已收起的通知").performClick()
+        ui.onNodeWithText("午餐群 · 已收起 · 已忽略", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("脱敏摘要").assertIsDisplayed()
+    }
+
     private fun mount(
         sources: List<WatchSource>,
         inbox: List<DurableInboxEntry> = emptyList(),

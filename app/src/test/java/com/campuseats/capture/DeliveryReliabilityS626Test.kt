@@ -9,6 +9,14 @@ import com.campuseats.delivery.DeliveryAiPermissionResolver
 import com.campuseats.delivery.DeliveryAssistContext
 import com.campuseats.delivery.DeliveryAssistResult
 import com.campuseats.delivery.DeliveryAlertPreferences
+import com.campuseats.storage.UserPreferences
+import com.campuseats.storage.UserPreferencesRepository
+import com.campuseats.storage.DeliveryReminderKind
+import com.campuseats.storage.DeliveryReminderOverride
+import com.campuseats.testutil.TestFixtures
+import kotlinx.coroutines.flow.first
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import com.campuseats.delivery.DeliveryEvidenceKind
 import com.campuseats.delivery.DeliveryMessageMode
 import com.campuseats.delivery.DeliveryNotice
@@ -55,6 +63,8 @@ import java.time.ZoneId
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class DeliveryReliabilityS626Test {
+
+    @get:Rule val tempFolder = TemporaryFolder()
 
     private lateinit var database: CampusEatsDatabase
     private lateinit var clock: FakeClock
@@ -142,7 +152,8 @@ class DeliveryReliabilityS626Test {
     )
 
     private fun trackingService(
-        twoStage: () -> Boolean = { false },
+        preferences: suspend () -> UserPreferences = { UserPreferences() },
+        claim: suspend (String) -> Boolean = { true },
         assist: DeliveryAiAssistPort = object : DeliveryAiAssistPort {
             override suspend fun assist(
                 notice: DeliveryNotice,
@@ -158,7 +169,8 @@ class DeliveryReliabilityS626Test {
             override suspend fun evaluate(source: WatchSource): DeliveryAiGateDecision =
                 DeliveryAiGateDecision(false, "测试关闭")
         },
-        twoStage = twoStage,
+        deliveryPreferences = preferences,
+        claimReminder = claim,
     )
 
     private fun captureService() = GroupBuyCaptureService(
@@ -188,19 +200,24 @@ class DeliveryReliabilityS626Test {
         val activity = createActivity(merchantId, pickupAt = at(18, 0))
         groupBuys.joinCampusActivity(activity.id, "pp-1", null)
 
-        var twoStageOn = false
-        val service = trackingService(twoStage = { twoStageOn })
+        val store = TestFixtures.newTestDataStore(tempFolder.newFolder(), backgroundScope)
+        val repository = UserPreferencesRepository(store, clock)
+        fun newService() = trackingService(
+            preferences = { repository.observePreferences().first() },
+            claim = repository::claimDeliveryReminder,
+        )
+        val service = newService()
         service.handleDeliveryNotice("午餐群", notice("三饭快到了"), reminder)
         assertThat(reminder.notified).isEmpty()
 
         service.handleDeliveryNotice("午餐群", notice("三饭已到"), reminder)
         assertThat(reminder.notified).hasSize(1)
 
-        service.handleDeliveryNotice("午餐群", notice("三饭已送达"), reminder)
+        newService().handleDeliveryNotice("午餐群", notice("三饭已送达"), reminder)
         assertThat(reminder.notified).hasSize(1)
 
         // 打开两段提醒开关：到附近与送达各自只提醒一次。
-        twoStageOn = true
+        repository.setDeliveryReminderEnabled(DeliveryReminderKind.APPROACHING, true)
         val (merchantId2, _) = createSource(sourceName = "晚餐群")
         val activity2 = createActivity(
             merchantId = merchantId2,
@@ -214,13 +231,28 @@ class DeliveryReliabilityS626Test {
         service.handleDeliveryNotice("午餐群", notice("三饭已到"), reminder)
         assertThat(reminder.notified).hasSize(3)
 
-        // 偏好默认关闭，可持久化打开。
+        val kind = DeliveryReminderKind.ARRIVED
+        repository.setDeliveryOverride(merchantId, kind, DeliveryReminderOverride.OFF)
+        val prefs = repository.observePreferences().first()
+        assertThat(prefs.deliveryEnabled(kind, merchantId)).isFalse()
+        assertThat(prefs.deliveryEnabled(kind, merchantId2)).isTrue()
+        repository.setDeliveryOverride(merchantId, kind, DeliveryReminderOverride.FOLLOW_DEFAULT)
+        assertThat(repository.observePreferences().first().deliveryEnabled(kind, merchantId)).isTrue()
+    }
+
+    @Test
+    fun legacyTwoStage_migratesWithoutOverwritingLaterChoice() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        context.getSharedPreferences("delivery_alerts", Context.MODE_PRIVATE).edit().clear().commit()
-        val prefs = DeliveryAlertPreferences(context)
-        assertThat(prefs.twoStage).isFalse()
-        prefs.twoStage = true
-        assertThat(DeliveryAlertPreferences(context).twoStage).isTrue()
+        DeliveryAlertPreferences(context).twoStage = true
+        val store = TestFixtures.newTestDataStore(tempFolder.newFolder(), backgroundScope)
+        val migration = com.campuseats.storage.deliveryAlertMigration(context)
+        store.updateData { migration.migrate(it) }
+        val repository = UserPreferencesRepository(store, clock)
+        assertThat(repository.observePreferences().first().deliveryApproachingReminderEnabled).isTrue()
+        repository.setDeliveryReminderEnabled(DeliveryReminderKind.APPROACHING, false)
+        store.updateData { migration.migrate(it) }
+        assertThat(repository.observePreferences().first().deliveryApproachingReminderEnabled).isFalse()
+        migration.cleanUp()
     }
 
     @Test
@@ -327,7 +359,7 @@ class DeliveryReliabilityS626Test {
         val service = trackingService()
 
         service.handleDeliveryNotice("午餐群", notice("配送延迟到19:00"), reminder)
-        assertThat(reminder.notified).isEmpty()
+        assertThat(reminder.notified).hasSize(1)
         val events = groupBuys.listDeliveryEvents(activity.id)
         assertThat(events).hasSize(1)
         assertThat(events.single().stage).isEqualTo(DeliveryStage.DELAYED)

@@ -94,6 +94,7 @@ class WatchSourceRepository(
     private val clock: com.campuseats.core.Clock,
     private val globalKeywords: Flow<StoredKeywordList?> = flowOf(null),
     private val newSourceAtAll: Flow<Boolean> = flowOf(false),
+    private val preferences: UserPreferencesRepository? = null,
 ) {
     private val dao = database.watchSourceDao()
     private val linkDao = database.sourcePickupPointDao()
@@ -561,7 +562,15 @@ class WatchSourceRepository(
     }
 
 
-    suspend fun delete(id: String) = dao.delete(id)
+    suspend fun setGroupMuteOverrides(ids: Set<String>, mode: GroupNotificationMuteOverride) = writeLock.withLock {
+        val groups = dao.getAll().filter { it.id in ids && it.sourceType == WatchSourceType.GROUP_CHAT }
+        checkNotNull(preferences).setGroupMuteOverrides(groups.map { it.id }.toSet(), mode)
+    }
+
+    suspend fun delete(id: String) = writeLock.withLock {
+        preferences?.setGroupMuteOverride(id, GroupNotificationMuteOverride.FOLLOW_DEFAULT)
+        dao.delete(id)
+    }
 
     /** 仅读取本来源自身配置的取餐点 id（不含继承的商家默认），供界面判断是否使用群级覆盖。 */
     suspend fun listOwnPointIds(sourceId: String): List<String> =

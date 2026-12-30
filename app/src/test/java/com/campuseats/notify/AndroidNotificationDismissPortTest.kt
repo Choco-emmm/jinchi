@@ -35,13 +35,16 @@ class AndroidNotificationDismissPortTest {
     }
 
     @Test
-    fun boundListenerMatchingNotification_isDismissed() {
+    fun boundListenerMatchingNotification_onlyRequestsDismissal() {
         service.onListenerConnected()
         val shadow = Shadows.shadowOf(service)
         val key = shadow.addActiveNotification("com.example.chat", 7, Notification())
-        val request = NotificationDismissRequest("com.example.chat", key, null, 7)
+        val request = NotificationDismissRequest("com.example.chat", key, service.activeNotifications.single().tag, 7)
 
-        assertThat(port.dismiss(request)).isEqualTo(DismissOutcome.DISMISSED)
+        val attempt = port.dismissTracked(request)
+        assertThat(attempt.outcome).isEqualTo(DismissOutcome.REQUESTED)
+        assertThat(attempt.status).isEqualTo(DismissStatus.REQUESTED)
+        assertThat(attempt.instanceId).isNotNull()
     }
 
     @Test
@@ -50,13 +53,31 @@ class AndroidNotificationDismissPortTest {
         val shadow = Shadows.shadowOf(service)
         val key = shadow.addActiveNotification("com.example.chat", 7, Notification())
 
-        assertThat(port.dismiss(NotificationDismissRequest("com.example.chat", "0|other|tag|8|null", null, 7)))
+        val tag = service.activeNotifications.single().tag
+        assertThat(port.dismiss(NotificationDismissRequest("com.example.chat", "0|other|tag|8|null", tag, 7)))
             .isEqualTo(DismissOutcome.NOT_PRESENT)
-        assertThat(port.dismiss(NotificationDismissRequest("com.other", key, null, 7)))
+        assertThat(port.dismiss(NotificationDismissRequest("com.other", key, tag, 7)))
             .isEqualTo(DismissOutcome.NOT_PRESENT)
-        assertThat(port.dismiss(NotificationDismissRequest("com.example.chat", key, null, 8)))
+        assertThat(port.dismiss(NotificationDismissRequest("com.example.chat", key, tag, 8)))
             .isEqualTo(DismissOutcome.NOT_PRESENT)
         assertThat(service.activeNotifications.map { it.key }).containsExactly(key)
+    }
+
+    @Test
+    fun replacementTagAndPreviousConnectionCannotDismissActiveInstance() {
+        service.onListenerConnected()
+        val key = Shadows.shadowOf(service).addActiveNotification("com.example.chat", 7, Notification())
+        val active = service.activeNotifications.single()
+        val request = NotificationDismissRequest(
+            active.packageName, key, active.tag, active.id, active.postTime, service.listenerSession,
+        )
+        assertThat(port.dismiss(request.copy(postTimeMillis = active.postTime - 1))).isEqualTo(DismissOutcome.NOT_PRESENT)
+        assertThat(port.dismiss(request.copy(tag = "changed"))).isEqualTo(DismissOutcome.NOT_PRESENT)
+        service.onListenerDisconnected()
+        assertThat(port.dismiss(request)).isEqualTo(DismissOutcome.UNAVAILABLE)
+        service.onListenerConnected()
+        assertThat(port.dismiss(request)).isEqualTo(DismissOutcome.UNAVAILABLE)
+        assertThat(service.activeNotifications.single().key).isEqualTo(key)
     }
 
     @Test

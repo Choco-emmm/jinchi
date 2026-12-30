@@ -8,6 +8,8 @@ import com.campuseats.parser.WatchSourceType
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.ChannelEntryDraft
 import com.campuseats.storage.ChannelPlatform
+import com.campuseats.storage.UserPreferences
+import com.campuseats.storage.DeliveryReminderKind
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityDraft
 import com.campuseats.storage.GroupBuyRepository
@@ -112,11 +114,15 @@ class DeliveryTrackingServiceTest {
     private fun buildService(
         resolver: FakeResolver? = null,
         assist: FakeAssist? = null,
+        preferences: () -> UserPreferences = { UserPreferences() },
+        remindersEnabled: suspend () -> Boolean = { true },
     ) = DeliveryTrackingService(
         activities = groupBuys,
         watchSources = watchSources,
         pickupPoints = pickupPoints,
         aiAssist = assist ?: NoOpDeliveryAiAssistPort,
+        deliveryPreferences = { preferences() },
+        remindersEnabled = remindersEnabled,
         permissionResolver = resolver ?: FakeResolver(DeliveryAiGateDecision(false, "未装配")),
     )
 
@@ -150,17 +156,70 @@ class DeliveryTrackingServiceTest {
     }
 
     @Test
-    fun nearThenArrived_remindsOnlyOncePerActivity() = runTest {
+    fun defaultNearSilent_thenArrivedNotifies() = runTest {
         val activity = setupJoinedSource()
         val service = buildService()
 
         service.handleDeliveryNotice("午餐群", notice("三饭快到了"), reminder)
+        assertThat(reminder.notified).isEmpty()
         service.handleDeliveryNotice("午餐群", notice("三饭已到"), reminder)
 
-        // 同场只提醒一次：将到提醒本人后，后续到餐消息只记进展，不重复打扰。
         assertThat(reminder.notified).hasSize(1)
         val events = groupBuys.listDeliveryEvents(activity.id)
         assertThat(events).isNotEmpty()
+    }
+
+    @Test
+    fun masterOff_recordsOwnArrivalWithoutNotification() = runTest {
+        val activity = setupJoinedSource()
+        var enabled = false
+        val service = buildService(remindersEnabled = { enabled })
+
+        service.handleDeliveryNotice("午餐群", notice("三饭已到"), reminder)
+
+        assertThat(reminder.notified).isEmpty()
+        assertThat(groupBuys.listDeliveryEvents(activity.id).single().pointId).isEqualTo("pp-1")
+        enabled = true
+        service.handleDeliveryNotice("午餐群", notice("三饭已到", epoch = now + 1), reminder)
+        assertThat(reminder.notified).hasSize(1)
+    }
+
+    @Test
+    fun merchantOverridesAndExceptionStages_areIndependent() = runTest {
+        val id = setupJoinedSource().merchantId
+        var prefs = UserPreferences(
+            deliveryDelayCancelReminderEnabled = false,
+            deliveryReminderMerchantOverrides = mapOf(
+                DeliveryReminderKind.APPROACHING.key(id) to "ON",
+                DeliveryReminderKind.ARRIVED.key(id) to "OFF",
+            ),
+        )
+        val service = buildService(preferences = { prefs })
+        val estimate = service.handleDeliveryNotice("午餐群", notice("三饭预计十分钟后送达"), reminder)
+        assertThat(estimate!!.classification.stage).isNotEqualTo(DeliveryStage.ARRIVED)
+        for (body in listOf("三饭快到了", "三饭已到", "配送延迟", "取消配送")) {
+            service.handleDeliveryNotice("午餐群", notice(body), reminder)
+        }
+        assertThat(reminder.notified).hasSize(1)
+        prefs = UserPreferences()
+        repeat(2) {
+            for (body in listOf("南门延迟", "三饭已到", "配送延迟", "取消配送")) {
+                service.handleDeliveryNotice("午餐群", notice(body), reminder)
+            }
+        }
+        assertThat(reminder.notified.map { it.payload["stage"] })
+            .containsExactly("NEAR", "ARRIVED", "DELAYED", "CANCELLED").inOrder()
+    }
+
+    @Test
+    fun samePointNameOnOtherCampus_onlyRecordsProgress() = runTest {
+        val activity = setupJoinedSource()
+        val service = buildService()
+        service.handleDeliveryNotice("午餐群", notice("东校区三饭已到"), reminder)
+        assertThat(reminder.notified).isEmpty()
+        assertThat(groupBuys.listDeliveryEvents(activity.id).single().pointId).isNull()
+        service.handleDeliveryNotice("午餐群", notice("三饭已到"), reminder)
+        assertThat(reminder.notified).hasSize(1)
     }
 
     @Test

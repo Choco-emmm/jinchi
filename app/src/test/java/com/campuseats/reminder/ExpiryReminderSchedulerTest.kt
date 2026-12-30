@@ -76,6 +76,7 @@ class ExpiryReminderSchedulerTest {
 
     @Test
     fun rescheduleAll_enabled_schedulesNextDailyTriggerAtConfiguredTime() = runTest {
+        preferences.setGroupBuyRemindersMasterEnabled(false)
         preferences.setExpirySummaryEnabled(true)
 
         scheduler.rescheduleAll()

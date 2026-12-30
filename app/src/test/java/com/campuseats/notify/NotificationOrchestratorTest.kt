@@ -1,9 +1,7 @@
 package com.campuseats.notify
 
 import android.content.Context
-import androidx.datastore.core.DataStoreFactory
-import androidx.datastore.core.okio.OkioStorage
-import androidx.datastore.preferences.core.PreferencesSerializer
+import com.campuseats.testutil.TestFixtures
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.capture.CaptureAlert
@@ -44,6 +42,7 @@ import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.TimeSource
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.WatchSourceRepository
+import com.campuseats.storage.GroupNotificationMuteOverride
 import com.campuseats.storage.PickupPointDraft
 import com.campuseats.storage.PickupPointRepository
 import com.campuseats.delivery.DeliveryMessageMode
@@ -62,8 +61,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
-import okio.FileSystem
-import okio.Path.Companion.toOkioPath
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -72,7 +69,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -114,27 +110,20 @@ class NotificationOrchestratorTest {
         merchants = MerchantRepository(database, clock)
         groupBuys = GroupBuyRepository(database, clock)
         leads = CaptureLeadRepository(database, clock, groupBuys)
-        watchSources = WatchSourceRepository(database, clock)
+        prefsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val prefsDir = tempFolder.newFolder("notify_prefs")
+        val dataStore = TestFixtures.newTestDataStore(prefsDir, prefsScope)
+        preferences = UserPreferencesRepository(dataStore, clock)
+        watchSources = WatchSourceRepository(database, clock, preferences = preferences)
         pickupPoints = PickupPointRepository(database, clock)
         auditRepository = CaptureAuditLogRepository(database, clock)
         reminderPort = FakeGroupBuyReminderPort()
         deliveryTrackingService = DeliveryTrackingService(
+            deliveryPreferences = { preferences.observePreferences().first() },
             activities = groupBuys,
             watchSources = watchSources,
             pickupPoints = pickupPoints,
         )
-
-        prefsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val prefsDir = tempFolder.newFolder("notify_prefs")
-        val dataStore = DataStoreFactory.create(
-            storage = OkioStorage(
-                fileSystem = FileSystem.SYSTEM,
-                serializer = PreferencesSerializer,
-                producePath = { File(prefsDir, "prefs.preferences_pb").toOkioPath() },
-            ),
-            scope = prefsScope,
-        )
-        preferences = UserPreferencesRepository(dataStore, clock)
 
         sink = GroupBuyCaptureService(
             merchants = merchants,
@@ -1948,6 +1937,7 @@ class NotificationOrchestratorTest {
         dismissPort = dismissPort,
         deliveryTrackingService = deliveryService,
         groupBuyReminderPort = reminder,
+        clock = clock,
     )
 
     @Test
@@ -1988,6 +1978,7 @@ class NotificationOrchestratorTest {
 
     @Test
     fun ownPointNear_notifies() = runTest {
+        preferences.setDeliveryReminderEnabled(com.campuseats.storage.DeliveryReminderKind.APPROACHING, true)
         val activity = setupJoinedSource()
         val orch = buildOrchestrator(FakeDismissPort())
 
@@ -2055,6 +2046,97 @@ class NotificationOrchestratorTest {
     }
 
     @Test
+    fun personalMention_localOnly_neverCallsAiOrRemindsForPrivateAndDisabledSources() = runTest {
+        val merchantId = createMerchant().merchant.id
+        val group = watchSources.save(merchantId, "甜品团", WatchSourceType.GROUP_CHAT)
+        val l2 = FakeL2ParserClient(Result.success("{}"))
+        val orch = NotificationCaptureOrchestrator(
+            sink = GroupBuyCaptureService(
+                merchants, leads, groupBuys, clock, watchSources = watchSources, l2Client = l2,
+            ),
+            auditRepository = auditRepository,
+            preferences = preferences,
+            watchSources = watchSources,
+            groupBuyReminderPort = reminderPort,
+        )
+        orch.handle(snap(text = "[有人@我]"))
+        assertThat(reminderPort.messages).hasSize(1)
+        watchSources.setEnabled(group.id, false)
+        orch.handle(snap(text = "@我", id = 2))
+        watchSources.save(createMerchant("客服").merchant.id, "客服", WatchSourceType.MERCHANT_DM)
+        orch.handle(snap(title = "客服", text = "有人@我", id = 3))
+        assertThat(reminderPort.messages).hasSize(1)
+        assertThat(l2.calls).isEmpty()
+    }
+
+    @Test
+    fun filteredGroupMentionRespectsIgnoredSourcesAndFoldedUpdatesDeduplicate() = runTest {
+        watchSources.save(createMerchant().merchant.id, "甜品团", WatchSourceType.GROUP_CHAT)
+        val orch = buildOrchestrator(FakeDismissPort())
+        val delivery = snap(text = "商家X: [有人@我] 到了")
+        val result = orch.handle(delivery)
+        assertThat((result.decision as ChannelDecision.Rejected).reason).isEqualTo(RejectReason.FULFILLMENT_NOTICE)
+        assertThat(reminderPort.messages).hasSize(1)
+
+        preferences.addIgnoredSource("甜品团")
+        orch.handle(snap(text = delivery.text.orEmpty(), id = 2))
+        assertThat(reminderPort.messages).hasSize(1)
+        preferences.removeIgnoredSource("甜品团")
+
+        val order = orch.handle(snap(text = "[有人@我] 群接龙: 下单成功", id = 4))
+        assertThat((order.decision as ChannelDecision.Rejected).reason).isEqualTo(RejectReason.ORDER_STATUS_NOTICE)
+        assertThat(reminderPort.messages).hasSize(2)
+
+        val folded = snap(text = "[2条] [有人@我] 小王：在吗", id = 3)
+        orch.handle(folded)
+        orch.handle(folded.copy(text = "[3条] [有人@我] 小王：在吗", systemPostTimeMillis = now + 1))
+        assertThat(reminderPort.messages).hasSize(3)
+    }
+
+    @Test
+    fun personalMention_respectsOverridesAndMaster_andKeepsAutoCollapseIndependent() = runTest {
+        val merchantId = createMerchant().merchant.id
+        watchSources.save(merchantId, "甜品团", WatchSourceType.GROUP_CHAT, triggerKeywords = listOf("开团"))
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode("AUTO_COLLAPSE")
+        val dismiss = FakeDismissPort()
+        val orch = buildOrchestrator(dismiss)
+        val event = snap(text = "[有人@我] 明天 11:30 开团，栗子泥奶酪球")
+        orch.handle(event)
+        assertThat(dismiss.requests).hasSize(1)
+        orch.handle(event.copy(text = "@我 更新"))
+        assertThat(reminderPort.messages.single().body).isEqualTo("请打开微信查看消息")
+
+        preferences.setPersonalMentionMerchantOverrides(mapOf(merchantId to "OFF"))
+        orch.handle(snap(text = "@我", id = 2))
+        preferences.setPersonalMentionReminderEnabled(false)
+        preferences.setPersonalMentionMerchantOverrides(emptyMap())
+        orch.handle(snap(text = "@我", id = 3))
+        assertThat(reminderPort.messages).hasSize(1)
+        preferences.setPersonalMentionMerchantOverrides(mapOf(merchantId to "ON"))
+        orch.handle(snap(text = "@我", id = 4))
+        assertThat(reminderPort.messages).hasSize(2)
+        preferences.setGroupBuyRemindersMasterEnabled(false)
+        orch.handle(snap(text = "@我", id = 5))
+        assertThat(reminderPort.messages).hasSize(2)
+    }
+
+    @Test
+    fun legacyHosting_neverDismissesUnrecognizedGroupMessages() = runTest {
+        val merchant = createMerchant()
+        watchSources.save(merchant.merchant.id, "甜品福利群", WatchSourceType.GROUP_CHAT)
+        preferences.setNotifyHostingEnabled(true)
+        val port = FakeDismissPort()
+        val orch = buildOrchestrator(port)
+        NotificationGroupMode.entries.forEachIndexed { index, mode ->
+            preferences.setNotifyGlobalGroupMode(mode.name)
+            preferences.setNotifyPerGroupModes(mapOf("甜品福利群" to mode.name))
+            orch.handle(snap(title = "甜品福利群", text = "小明：今天的云很好看 $index", id = 501 + index))
+            assertWithMessage(mode.name).that(port.requests).isEmpty()
+        }
+    }
+
+    @Test
     fun enabledAutoCollapse_boundSaved_dismissesExactNotification() = runTest {
         val merchant = createMerchant()
         watchSources.save(merchant.merchant.id, "甜品福利群", WatchSourceType.GROUP_CHAT)
@@ -2074,6 +2156,7 @@ class NotificationOrchestratorTest {
         val request = port.requests.single()
         assertThat(request.key).isEqualTo(snapshot.key)
         assertThat(request.tag).isEqualTo(snapshot.tag)
+        assertThat(request.postTimeMillis).isEqualTo(snapshot.postTimeMillis)
         assertThat(request.id).isEqualTo(snapshot.id)
         val log = auditRepository.observeLogs().first().first()
         assertThat(log.cleaned).isTrue()
@@ -2091,6 +2174,25 @@ class NotificationOrchestratorTest {
         orch.handle(snap(title = "陌生群聊", text = "甜品商家A：明天 11:40 开团下单", id = 7))
 
         assertThat(port.requests).isEmpty()
+    }
+
+    @Test
+    fun foldedSaved_requiresEvidenceForThisGroupEvenWithSharedMerchant() = runTest {
+        val merchant = createMerchant()
+        val name = "甜品福利群"
+        watchSources.save(merchant.merchant.id, name, WatchSourceType.GROUP_CHAT)
+        watchSources.save(merchant.merchant.id, "甜品福利群二", WatchSourceType.GROUP_CHAT)
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode("AUTO_COLLAPSE")
+        val port = FakeDismissPort()
+        val orch = buildOrchestrator(port)
+        val folded = snap(title = name, text = "[20条]@所有人 明天 11:30 开团，栗子泥奶酪球", id = 50)
+            .copy(isGroupConversation = true, conversationTitle = name)
+
+        orch.handle(folded.copy(conversationTitle = "甜品福利群二", id = 51, key = "other"))
+        assertThat(port.requests).isEmpty()
+        orch.handle(folded)
+        assertThat(port.requests.single().key).isEqualTo(folded.key)
     }
 
     @Test
@@ -2120,6 +2222,47 @@ class NotificationOrchestratorTest {
 
         assertThat(port.requests).isEmpty()
         assertThat(auditRepository.observeLogs().first()).isEmpty()
+    }
+
+    @Test
+    fun summaryTakeoutAndOtherAppsKeepOriginalEvenWithBoundTitle() = runTest {
+        watchSources.save(createMerchant().merchant.id, "甜品福利群", WatchSourceType.GROUP_CHAT)
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode("AUTO_COLLAPSE")
+        val port = FakeDismissPort()
+        val orch = buildOrchestrator(port)
+        val message = snap(title = "甜品福利群", text = "@所有人 明天 11:30 开团，栗子泥奶酪球")
+        orch.handle(message.copy(isGroupSummary = true))
+        orch.handle(message.copy(packageName = com.campuseats.core.PlatformPackages.MEITUAN))
+        orch.handle(message.copy(packageName = com.campuseats.core.PlatformPackages.WEIDIAN))
+        assertThat(port.requests).isEmpty()
+    }
+
+    @Test
+    fun pauseDuringCapturePreventsDismissal() = runTest {
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode("AUTO_COLLAPSE")
+        val port = FakeDismissPort()
+        val pausingSink = object : NotificationCaptureSink {
+            override suspend fun ingestNotification(
+                groupKey: String,
+                messageId: String,
+                text: String,
+                epochMillis: Long,
+                channelTarget: String?,
+                isOwnMessage: Boolean,
+            ): GroupBuyCaptureOutcome {
+                preferences.setNotifyHostingPaused(true)
+                return GroupBuyCaptureOutcome.AutoPromoted(emptyList())
+            }
+        }
+        watchSources.save(createMerchant().merchant.id, "甜品福利群", WatchSourceType.GROUP_CHAT)
+        val orch = NotificationCaptureOrchestrator(
+            pausingSink, auditRepository, preferences, watchSources = watchSources, dismissPort = port,
+        )
+        val result = orch.handle(snap(title = "甜品福利群", text = "@所有人 明天 11:30 开团，栗子泥奶酪球", id = 50))
+        assertThat(result.outcome).isInstanceOf(GroupBuyCaptureOutcome.AutoPromoted::class.java)
+        assertThat(port.requests).isEmpty()
     }
 
     @Test
@@ -2183,6 +2326,44 @@ class NotificationOrchestratorTest {
         orch.handle(snap(title = "甜品福利群", text = "@所有人 明天 11:30 开团，栗子泥奶酪球", id = 50))
 
         assertThat(port.requests).isEmpty()
+    }
+
+    @Test
+    fun globalMuteRespectsPerSourceExceptionsAndUnbinding() = runTest {
+        val merchantId = createMerchant().merchant.id
+        val a = watchSources.save(merchantId, "甜品一群", WatchSourceType.GROUP_CHAT)
+        val b = watchSources.save(merchantId, "甜品二群", WatchSourceType.GROUP_CHAT)
+        val port = FakeDismissPort()
+        val orch = buildOrchestrator(port)
+        suspend fun send(name: String, id: Int) {
+            orch.handle(snap(title = name, text = "小明: 谢谢大家", id = id))
+        }
+        preferences.setGlobalGroupNotificationMuteDefault(true)
+        send(a.sourceName, 81)
+        val muted = auditRepository.observeLogs().first().single()
+        assertThat(muted.title).isEqualTo(a.sourceName)
+        assertThat(muted.bodyPreview).isEqualTo("小明: 谢谢大家")
+        assertThat(muted.dismissStatus).isEqualTo(DismissStatus.CONFIRMED.name)
+        assertThat(muted.cleaned).isTrue()
+        send("未绑定群", 82)
+        watchSources.setGroupMuteOverrides(setOf(a.id), GroupNotificationMuteOverride.MUTE)
+        watchSources.setGroupMuteOverrides(setOf(b.id), GroupNotificationMuteOverride.KEEP)
+        send(b.sourceName, 83)
+        preferences.setGlobalGroupNotificationMuteDefault(false)
+        send(a.sourceName, 84)
+        preferences.setGlobalGroupNotificationMuteDefault(true)
+        send(b.sourceName, 85)
+        watchSources.setGroupMuteOverrides(setOf(b.id), GroupNotificationMuteOverride.FOLLOW_DEFAULT)
+        send(b.sourceName, 86)
+        watchSources.setEnabled(b.id, false)
+        send(b.sourceName, 87)
+        watchSources.delete(a.id)
+        watchSources.save(merchantId, a.sourceName, WatchSourceType.GROUP_CHAT)
+        watchSources.setGroupMuteOverrides(setOf(a.id, "unknown"), GroupNotificationMuteOverride.MUTE)
+        assertThat(preferences.observePreferences().first().groupMuteBySourceId).isEmpty()
+        preferences.setGlobalGroupNotificationMuteDefault(false)
+        send(a.sourceName, 88)
+        assertThat(port.requests.map { it.id }).containsExactly(81, 84, 86).inOrder()
     }
 
     @Test

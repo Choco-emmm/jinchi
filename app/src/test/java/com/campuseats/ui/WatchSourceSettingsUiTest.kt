@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
@@ -87,8 +88,6 @@ class WatchSourceSettingsUiTest {
         merchants: List<MerchantProfile> = emptyList(),
         points: List<PickupPoint> = emptyList(),
         auditLogs: List<CaptureAuditLog> = emptyList(),
-        alertsEnabled: Boolean = true,
-        onToggleAlerts: (Boolean) -> Unit = {},
         onAdd: WatchSourceAddCallback = { _, _, _, _, _, _, _, _, _, _, _ -> },
         onRemove: (String) -> Unit = {},
         onUpdatePoints: (String, List<String>) -> Unit = { _, _ -> },
@@ -104,8 +103,6 @@ class WatchSourceSettingsUiTest {
                 merchants = merchants,
                 pickupPoints = points,
                 globalKeywords = global,
-                captureAlertsEnabled = alertsEnabled,
-                onToggleCaptureAlerts = onToggleAlerts,
                 onAddWatchSource = onAdd,
                 onRemoveWatchSource = onRemove,
                 onUpdateWatchSupportedPoints = onUpdatePoints,
@@ -416,13 +413,24 @@ class WatchSourceSettingsUiTest {
     }
 
     @Test
-    fun alertsSwitchReflectsAndTogglesPreference() {
-        var enabled: Boolean? = null
-        render(alertsEnabled = true, onToggleAlerts = { enabled = it })
-
-        composeRule.onNodeWithTag("capture_alerts_switch").performScrollTo().performClick()
-
-        assertThat(enabled).isFalse()
+    fun immediateSearchIncludesCollapsedGroupsAndMerchantNames() {
+        val sources = (1..6).map {
+            WatchSource("w$it", "m$it", "团购群$it", WatchSourceType.GROUP_CHAT, true, createdAtEpochMillis = now)
+        }
+        render(watchSources = sources, merchants = listOf(profile("m6", "吐司店")))
+        composeRule.onNodeWithText("团购群5").assertExists()
+        composeRule.onNodeWithText("团购群6").assertDoesNotExist()
+        val search = composeRule.onNodeWithTag("source_search")
+        search.performScrollTo().assertIsDisplayed().performTextInput("吐司")
+        composeRule.onNodeWithText("团购群6").assertExists()
+        composeRule.onNodeWithText("团购群1").assertDoesNotExist()
+        composeRule.onNodeWithTag("watch_show_all").assertDoesNotExist()
+        search.performTextReplacement("群6")
+        composeRule.onNodeWithText("团购群6").assertExists()
+        search.performTextReplacement("")
+        composeRule.onNodeWithText("团购群6").assertDoesNotExist()
+        composeRule.onNodeWithTag("watch_show_all").performScrollTo().performClick()
+        composeRule.onNodeWithText("团购群6").assertExists()
     }
 
     private class Recorded(
@@ -590,8 +598,6 @@ class WatchSourceSettingsUiTest {
                 merchants = listOf(profile("m-1", "吐司店")),
                 pickupPoints = emptyList(),
                 globalKeywords = StoredKeywordList(),
-                captureAlertsEnabled = true,
-                onToggleCaptureAlerts = {},
                 onAddWatchSource = { _, _, _, _, _, _, _, _, _, _, _ -> },
                 onRemoveWatchSource = {},
                 onToggleWatchSource = { _, _ -> },
@@ -682,8 +688,6 @@ class WatchSourceSettingsUiTest {
                 merchants = listOf(profile("m-1", "吐司店")),
                 pickupPoints = emptyList(),
                 globalKeywords = StoredKeywordList(),
-                captureAlertsEnabled = true,
-                onToggleCaptureAlerts = {},
                 onAddWatchSource = { _, _, _, _, _, _, _, _, _, _, _ -> },
                 onRemoveWatchSource = {},
                 onToggleWatchSource = { _, _ -> },
