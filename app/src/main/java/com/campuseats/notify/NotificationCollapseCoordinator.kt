@@ -29,7 +29,7 @@ internal class NotificationCollapseCoordinator(
         isFolded: Boolean,
         isGroupSummary: Boolean,
     ): EntryResult? {
-        if (request.packageName != NotificationChannelPolicy.WECHAT_PACKAGE || isFolded || isGroupSummary ||
+        if (request.packageName != NotificationChannelPolicy.WECHAT_PACKAGE || isGroupSummary ||
             sourceKey.isBlank() || request.postTimeMillis == null
         ) return null
         try {
@@ -40,6 +40,9 @@ internal class NotificationCollapseCoordinator(
             val match = BoundSourceMatcher.resolve(sourceKey, sources) as? BoundSourceMatch.Bound ?: return null
             val source = match.source
             if (!source.enabled || source.sourceType != WatchSourceType.GROUP_CHAT) return null
+            if (!WechatFoldedEvidenceEvaluator.allows(request.conversationEvidence, isFolded, source.sourceName)) {
+                return null
+            }
             when (prefs.groupMuteOverrideFor(source.id)) {
                 GroupNotificationMuteOverride.FOLLOW_DEFAULT -> return null
                 GroupNotificationMuteOverride.KEEP -> return EntryResult(null to null)
@@ -64,7 +67,7 @@ internal class NotificationCollapseCoordinator(
         isFolded: Boolean,
         isGroupSummary: Boolean,
     ): Pair<DismissAttempt?, String?> {
-        if (request.packageName != NotificationChannelPolicy.WECHAT_PACKAGE || isFolded || isGroupSummary ||
+        if (request.packageName != NotificationChannelPolicy.WECHAT_PACKAGE || isGroupSummary ||
             outcome == null || outcome == GroupBuyCaptureOutcome.Ignored ||
             outcome == GroupBuyCaptureOutcome.FulfillmentIgnored
         ) return null to null
@@ -76,9 +79,18 @@ internal class NotificationCollapseCoordinator(
                 hosting.modeFor(sourceKey) != NotificationGroupMode.AUTO_COLLAPSE
             ) return null to null
 
-            val bound = watchSources?.resolveBound(sourceKey) as? BoundSourceMatch.Bound ?: return null to null
+            val repository = watchSources ?: return null to null
+            val match = if (isFolded) {
+                BoundSourceMatcher.resolve(sourceKey, repository.observeAll().first())
+            } else {
+                repository.resolveBound(sourceKey)
+            }
+            val bound = match as? BoundSourceMatch.Bound ?: return null to null
             val source = bound.source
             if (!source.enabled || source.sourceType != WatchSourceType.GROUP_CHAT) return null to null
+            if (!WechatFoldedEvidenceEvaluator.allows(request.conversationEvidence, isFolded, source.sourceName)) {
+                return null to null
+            }
             if (prefs.groupMuteOverrideFor(source.id) != GroupNotificationMuteOverride.FOLLOW_DEFAULT) {
                 return null to null
             }

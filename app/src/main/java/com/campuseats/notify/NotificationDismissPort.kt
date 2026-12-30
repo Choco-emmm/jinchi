@@ -37,6 +37,7 @@ data class NotificationDismissRequest(
     val id: Int,
     val postTimeMillis: Long? = null,
     val listenerSession: Long? = null,
+    val conversationEvidence: WechatConversationEvidence? = null,
 )
 
 /**

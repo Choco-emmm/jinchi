@@ -90,6 +90,7 @@ class DurableInboxConsumerService(
             }
             val target = NotificationDismissRequest(
                 pkg, key, request.notificationTag, nid, request.postTimeMillis, request.listenerSession,
+                conversationEvidence = request.conversationEvidence,
             )
             val result = collapseCoordinator.maybeCollapseMutedEntry(
                 request.sourceKey, target, request.isFolded, request.isGroupSummary,
