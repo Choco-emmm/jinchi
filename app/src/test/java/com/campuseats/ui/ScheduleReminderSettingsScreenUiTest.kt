@@ -1,5 +1,12 @@
 package com.campuseats.ui
 
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.performTextReplacement
+import com.campuseats.storage.DeliveryReminderKind
+import com.campuseats.storage.DeliveryReminderOverride
+import com.campuseats.ui.settings.DeliveryMerchantSettings
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsDisplayed
@@ -145,9 +152,54 @@ class ScheduleReminderSettingsScreenUiTest {
     fun merchantDeliveryChoice_targetsOnlySelectedMerchantAndEvent() {
         var choice = ""
         renderDisabledSettings(onDelivery = { choice = it })
-        composeRule.onNodeWithText("按商家设置配送提醒").performScrollTo().performClick()
+        composeRule.onNodeWithTag("delivery_merchant_settings_button")
+            .assertTextEquals("按商家设置配送提醒").performScrollTo().performClick()
+        composeRule.onNodeWithText("米饭铺").performClick()
         composeRule.onNodeWithTag("delivery_rice_APPROACHING_ON").performScrollTo().performClick()
         assertThat(choice).isEqualTo("rice:APPROACHING:ON")
+    }
+
+    @Test
+    fun merchantDeliveryDialog_filtersEditsAndResetsAllKindsForOneMerchant() {
+        val overrides = mutableStateMapOf(
+            ("rice" to DeliveryReminderKind.ARRIVED) to DeliveryReminderOverride.OFF,
+            ("rice" to DeliveryReminderKind.DELAY_CANCEL) to DeliveryReminderOverride.ON,
+        )
+        composeRule.setContent {
+            DeliveryMerchantSettings(
+                merchants = listOf(
+                    TestFixtures.merchantProfile("rice", "米饭铺"),
+                    TestFixtures.merchantProfile("noodles", "面馆"),
+                ),
+                deliveryOverride = { kind, id -> overrides[id to kind] ?: DeliveryReminderOverride.FOLLOW_DEFAULT },
+                onChange = { id, kind, mode -> overrides[id to kind] = mode },
+            )
+        }
+        val entry = composeRule.onNodeWithTag("delivery_merchant_settings_button")
+        val approaching = composeRule.onNodeWithTag("delivery_rice_APPROACHING_ON")
+        composeRule.onNodeWithText("米饭铺").assertDoesNotExist()
+        entry.assertTextEquals("按商家设置配送提醒（已单独配置 1 家）").performClick()
+        composeRule.onNodeWithText("按商家设置配送提醒").assertExists()
+        composeRule.onNodeWithText("面馆").assertExists()
+        val search = composeRule.onNodeWithTag("delivery_merchant_search")
+        search.performTextInput("不存在")
+        composeRule.onNodeWithText("没有匹配的商家").assertExists()
+        search.performTextReplacement("米饭")
+        composeRule.onNodeWithText("面馆").assertDoesNotExist()
+        composeRule.onNodeWithText("已单独设置").assertExists()
+        approaching.assertDoesNotExist()
+        composeRule.onNodeWithText("米饭铺").performClick()
+        approaching.performScrollTo().performClick().assertIsSelected()
+        composeRule.onNodeWithText("恢复默认").performScrollTo().performClick()
+        composeRule.runOnIdle {
+            DeliveryReminderKind.entries.forEach { kind ->
+                assertThat(overrides["rice" to kind]).isEqualTo(DeliveryReminderOverride.FOLLOW_DEFAULT)
+            }
+        }
+        composeRule.onNodeWithText("恢复默认").assertDoesNotExist()
+        composeRule.onNodeWithText("完成").performClick()
+        search.assertDoesNotExist()
+        entry.assertTextEquals("按商家设置配送提醒")
     }
 
     private fun renderDisabledSettings(

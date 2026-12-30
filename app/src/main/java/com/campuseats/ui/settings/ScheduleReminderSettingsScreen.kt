@@ -1,6 +1,9 @@
 package com.campuseats.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Badge
@@ -114,7 +117,8 @@ fun ScheduleReminderSettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SettingsCard(title = "团餐提醒总开关") {
@@ -156,7 +160,7 @@ fun ScheduleReminderSettingsScreen(
                     )
                 }
                 if (merchants.isNotEmpty()) {
-                    DeliveryMerchantSettings(merchants, deliveryPreferences, onDeliveryOverride)
+                    DeliveryMerchantSettings(merchants, deliveryPreferences::deliveryOverride, onDeliveryOverride)
                 }
             }
             ExpirySummaryCard(
@@ -436,19 +440,83 @@ private fun MerchantReminderCard(
 }
 
 @Composable
-private fun DeliveryMerchantSettings(
+internal fun DeliveryMerchantSettings(
     merchants: List<MerchantProfile>,
-    preferences: UserPreferences,
+    deliveryOverride: (DeliveryReminderKind, String) -> DeliveryReminderOverride,
     onChange: (String, DeliveryReminderKind, DeliveryReminderOverride) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    TextButton(onClick = { expanded = !expanded }) {
-        Text(if (expanded) "收起商家设置" else "按商家设置配送提醒")
+    fun hasOverride(id: String) = DeliveryReminderKind.entries.any { kind ->
+        deliveryOverride(kind, id) != DeliveryReminderOverride.FOLLOW_DEFAULT
     }
-    if (!expanded) return
-    merchants.forEach { profile ->
-        val merchant = profile.merchant
-        Text(merchant.name, style = MaterialTheme.typography.titleSmall)
+
+    val title = "按商家设置配送提醒"
+    val overriddenCount = merchants.count { hasOverride(it.merchant.id) }
+    var showDialog by remember { mutableStateOf(false) }
+    TextButton(
+        onClick = { showDialog = true },
+        modifier = Modifier.testTag("delivery_merchant_settings_button"),
+    ) {
+        Text(if (overriddenCount > 0) "$title（已单独配置 $overriddenCount 家）" else title)
+    }
+    if (!showDialog) return
+
+    var query by remember { mutableStateOf("") }
+    var expandedMerchantId by remember { mutableStateOf<String?>(null) }
+    val matches = merchants.filter { it.merchant.name.contains(query.trim(), ignoreCase = true) }
+    AlertDialog(
+        onDismissRequest = { showDialog = false },
+        title = { Text(title) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth().testTag("delivery_merchant_search"),
+                    label = { Text("搜索商家") },
+                    singleLine = true,
+                )
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    if (matches.isEmpty()) item { Text("没有匹配的商家") }
+                    items(matches, key = { it.merchant.id }) { profile ->
+                        val merchant = profile.merchant
+                        val expanded = expandedMerchantId == merchant.id
+                        val overridden = hasOverride(merchant.id)
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                expandedMerchantId = if (expanded) null else merchant.id
+                            }.padding(vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(merchant.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                            Text(if (overridden) "已单独设置" else "跟随默认", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (expanded) {
+                            DeliveryMerchantOptions(profile, overridden, deliveryOverride, onChange)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showDialog = false }) { Text("完成") } },
+    )
+}
+
+@Composable
+private fun DeliveryMerchantOptions(
+    profile: MerchantProfile,
+    overridden: Boolean,
+    deliveryOverride: (DeliveryReminderKind, String) -> DeliveryReminderOverride,
+    onChange: (String, DeliveryReminderKind, DeliveryReminderOverride) -> Unit,
+) {
+    val merchant = profile.merchant
+    Column {
+        if (overridden) {
+            TextButton(onClick = {
+                DeliveryReminderKind.entries.forEach { kind ->
+                    onChange(merchant.id, kind, DeliveryReminderOverride.FOLLOW_DEFAULT)
+                }
+            }) { Text("恢复默认") }
+        }
         DeliveryReminderKind.entries.forEach { kind ->
             Text(kind.label, style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -459,7 +527,7 @@ private fun DeliveryMerchantSettings(
                         DeliveryReminderOverride.OFF -> "不提醒"
                     }
                     FilterChip(
-                        selected = preferences.deliveryOverride(kind, merchant.id) == mode,
+                        selected = deliveryOverride(kind, merchant.id) == mode,
                         onClick = { onChange(merchant.id, kind, mode) },
                         label = { Text(label) },
                         modifier = Modifier.testTag("delivery_${merchant.id}_${kind.name}_${mode.name}"),

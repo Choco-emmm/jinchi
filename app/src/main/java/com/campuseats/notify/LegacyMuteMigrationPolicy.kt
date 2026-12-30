@@ -6,7 +6,8 @@ import com.campuseats.storage.WatchSource
 
 object LegacyMuteMigrationPolicy {
     fun shouldPrompt(prefs: UserPreferences): Boolean =
-        !prefs.notifyMuteScopeConfirmed && !prefs.notifyMuteMigrationPrompted &&
+        !prefs.globalGroupNotificationMuteDefault &&
+            !prefs.notifyMuteScopeConfirmed && !prefs.notifyMuteMigrationPrompted &&
             (prefs.hasStoredNotifyHostingSettings || prefs.notifyHostingEnabled ||
                 prefs.notifyGlobalGroupMode != "KEEP" || prefs.notifyPerGroupModes.isNotEmpty())
 
