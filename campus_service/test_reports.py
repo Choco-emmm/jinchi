@@ -28,16 +28,7 @@ class ReportTest(ServiceFixture):
             ),
         ]
         submitted = self.post("works/submit", token or self.alice, content=content)
-        admin_work = next(w for w in self.post("admin/works", self.admin)["works"] if w["id"] == submitted["id"])
-        return self.post(
-            "admin/review",
-            self.admin,
-            id=submitted["id"],
-            entryIds=submitted["entryIds"],
-            action="approve",
-            reviewedContacts=admin_work.get("contactReview", []),
-            reviewToken=admin_work["reviewToken"],
-        )
+        return submitted
 
     def submit_report(self, work, entry_index=0, source="web", **overrides):
         payload = dict(
@@ -285,14 +276,15 @@ class ReportTest(ServiceFixture):
     def test_cross_role_permissions_and_author_cannot_see_reporter_materials(self):
         bob = self.login("bob@example.org")["token"]
         work = self.publish_with_contacts(token=self.alice)
-        pending_work = self.post("works/submit", bob, content=sample())
+        hidden = self.post("works/submit", bob, content=sample())
+        self.post("works/takedown", bob, id=hidden["id"])
 
-        # Pending work or unknown entry cannot be reported.
+        # Removed work or unknown entry cannot be reported.
         self.post(
             "reports/submit",
             status=404,
-            workId=pending_work["id"],
-            entryId=pending_work["entryIds"][0],
+            workId=hidden["id"],
+            entryId=hidden["entryIds"][0],
             kind="stop_sharing",
             source="app",
             reporterName="李老板",

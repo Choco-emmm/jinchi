@@ -105,14 +105,7 @@ class CampusDeliveryRulesTest(ServiceFixture):
 
     def publish(self, content):
         submitted = self.post("works/submit", self.alice, content=content)
-        self.assertEqual("pending", submitted["status"])
-        return self.post(
-            "admin/review",
-            "admin",
-            id=submitted["id"],
-            entryIds=submitted["entryIds"],
-            action="approve",
-        )
+        return submitted
 
     def test_region_scope_never_infers_delivery_campuses(self):
         # REGION 食单下未配置 campusDeliveryRules 的商家，配送校区列表必须为空，绝不从 10 校反推。

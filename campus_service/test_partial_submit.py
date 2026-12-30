@@ -58,14 +58,7 @@ class PartialSubmitTest(test_auth.ServiceFixture):
     def publish_initial(self):
         self.alice = self.login("alice@example.org")["token"]
         self.server.admin_token = self.admin = "admin-only"
-        first = self.post("works/submit", self.alice, content=base_content())
-        live = self.post(
-            "admin/review",
-            self.admin,
-            id=first["id"],
-            entryIds=first["entryIds"],
-            action="approve",
-        )
+        live = self.post("works/submit", self.alice, content=base_content())
         self.assertEqual(("published", 1), (live["status"], live["contentVersion"]))
         return live
 
@@ -181,50 +174,27 @@ class PartialSubmitTest(test_auth.ServiceFixture):
         self.assertTrue(rebased2["draftCleared"])
         self.assertIsNone(rebased2["rebasedDraft"])
 
-    def test_safety_on_review_rejection_and_stale_base_version(self):
+    def test_metadata_publishes_and_stale_base_version_is_rejected(self):
         v1 = self.publish_initial()
         e0 = v1["entryIds"][0]
 
         draft = draft_from_work(v1)
-        # Metadata change (name) triggers manual review
         draft["content"]["name"] = "改名后的午餐清单"
         draft["content"]["merchants"][0]["ruleNote"] = "顺便改的规则"
 
         sel = {"metadata": ["name"]}
         built = partial_submit.build_partial_submission(v1, draft, sel)
-        pending = self.post("works/submit", self.alice, **built["request"])
-        self.assertEqual(("pending", 1), (pending["status"], pending["contentVersion"]))
-
-        # While pending, rebase must NOT clear or advance draft
-        not_rebased = partial_submit.rebase_remaining_draft(v1, draft, sel, pending, built["addedLocalKeys"])
-        self.assertFalse(not_rebased["rebased"])
-        self.assertFalse(not_rebased["draftCleared"])
-        self.assertEqual(draft, not_rebased["rebasedDraft"])
-
-        # Reviewer rejects -> live published v1 stays intact, local draft stays intact
-        returned = self.post(
-            "admin/review",
-            self.admin,
-            id=v1["id"],
-            entryIds=pending["entryIds"],
-            reviewToken=pending["reviewToken"],
-            action="return",
-            reason="标题不明确",
-        )
-        self.assertEqual(("returned", 1), (returned["status"], returned["contentVersion"]))
+        v2 = self.post("works/submit", self.alice, **built["request"])
+        self.assertEqual(("published", 2), (v2["status"], v2["contentVersion"]))
+        rebased = partial_submit.rebase_remaining_draft(v1, draft, sel, v2, built["addedLocalKeys"])
+        self.assertTrue(rebased["rebased"])
+        self.assertEqual("顺便改的规则", rebased["rebasedDraft"]["content"]["merchants"][0]["ruleNote"])
         live_v1 = self.post("works/version", self.alice, id=v1["id"], version=1)
         self.assertEqual("北区午餐清单", live_v1["content"]["name"])
 
         # Stale baseVersion conflict -> raises 409 and never silently overwrites
         stale_draft = draft_from_work(v1)
         stale_draft["content"]["merchants"][0]["ruleNote"] = "旧版本草稿"
-        # Advance server to v2 using a fresh edit
-        fresh_draft = draft_from_work(v1)
-        fresh_draft["content"]["merchants"][1]["ruleNote"] = "线上新版本"
-        fresh_built = partial_submit.build_partial_submission(v1, fresh_draft, {"modified": [f"merchant:mod:{v1['entryIds'][1]}"]})
-        v2 = self.post("works/submit", self.alice, **fresh_built["request"])
-        self.assertEqual(2, v2["contentVersion"])
-
         with self.assertRaises(ApiError) as ctx:
             partial_submit.build_partial_submission(v2, stale_draft, {"modified": [f"merchant:mod:{e0}"]})
         self.assertEqual(409, ctx.exception.status)
@@ -234,4 +204,4 @@ class PartialSubmitTest(test_auth.ServiceFixture):
         self.post("works/submit", self.alice, status=409, **stale_built["request"])
         # Live v2 remains intact
         live_v2 = self.post("works/version", self.alice, id=v1["id"], version=2)
-        self.assertEqual("线上新版本", live_v2["content"]["merchants"][1]["ruleNote"])
+        self.assertEqual("改名后的午餐清单", live_v2["content"]["name"])
