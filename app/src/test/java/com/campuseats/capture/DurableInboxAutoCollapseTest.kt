@@ -314,7 +314,32 @@ class DurableInboxAutoCollapseTest {
     }
 
     @Test
-    fun foldedMultiMessageNotificationIsNeverDismissed() = runTest {
+    fun foldedEvidenceSurvivesQueueAndMixedConversationsStayVisible() = runTest {
+        val name = "午饭群"
+        val id = seedBoundGroup(name)
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode(NotificationGroupMode.AUTO_COLLAPSE.name)
+        val single = wechatSnapshot(name, "[20条]老板：今日午餐开团", "single")
+            .copy(isGroupConversation = true, conversationTitle = name)
+        orchestrator.handle(single)
+        assertThat(dismissPort.dismissed).isEmpty()
+        consumer.processDue()
+        assertThat(sink.calls.single().text).isEqualTo("老板：今日午餐开团")
+        assertThat(dismissPort.dismissed.single().key).isEqualTo("single")
+
+        preferences.setGroupMuteOverride(id, GroupNotificationMuteOverride.MUTE)
+        preferences.setGroupMuteOverride(seedBoundGroup("晚饭群"), GroupNotificationMuteOverride.MUTE)
+        orchestrator.handle(single.copy(key = "mixed", messagingConversationTitles = listOf("小王", name)))
+        orchestrator.handle(single.copy(key = "groups", messagingConversationTitles = listOf("晚饭群", name)))
+        orchestrator.handle(single.copy(key = "summary", isGroupSummary = true))
+        orchestrator.handle(single.copy(key = "muted", text = "[20条]老板：明日开团"))
+        assertThat(dismissPort.dismissed.map { it.key }).containsExactly("single", "muted")
+        consumer.processDue()
+        assertThat(dismissPort.dismissed).hasSize(2)
+    }
+
+    @Test
+    fun foldedWithoutConversationEvidenceIsPreserved() = runTest {
         seedBoundGroup("广工煲仔饭群")
         preferences.setNotifyHostingEnabled(true)
         preferences.setNotifyGlobalGroupMode(NotificationGroupMode.AUTO_COLLAPSE.name)

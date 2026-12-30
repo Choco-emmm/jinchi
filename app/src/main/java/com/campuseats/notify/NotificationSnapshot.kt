@@ -47,6 +47,11 @@ data class NotificationSnapshot(
     /** 系统发布时刻只用于匹配通知实例，业务时间仍沿用消息时间。 */
     val systemPostTimeMillis: Long? = null,
     val listenerSession: Long? = null,
+    val conversationTitle: String? = null,
+    val isGroupConversation: Boolean? = null,
+    val groupKey: String? = null,
+    val messagingConversationTitles: List<String> = emptyList(),
+    val incompleteMessageTitles: Boolean = false,
 ) {
     /**
      * 标题 + 正文拼接的展示文本，供关键词 / 源渠道匹配使用；扩展长文本比基础摘要

@@ -24,9 +24,15 @@ class AndroidNotificationDismissPort : NotificationDismissPort {
         ) {
             return DismissAttempt(DismissOutcome.NOT_PRESENT)
         }
+        request.conversationEvidence?.let { expected ->
+            if (!WechatFoldedEvidenceEvaluator.stillMatches(expected, service.snapshotOf(match))) {
+                return DismissAttempt(DismissOutcome.NOT_PRESENT)
+            }
+        }
         if (service !== CampusEatsNotificationListenerService.boundService || session != service.listenerSession) {
             return DismissAttempt(DismissOutcome.UNAVAILABLE)
         }
-        return service.requestDismiss(request.copy(postTimeMillis = match.postTime), session)
+        // 删除回调只能提供实例身份，跟踪器不保留会话字段。
+        return service.requestDismiss(request.copy(postTimeMillis = match.postTime, conversationEvidence = null), session)
     }
 }

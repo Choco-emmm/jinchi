@@ -221,6 +221,14 @@ class NotificationChannelPolicyTest {
     }
 
     @Test
+    fun foldedCountDoesNotExpandHiddenMessages() {
+        val folded = snapshot(text = "[20条]老板：开团")
+        assertThat(policy.isFolded(folded)).isTrue()
+        assertThat(policy.stripFoldedPrefix(folded.resolvableBody)).isEqualTo("老板：开团")
+        assertThat(folded.messagingConversationTitles).isEmpty()
+    }
+
+    @Test
     fun foldedPrefix_isRecognizedAndStripped() {
         assertThat(policy.isFolded(snapshot(text = "[3条]甜品商家A: 明天开团"))).isTrue()
         assertThat(policy.isFolded(snapshot(text = "甜品商家A: 明天开团"))).isFalse()

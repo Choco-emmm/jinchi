@@ -2135,6 +2135,25 @@ class NotificationOrchestratorTest {
     }
 
     @Test
+    fun foldedSaved_requiresEvidenceForThisGroupEvenWithSharedMerchant() = runTest {
+        val merchant = createMerchant()
+        val name = "甜品福利群"
+        watchSources.save(merchant.merchant.id, name, WatchSourceType.GROUP_CHAT)
+        watchSources.save(merchant.merchant.id, "甜品福利群二", WatchSourceType.GROUP_CHAT)
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode("AUTO_COLLAPSE")
+        val port = FakeDismissPort()
+        val orch = buildOrchestrator(port)
+        val folded = snap(title = name, text = "[20条]@所有人 明天 11:30 开团，栗子泥奶酪球", id = 50)
+            .copy(isGroupConversation = true, conversationTitle = name)
+
+        orch.handle(folded.copy(conversationTitle = "甜品福利群二", id = 51, key = "other"))
+        assertThat(port.requests).isEmpty()
+        orch.handle(folded)
+        assertThat(port.requests.single().key).isEqualTo(folded.key)
+    }
+
+    @Test
     fun foldedMergedNotification_keptEvenWhenBound() = runTest {
         val merchant = createMerchant()
         watchSources.save(merchant.merchant.id, "甜品福利群", WatchSourceType.GROUP_CHAT)

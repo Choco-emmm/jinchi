@@ -86,6 +86,7 @@ class NotificationCaptureOrchestrator(
         val target = NotificationDismissRequest(
             snapshot.packageName, snapshot.key, snapshot.tag, snapshot.id,
             snapshot.systemPostTimeMillis ?: snapshot.postTimeMillis, snapshot.listenerSession,
+            conversationEvidence = WechatFoldedEvidenceEvaluator.capture(snapshot),
         )
         val title = snapshot.title?.trim().orEmpty()
         val filteredMessage = decision is ChannelDecision.Rejected && when (decision.reason) {
@@ -146,6 +147,7 @@ class NotificationCaptureOrchestrator(
                         isGroupSummary = snapshot.isGroupSummary,
                         postTimeMillis = snapshot.systemPostTimeMillis ?: snapshot.postTimeMillis,
                         listenerSession = snapshot.listenerSession,
+                        conversationEvidence = target.conversationEvidence,
                     )
                 )
             } catch (c: CancellationException) {

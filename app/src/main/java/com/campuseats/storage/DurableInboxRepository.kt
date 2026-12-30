@@ -34,6 +34,7 @@ data class InboxEnqueueRequest(
     val postTimeMillis: Long? = null,
     val isGroupSummary: Boolean = false,
     val listenerSession: Long? = null,
+    val conversationEvidence: com.campuseats.notify.WechatConversationEvidence? = null,
 )
 
 /** 持久化收件箱条目的领域视图。 */

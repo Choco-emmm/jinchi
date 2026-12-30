@@ -39,10 +39,31 @@ class CampusEatsNotificationListenerService : NotificationListenerService() {
      * 消息原始值兼容数组 / 列表 / 单条对象 / 纯文本；类型不符的元素跳过，
      * 单条类型异常不会丢掉整条通知。
      */
-    private fun readExpandedText(extras: Bundle?): String? {
+    @Suppress("DEPRECATION")
+    private fun messageEntries(extras: Bundle?): List<*> =
+        when (val raw = runCatching { extras?.get(Notification.EXTRA_MESSAGES) }.getOrNull()) {
+            is Array<*> -> raw.toList()
+            is List<*> -> raw
+            null -> emptyList<Any>()
+            else -> listOf(raw)
+        }
+
+    private fun messageTitles(entry: Any?): List<String> {
+        val fields = when (entry) {
+            is Bundle -> listOfNotNull(entry, entry.getBundle("extras"))
+            is Notification.MessagingStyle.Message -> listOf(entry.extras)
+            else -> emptyList()
+        }
+        return fields.flatMap { bundle ->
+            listOf(Notification.EXTRA_CONVERSATION_TITLE, "conversationTitle", "groupName")
+                .mapNotNull { bundle.getCharSequence(it)?.toString()?.trim() }
+        }
+    }
+
+    private fun readExpandedText(extras: Bundle?, entries: List<*>): String? {
         extras ?: return null
         val messages = NotificationMessageReader.readMessageTexts(
-            runCatching { extras.get(Notification.EXTRA_MESSAGES) }.getOrNull(),
+            entries,
         )
         val textLines = NotificationMessageReader.readMessageTexts(
             runCatching { extras.get(Notification.EXTRA_TEXT_LINES) }.getOrNull(),
@@ -113,10 +134,26 @@ class CampusEatsNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        val notification = sbn?.notification ?: return
+        if (sbn?.notification == null) return
         dismissTracker.posted(sbn.identity())
+        val snapshot = snapshotOf(sbn)
+        scope.launch {
+            val container = (application as? CampusEatsApplication)?.container ?: return@launch
+            container.notificationOrchestrator.handle(snapshot)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    internal fun snapshotOf(sbn: StatusBarNotification): NotificationSnapshot {
+        val notification = sbn.notification
         val extras = notification.extras
-        val expandedText = readExpandedText(extras)
+        val entries = messageEntries(extras)
+        val wechat = sbn.packageName == NotificationChannelPolicy.WECHAT_PACKAGE
+        val titles = if (wechat) entries.map { messageTitles(it) } else emptyList()
+        val visibleEntries = if (wechat) {
+            entries.map { if (it is Bundle) it.getCharSequence("text") else it }
+        } else entries
+        val expandedText = readExpandedText(extras, visibleEntries)
         val flags = notification.flags
         val isGroupSummary = (flags and Notification.FLAG_GROUP_SUMMARY) != 0
         val isOngoing = (flags and Notification.FLAG_ONGOING_EVENT) != 0
@@ -124,7 +161,12 @@ class CampusEatsNotificationListenerService : NotificationListenerService() {
         val hasCustomContentView = notification.contentView != null || notification.bigContentView != null
         val extrasKeys = extras?.keySet()?.sorted().orEmpty()
         val effectiveTime = if (notification.`when` > 0L) notification.`when` else sbn.postTime
-        val snapshot = NotificationSnapshot(
+        return NotificationSnapshot(
+            conversationTitle = extras?.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString(),
+            isGroupConversation = extras?.get(Notification.EXTRA_IS_GROUP_CONVERSATION) as? Boolean,
+            groupKey = sbn.groupKey,
+            messagingConversationTitles = titles.flatten().distinct(),
+            incompleteMessageTitles = titles.any { it.isEmpty() },
             packageName = sbn.packageName,
             channelId = notification.channelId,
             category = notification.category,
@@ -145,10 +187,6 @@ class CampusEatsNotificationListenerService : NotificationListenerService() {
             extrasKeys = extrasKeys,
             liveFocusPayload = readLiveFocusPayload(extras),
         )
-        scope.launch {
-            val container = (application as? CampusEatsApplication)?.container ?: return@launch
-            container.notificationOrchestrator.handle(snapshot)
-        }
     }
 
     override fun onListenerConnected() {
