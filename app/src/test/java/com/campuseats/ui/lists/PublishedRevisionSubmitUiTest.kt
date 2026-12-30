@@ -101,31 +101,35 @@ class PublishedRevisionSubmitUiTest {
         }
 
     @Test
-    fun nineMerchantsPublishDirectlyAndTenRequireReview() {
+    fun nineAndTenMerchantsBothPublishDirectly() {
         val w = work(10)
         val nine = computePartialRevisionDiff(w, editedDraft(w, 9))
         val ten = computePartialRevisionDiff(w, editedDraft(w, 10))
         val p9 = planRevisionAction(nine, nine.allSelection())
         val p10 = planRevisionAction(ten, ten.allSelection())
         assertThat(p9.actionLabel).isEqualTo(REVISION_ACTION_PUBLISH)
-        assertThat(p10.actionLabel).isEqualTo(REVISION_ACTION_REVIEW)
+        assertThat(p10.actionLabel).isEqualTo(REVISION_ACTION_PUBLISH)
         assertThat(p10.reasonText).contains("10")
     }
 
     @Test
-    fun contactAndMetadataChangesRequireReviewWithReason() {
+    fun contactAndMetadataChangesPublishDirectlyWithSummary() {
         val w = work(3)
         val contact = computePartialRevisionDiff(w, editedDraft(w, 1, contacts = true))
         assertThat(planRevisionAction(contact, contact.allSelection()).reasonText).contains("联系方式")
         val meta = computePartialRevisionDiff(w, editedDraft(w, 0, rename = true))
         val plan = planRevisionAction(meta, meta.allSelection())
-        assertThat(plan.needsReview).isTrue()
+        assertThat(plan.actionLabel).isEqualTo(REVISION_ACTION_PUBLISH)
         assertThat(plan.reasonText).contains("名称")
-        assertThat(planRevisionAction(meta, PartialSubmissionSelection()).needsReview).isFalse()
+        assertThat(planRevisionAction(contact, contact.allSelection()).actionLabel).isEqualTo(REVISION_ACTION_PUBLISH)
+        val scope = computePartialRevisionDiff(w, editedDraft(w, 0).copy(campus = "南区"))
+        val scopePlan = planRevisionAction(scope, scope.allSelection())
+        assertThat(scopePlan.actionLabel).isEqualTo(REVISION_ACTION_PUBLISH)
+        assertThat(scopePlan.reasonText).contains("适用范围")
     }
 
     @Test
-    fun uncheckingChangeSwitchesLabelAndEmptySelectionDisablesSubmit() {
+    fun contactChangePublishesDirectlyAndEmptySelectionDisablesSubmit() {
         val w = work(3)
         val draft = editedDraft(w, 1, contacts = true)
         compose.setThemedContent {
@@ -138,7 +142,7 @@ class PublishedRevisionSubmitUiTest {
         compose.waitForTag("revision_live_card").assertIsDisplayed()
         compose.onNodeWithTag("revision_local_card").assertIsDisplayed()
         compose.onNodeWithTag("revision_contact_merchant:mod:e0").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("revision_plan_label").performScrollTo().assertTextContains(REVISION_ACTION_REVIEW, substring = true)
+        compose.onNodeWithTag("revision_plan_label").performScrollTo().assertTextContains(REVISION_ACTION_PUBLISH, substring = true)
         compose.onNodeWithTag("revision_submit").performScrollTo().assertIsEnabled()
         compose.onNodeWithTag("revision_check_merchant:mod:e0").performScrollTo().performClick()
         compose.onNodeWithTag("revision_submit").performScrollTo().assertIsNotEnabled()
@@ -335,36 +339,15 @@ private class FakeRevisionService(initial: AuthorWork) : CampusListService {
             val entries = body.getValue("entryIds").jsonArray.mapIndexed { idx, el ->
                 (el as? JsonPrimitive)?.takeIf { it.isString }?.content ?: "new_$idx"
             }
-            val needsReview = requiresReview(live, content, entries)
-            live = if (needsReview) {
-                live.copy(status = "pending", reason = "", content = content, entryIds = entries)
-            } else {
-                live.copy(
-                    status = "published",
-                    reason = "",
-                    contentVersion = live.contentVersion + 1,
-                    content = content,
-                    entryIds = entries,
-                )
-            }
+            live = live.copy(
+                status = "published",
+                reason = "",
+                contentVersion = live.contentVersion + 1,
+                content = content,
+                entryIds = entries,
+            )
             wire.encodeToJsonElement(live).jsonObject
         }
         else -> error("unexpected $path")
-    }
-
-    private fun requiresReview(previous: AuthorWork, content: Submission, entryIds: List<String>): Boolean {
-        val before = previous.entryIds.zip(previous.content.merchants).toMap()
-        val after = entryIds.zip(content.merchants).toMap()
-        if (after.any { (k, m) -> m.contacts != before[k]?.contacts.orEmpty() }) return true
-        val changed = (before.keys + after.keys).count { k -> before[k] != after[k] }
-        return changed >= 10 ||
-            previous.content.school != content.school ||
-            previous.content.campus != content.campus ||
-            previous.content.name != content.name ||
-            previous.content.author != content.author ||
-            previous.content.note != content.note ||
-            previous.content.scopeKind != content.scopeKind ||
-            previous.content.scopeTargets != content.scopeTargets ||
-            previous.content.region != content.region
     }
 }

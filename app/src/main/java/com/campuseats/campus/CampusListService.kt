@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -20,7 +21,14 @@ class CampusServiceError(
     val reason: String,
     val field: String? = null,
     val detail: String? = null,
-) : IOException(reason)
+) : IOException(reason) {
+    val publishMessage: String?
+        get() = when {
+            status == 429 && reason == "rate_limited" -> detail?.takeIf { it.isNotBlank() } ?: "发布过于频繁，请稍后再试"
+            status == 403 && reason == "author_banned" -> detail?.takeIf { it.isNotBlank() } ?: "当前账号已被限制发布"
+            else -> null
+        }
+}
 
 class HttpCampusListService(private val baseUrl: String) : CampusListService {
     override suspend fun post(path: String, body: JsonObject, token: String?): JsonObject =
@@ -47,9 +55,9 @@ class HttpCampusListService(private val baseUrl: String) : CampusListService {
                         val raw = connection.errorStream.bufferedReader().use { it.readText() }
                         Json.parseToJsonElement(raw).jsonObject
                     }.getOrNull()
-                    val reason = payload?.get("error")?.jsonPrimitive?.content
-                    val field = payload?.get("field")?.jsonPrimitive?.content
-                    val detail = payload?.get("detail")?.jsonPrimitive?.content
+                    val reason = payload?.get("error")?.jsonPrimitive?.contentOrNull
+                    val field = payload?.get("field")?.jsonPrimitive?.contentOrNull
+                    val detail = payload?.get("detail")?.jsonPrimitive?.contentOrNull
                     throw CampusServiceError(status, reason ?: "unavailable", field, detail)
                 }
                 val response = connection.inputStream.bufferedReader().use { it.readText() }

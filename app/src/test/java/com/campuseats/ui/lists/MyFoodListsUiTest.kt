@@ -287,6 +287,20 @@ class MyFoodListsUiTest {
     }
 
     @Test
+    fun takedownAndReturnedRowsKeepTheirReasonsAndDistinctActions() {
+        val removed = AuthorWork("admin", "removed", "", 1, sampleSubmission("早餐", "东区"), listOf("e"),
+            removedBy = "admin_takedown", removalReason = "重复广告")
+        val items = mergeMyFoodLists(drafts = emptyList(), ownerId = "author-1", works = listOf(
+            removed, removed.copy(id = "self", removedBy = "author_takedown", removalReason = ""),
+            removed.copy(id = "old", status = "returned", removedBy = null, reason = "请补充地址"),
+        )).associateBy { it.key }
+        assertThat(items.getValue("work:admin").statusNote).contains("重复广告")
+        assertThat(items.getValue("work:admin").status).isEqualTo(MyFoodListStatus.REMOVED)
+        assertThat(items.getValue("work:self").statusNote).contains("重新发布")
+        assertThat(items.getValue("work:old").statusNote).isEqualTo("请补充地址")
+    }
+
+    @Test
     fun publishedWorkAndLocalRevisionDraftMergeIntoSingleRow() {
         val work = AuthorWork(
             id = "work-unified",

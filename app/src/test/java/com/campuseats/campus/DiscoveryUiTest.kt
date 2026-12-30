@@ -195,6 +195,43 @@ class DiscoveryUiTest {
     }
 
     @Test
+    fun anonymousWorkReportShowsRateLimitThenConfirmsReceipt() {
+        val requests = mutableListOf<JsonObject>()
+        val messages = mutableListOf<String>()
+        val container = newContainer(CampusListService { path, body, token ->
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work))) }
+                "catalog/notices" -> buildJsonObject { put("notices", buildJsonArray {}) }
+                "work-reports/submit" -> {
+                    assertThat(token).isNull()
+                    requests += body
+                    if (requests.size == 1) throw CampusServiceError(429, "rate_limited", detail = "举报次数已达上限")
+                    buildJsonObject { put("id", "report"); put("status", "pending") }
+                }
+                else -> error(path)
+            }
+        })
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false,
+                onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = { messages += it })
+        }
+        openSchoolCampus()
+        openGuideCard(work.id)
+        compose.waitForTag("work_report_menu").performScrollTo().performClick()
+        compose.waitForText("举报违规食单").performClick()
+        compose.waitForText("违规图文").performClick()
+        compose.onNodeWithTag("work_report_note").performTextInput("图".repeat(201))
+        compose.onNodeWithText("提交举报").performClick()
+        compose.waitForText("举报次数已达上限").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("提交举报").performClick()
+        compose.waitForCondition("举报成功") { "已收到举报，管理员会尽快核实" in messages }
+        assertThat(requests).hasSize(2)
+        assertThat(requests.last().getValue("workId").jsonPrimitive.content).isEqualTo(work.id)
+        assertThat(requests.last().getValue("reasonCode").jsonPrimitive.content).isEqualTo("inappropriate_media")
+        assertThat(requests.last().getValue("note").jsonPrimitive.content).isEqualTo("图".repeat(200))
+    }
+
+    @Test
     fun saveWholeWorkThenReopenLatestAndRemoveWithoutFollowing() {
         var latest = work
         val container = newContainer(CampusListService { path, _, _ ->
