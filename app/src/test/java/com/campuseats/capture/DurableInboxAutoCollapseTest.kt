@@ -208,6 +208,7 @@ class DurableInboxAutoCollapseTest {
             sink = guardedSink, auditRepository = auditRepo, preferences = preferences,
             inboxEnqueuer = guarded, watchSources = watchSources, dismissPort = dismissPort,
         )
+        sink.outcome = GroupBuyCaptureOutcome.Ignored
         val name = "午餐快报"
         val id = seedBoundGroup(name)
         preferences.setGroupMuteOverride(id, GroupNotificationMuteOverride.MUTE)
@@ -217,12 +218,29 @@ class DurableInboxAutoCollapseTest {
             repeat(2) { queued.handle(snapshot) }
             assertThat(dismissPort.dismissed).hasSize(index + 1)
             assertThat(sink.calls).hasSize(index)
+            val logs = auditRepo.observeLogs().first()
+            assertThat(logs).hasSize(index + 1)
+            assertThat(logs.all { it.cleaned && it.title == name && it.bodyPreview == "老板：[图片]" }).isTrue()
             repeat(2) { guarded.processDue() }
             assertThat(sink.calls).hasSize(index + 1)
             assertThat(sink.calls.last().text).isEqualTo(snapshot.text)
             assertThat(dismissPort.dismissed).hasSize(index + 1)
             assertThat(batches).isEqualTo(0)
+            assertThat(auditRepo.observeLogs().first().map { it.outcome })
+                .containsExactlyElementsIn(List(index + 1) { "Ignored" })
         }
+    }
+
+    @Test
+    fun clearingMutedImageBeforeConsumptionDoesNotRestoreCollapsedRow() = runTest {
+        val name = "午饭群"
+        preferences.setGroupMuteOverride(seedBoundGroup(name), GroupNotificationMuteOverride.MUTE)
+        sink.outcome = GroupBuyCaptureOutcome.Ignored
+        orchestrator.handle(wechatSnapshot(name, "小王：[图片]"))
+        assertThat(auditRepo.observeLogs().first().single().cleaned).isTrue()
+        auditRepo.clearAll()
+        consumer.processDue()
+        assertThat(auditRepo.observeLogs().first()).isEmpty()
     }
 
     @Test
@@ -336,6 +354,8 @@ class DurableInboxAutoCollapseTest {
         assertThat(dismissPort.dismissed.map { it.key }).containsExactly("single", "muted")
         consumer.processDue()
         assertThat(dismissPort.dismissed).hasSize(2)
+        assertThat(auditRepo.observeLogs().first().filter { it.cleaned }.map { it.bodyPreview })
+            .containsExactly("老板：今日午餐开团", "老板：明日开团")
     }
 
     @Test

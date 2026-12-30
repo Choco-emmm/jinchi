@@ -66,6 +66,7 @@ import com.campuseats.parser.StoredKeywordList
 import com.campuseats.parser.TriggerAttachmentKind
 import com.campuseats.parser.TriggerMode
 import com.campuseats.parser.WatchSourceType
+import com.campuseats.notify.DismissStatus
 import com.campuseats.storage.CaptureAuditLog
 import com.campuseats.storage.DurableInboxEntry
 import com.campuseats.storage.InboxStatus
@@ -1680,7 +1681,7 @@ private fun MutedUnboundGroupsCard(
 }
 
 @Composable
-private fun AuditLogCard(
+internal fun AuditLogCard(
     logs: List<CaptureAuditLog>,
     zoneId: ZoneId,
     inboxEntries: List<DurableInboxEntry> = emptyList(),
@@ -1703,21 +1704,34 @@ private fun AuditLogCard(
             }
         }
         Text(
-            "只记录生成了线索或活动的通知。",
+            "本机保留最近 7 天的处理结果和脱敏摘要。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (logs.isEmpty()) {
+        var confirmedOnly by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        FilterChip(
+            selected = confirmedOnly,
+            onClick = { confirmedOnly = !confirmedOnly },
+            label = { Text("已收起的通知") },
+        )
+        val visibleLogs = if (confirmedOnly) logs.filter {
+            it.cleaned && it.dismissStatus == DismissStatus.CONFIRMED.name
+        } else logs
+        if (visibleLogs.isEmpty()) {
             Text(
-                "暂无捕获记录。",
+                if (confirmedOnly) "近 7 天暂无已收起的通知。" else "暂无捕获记录。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            logs.take(50).forEach { log ->
+            visibleLogs.take(50).forEach { log ->
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val result = outcomeLabel(log.outcome)
+                    val status = if (log.cleaned && log.dismissStatus == DismissStatus.CONFIRMED.name) {
+                        "已收起 · $result"
+                    } else result
                     Text(
-                        "${formatTime(log.createdAtEpochMillis, zoneId)} · ${log.title ?: "未知来源"} · ${outcomeLabel(log.outcome)}",
+                        "${formatTime(log.createdAtEpochMillis, zoneId)} · ${log.title ?: "未知来源"} · $status",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -1726,7 +1740,7 @@ private fun AuditLogCard(
                         log.activityId?.let { "活动 $it" },
                         log.rejectReason?.let { "原因 $it" },
                     )
-                    if (refs.isNotEmpty()) {
+                    if (!confirmedOnly && refs.isNotEmpty()) {
                         Text(refs.joinToString(" · "), style = MaterialTheme.typography.labelSmall)
                     }
                     log.bodyPreview?.let {
@@ -1740,7 +1754,7 @@ private fun AuditLogCard(
             }
         }
         val activeInbox = inboxEntries.filter { it.status != InboxStatus.DONE }
-        if (activeInbox.isNotEmpty()) {
+        if (!confirmedOnly && activeInbox.isNotEmpty()) {
             Text(
                 "待处理队列（48h 内）",
                 style = MaterialTheme.typography.titleSmall,
@@ -1792,6 +1806,7 @@ private fun outcomeLabel(outcome: String): String = when (outcome) {
     "CutoffUpdated" -> "已更新截单时间"
     "DeliveryUpdated" -> "已更新配送时间"
     "Failed" -> "写入失败"
+    "Notification" -> "待解析"
     "Ignored", "Rejected" -> "已忽略"
     else -> outcome
 }

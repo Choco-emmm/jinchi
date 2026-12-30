@@ -52,7 +52,9 @@ class CaptureAuditLogRepository(
      * 避免升级后把已被策略丢弃的私聊正文重新翻出来（随 7 天保留窗口自然过期）。
      */
     fun observeLogs(): Flow<List<CaptureAuditLog>> = dao.observeAll().map { rows ->
-        rows.filter { it.outcome != LEGACY_REJECTED_OUTCOME }.map { it.toDomain() }
+        val cutoff = clock.nowEpochMillis() - RETENTION_DAYS * DAY_MILLIS
+        rows.filter { it.createdAtEpochMillis >= cutoff && it.outcome != LEGACY_REJECTED_OUTCOME }
+            .map { it.toDomain() }
     }
 
     @Suppress("UNUSED_PARAMETER") // 兼容旧调用的 cleaned 参数，只有确认状态能标记已收起。
@@ -71,10 +73,11 @@ class CaptureAuditLogRepository(
         dismissAttempt: DismissAttempt? = null,
         dismissStatus: String? = dismissAttempt?.status?.name,
         notificationInstanceId: String? = dismissAttempt?.instanceId,
+        inboxEntryId: String? = null,
     ): CaptureAuditLog {
         val now = clock.nowEpochMillis()
         val entity = CaptureAuditLogEntity(
-            id = UUID.randomUUID().toString(),
+            id = inboxEntryId ?: UUID.randomUUID().toString(),
             sourceName = sourceName,
             channelId = channelId,
             title = title?.trim()?.takeIf { it.isNotEmpty() },
@@ -99,6 +102,11 @@ class CaptureAuditLogRepository(
         pruneExpired()
         return entity.toDomain()
     }
+
+    internal suspend fun completeInboxAudit(
+        entryId: String, outcome: String, leadId: String?, activityId: String?,
+        reason: String?, keyword: String?, origin: String?,
+    ): Boolean = dao.completeInboxAudit(entryId, outcome, leadId, activityId, reason, keyword, origin) > 0
 
     suspend fun expireDismissRequests(before: Long) = dao.expireDismissRequests(before)
 
