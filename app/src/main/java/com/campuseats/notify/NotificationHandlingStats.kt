@@ -1,6 +1,36 @@
 package com.campuseats.notify
 
 import com.campuseats.storage.CaptureAuditLog
+import com.campuseats.storage.GroupBuyActivity
+
+data class WeeklyNotificationStats(
+    val periodStartMillis: Long,
+    val periodEndMillis: Long,
+    val confirmedCollapsedCount: Int,
+    val organizedGroupBuyCount: Int,
+    val hasReliableData: Boolean,
+)
+
+fun computeWeeklyNotificationStats(
+    logs: List<CaptureAuditLog>,
+    activities: List<GroupBuyActivity>,
+    periodStartMillis: Long,
+    periodEndMillis: Long,
+): WeeklyNotificationStats {
+    val period = periodStartMillis until periodEndMillis
+    val collapsed = logs.asSequence()
+        .filter { it.createdAtEpochMillis in period && it.dismissStatus == DismissStatus.CONFIRMED.name }
+        .distinctBy { it.notificationInstanceId?.takeUnless(String::isBlank) ?: it.id }
+        .count()
+    val organized = activities.asSequence()
+        .filter { it.createdAtEpochMillis in period }
+        .distinctBy { it.id }
+        .count()
+    return WeeklyNotificationStats(
+        periodStartMillis, periodEndMillis, collapsed, organized,
+        hasReliableData = collapsed > 0 || organized > 0,
+    )
+}
 
 /**
  * 通知处理量与原因聚合（只读派生，不落新表）。
