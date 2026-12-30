@@ -116,6 +116,35 @@ class NotificationWakeLockTest {
     }
 
     @Test
+    fun cancelledProcessing_releasesItsOwnWakeLockAndPropagatesCancellation() = runTest {
+        val cancelledSink = object : NotificationCaptureSink {
+            override suspend fun ingestNotification(
+                groupKey: String,
+                messageId: String,
+                text: String,
+                epochMillis: Long,
+                channelTarget: String?,
+                isOwnMessage: Boolean,
+            ): GroupBuyCaptureOutcome = throw kotlinx.coroutines.CancellationException("cancelled")
+        }
+        val orchestrator = NotificationCaptureOrchestrator(
+            sink = cancelledSink,
+            auditRepository = auditRepository,
+            preferences = preferences,
+            wakeLockPort = wakeLock,
+        )
+
+        val failure = runCatching {
+            orchestrator.handle(snap(text = "甜品商家A：明天 11:40 开团下单", id = 1))
+        }.exceptionOrNull()
+        assertThat(failure).isInstanceOf(kotlinx.coroutines.CancellationException::class.java)
+
+        assertThat(wakeLock.acquireCount).isEqualTo(1)
+        assertThat(wakeLock.releaseCount).isEqualTo(1)
+        assertThat(wakeLock.lastTimeoutMillis).isEqualTo(NotificationCaptureOrchestrator.WAKE_LOCK_TIMEOUT_MILLIS)
+    }
+
+    @Test
     fun failingProcessing_releasesWakeLockExactlyOnceWithoutDoubleRelease() = runTest {
         val failingSink = object : NotificationCaptureSink {
             override suspend fun ingestNotification(

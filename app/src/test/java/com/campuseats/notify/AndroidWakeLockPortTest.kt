@@ -9,6 +9,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowPowerManager
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -25,12 +29,12 @@ class AndroidWakeLockPortTest {
 
     @Test
     fun acquireWithTimeout_holdsPartialWakeLock() {
-        port.acquire(10_000L)
+        val lease = checkNotNull(port.acquire(10_000L))
 
         val lock = ShadowPowerManager.getLatestWakeLock()
         assertThat(lock).isNotNull()
         assertThat(lock.isHeld).isTrue()
-        port.release()
+        lease.close()
         assertThat(lock.isHeld).isFalse()
     }
 
@@ -46,18 +50,84 @@ class AndroidWakeLockPortTest {
 
     @Test
     fun releaseAfterAcquire_isIdempotentWithoutDoubleReleaseCrash() {
-        port.acquire(10_000L)
-        port.release()
-        port.release()
+        val lease = checkNotNull(port.acquire(10_000L))
+        lease.close()
+        lease.close()
     }
 
     @Test
     fun reAcquireAfterRelease_worksAgain() {
-        port.acquire(10_000L)
-        port.release()
-        port.acquire(10_000L)
-        port.release()
+        repeat(2) { checkNotNull(port.acquire(10_000L)).close() }
 
         assertThat(ShadowPowerManager.getLatestWakeLock().isHeld).isFalse()
+    }
+
+    @Test
+    fun concurrentHandlers_keepWakeLockUntilLastOneReleases() {
+        val first = checkNotNull(port.acquire(10_000L))
+        val firstLock = ShadowPowerManager.getLatestWakeLock()
+        val second = checkNotNull(port.acquire(10_000L))
+        val secondLock = ShadowPowerManager.getLatestWakeLock()
+        assertThat(firstLock).isNotSameInstanceAs(secondLock)
+        first.close()
+        first.close()
+        assertThat(firstLock.isHeld).isFalse()
+        assertThat(secondLock.isHeld).isTrue()
+        second.close()
+        assertThat(secondLock.isHeld).isFalse()
+    }
+
+    @Test
+    fun timeoutAndLateCleanup_doNotReleaseAnotherNotification() {
+        val first = checkNotNull(port.acquire(10_000L))
+        val firstLock = ShadowPowerManager.getLatestWakeLock()
+        val second = checkNotNull(port.acquire(10_000L))
+        val secondLock = ShadowPowerManager.getLatestWakeLock()
+        firstLock.release() // 模拟系统先释放
+        first.close()
+        assertThat(secondLock.isHeld).isTrue()
+        second.close()
+        assertThat(secondLock.isHeld).isFalse()
+    }
+
+    @Test
+    fun concurrentCloseOfSameHandle_doesNotReleaseOtherNotification() {
+        val lease = checkNotNull(port.acquire(10_000L))
+        val firstLock = ShadowPowerManager.getLatestWakeLock()
+        val other = checkNotNull(port.acquire(10_000L))
+        val otherLock = ShadowPowerManager.getLatestWakeLock()
+        race { lease.close() }
+        assertThat(firstLock.isHeld).isFalse()
+        assertThat(otherLock.isHeld).isTrue()
+        other.close()
+        assertThat(otherLock.isHeld).isFalse()
+    }
+
+    @Test
+    fun manyConcurrentAcquireReleaseCycles_neverThrowOrLeaveLockHeld() {
+        race {
+            repeat(200) {
+                checkNotNull(port.acquire(10_000L)).close()
+            }
+        }
+        assertThat(ShadowPowerManager.getLatestWakeLock().isHeld).isFalse()
+    }
+
+    private fun race(action: () -> Unit) {
+        val errors = Collections.synchronizedList(mutableListOf<Throwable>())
+        val start = CountDownLatch(1)
+        val workers = (0 until 8).map {
+            thread {
+                runCatching {
+                    check(start.await(5, TimeUnit.SECONDS))
+                    action()
+                }.onFailure { errors += it }
+            }
+        }
+        start.countDown()
+        workers.forEach { it.join(20_000L) }
+
+        assertThat(workers.none { it.isAlive }).isTrue()
+        assertThat(errors).isEmpty()
     }
 }

@@ -14,13 +14,10 @@ class FakeWakeLockPort : WakeLockPort {
     var releaseCount: Int = 0
     var lastTimeoutMillis: Long? = null
 
-    override fun acquire(timeoutMillis: Long) {
+    override fun acquire(timeoutMillis: Long): java.io.Closeable {
         acquireCount++
         lastTimeoutMillis = timeoutMillis
-    }
-
-    override fun release() {
-        releaseCount++
+        return java.io.Closeable { releaseCount++ }
     }
 }
 

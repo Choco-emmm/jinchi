@@ -69,12 +69,7 @@ class NotificationCaptureOrchestrator(
     private val collapseCoordinator = NotificationCollapseCoordinator(preferences, watchSources, dismissPort)
 
     suspend fun handle(snapshot: NotificationSnapshot): NotificationHandleResult {
-        wakeLockPort.acquire(WAKE_LOCK_TIMEOUT_MILLIS)
-        return try {
-            handleLocked(snapshot)
-        } finally {
-            wakeLockPort.release()
-        }
+        return wakeLockPort.acquire(WAKE_LOCK_TIMEOUT_MILLIS).use { handleLocked(snapshot) }
     }
 
     private suspend fun handleLocked(snapshot: NotificationSnapshot): NotificationHandleResult {
@@ -309,11 +304,13 @@ class NotificationCaptureOrchestrator(
     }
 
     /** 来源级被过滤通知计数快照（只读）：键为来源 App 包名；诊断过滤效果用，不含标题 / 正文 / 会话名。 */
-    fun filteredNoiseCounts(): Map<String, Int> = filteredNoiseByPackage.toMap()
+    fun filteredNoiseCounts(): Map<String, Int> = synchronized(filteredNoiseByPackage) { filteredNoiseByPackage.toMap() }
 
     private fun recordFilteredNoise(packageName: String?) {
         val key = packageName?.trim().orEmpty().ifEmpty { UNKNOWN_NOISE_SOURCE }
-        filteredNoiseByPackage[key] = (filteredNoiseByPackage[key] ?: 0) + 1
+        synchronized(filteredNoiseByPackage) {
+            filteredNoiseByPackage[key] = (filteredNoiseByPackage[key] ?: 0) + 1
+        }
     }
 
     companion object {
