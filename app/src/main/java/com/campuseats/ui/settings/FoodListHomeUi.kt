@@ -1,8 +1,18 @@
 package com.campuseats.ui.settings
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -22,7 +32,6 @@ import com.campuseats.campus.REGION_GZ_UNIVERSITY_TOWN
 import com.campuseats.storage.backup.ENTRY_KIND_PLACE
 import com.campuseats.campus.browseChoices
 import com.campuseats.campus.discoveryTopics
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -137,6 +146,7 @@ internal fun FoodListPrototypeHome(
     onMessage: (String) -> Unit,
     onFollowDish: (CatalogRecommendation) -> Unit,
     shareCodeEntry: @Composable () -> Unit,
+    onOpenEntry: (CatalogWork, String) -> Unit = { work, _ -> onOpenWork(work) },
 ) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.4f
     val cream = if (dark) PosterPalette.darkCream else HomeCream
@@ -193,8 +203,8 @@ internal fun FoodListPrototypeHome(
         modifier = Modifier
             .fillMaxWidth()
             .background(cream)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 3.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         // 顶行：左侧轻量地点下拉，右侧我的食单与批量入口。
         Row(
@@ -211,17 +221,17 @@ internal fun FoodListPrototypeHome(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Icon(Icons.Default.LocationOn, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.LocationOn, contentDescription = null, tint = PosterPalette.listAction, modifier = Modifier.size(16.dp))
                 Text(
                     text = locationLabel,
-                    fontSize = 15.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                Icon(Icons.Default.ChevronRight, contentDescription = "切换地点", tint = muted, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "切换地点", tint = PosterPalette.listAction, modifier = Modifier.size(16.dp))
             }
             IconButton(
                 onClick = { onBulkModeChange(!bulkMode); onBulkWorksChange(emptySet()) },
@@ -301,8 +311,6 @@ internal fun FoodListPrototypeHome(
                 onCategoryChange = onCategoryChange,
                 ink = ink,
                 muted = muted,
-                paper = paper,
-                line = line,
             )
             if (selectedCategory != null) {
                 Surface(
@@ -385,6 +393,7 @@ internal fun FoodListPrototypeHome(
                         onBulkWorksChange = onBulkWorksChange,
                         onOpenBulkPreview = onOpenBulkPreview,
                         onOpenWork = onOpenWork,
+                        onOpenEntry = onOpenEntry,
                         onBrowseNearby = { showLocation = true },
                         onOpenMyLists = onOpenMyLists,
                         onModeChange = onModeChange,
@@ -578,13 +587,11 @@ private fun FoodListCategories(
     onCategoryChange: (String?) -> Unit,
     ink: Color,
     muted: Color,
-    paper: Color,
-    line: Color,
 ) {
     val categories = if (isCampus) listOf(
         HomeCategory("团餐", R.drawable.food_r03_thai_basil_rice, PosterPalette.categoryGroup),
-        HomeCategory("食堂", R.drawable.food_g02_bowl, PosterPalette.categoryCanteen),
         HomeCategory("外卖", R.drawable.food_w02_sandwich, PosterPalette.categoryTakeout),
+        HomeCategory("食堂", R.drawable.food_g02_bowl, PosterPalette.categoryCanteen),
         HomeCategory("周边", R.drawable.food_d01_boba, PosterPalette.categoryNearby),
     ) else listOf(
         HomeCategory("到店", R.drawable.food_c04_dumpling_boiled, PosterPalette.categoryGroup),
@@ -593,47 +600,34 @@ private fun FoodListCategories(
         else HomeCategory("烘焙", R.drawable.food_b10_croissant, PosterPalette.categoryCanteen),
         HomeCategory("更多", null, PosterPalette.categoryNearby),
     )
+    val largeText = LocalDensity.current.fontScale > 1.3f
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Top,
+        modifier = Modifier.fillMaxWidth().then(
+            if (largeText) Modifier.horizontalScroll(rememberScrollState()) else Modifier,
+        ),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         categories.forEach { category ->
             val selected = selectedCategory == category.label
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
+                    .then(if (largeText) Modifier.padding(horizontal = 6.dp) else Modifier.weight(1f))
+                    .heightIn(min = 40.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (selected) category.tint else Color.Transparent)
                     .clickable { onCategoryChange(if (selected) null else category.label) }
                     .testTag("home_category_${category.label}"),
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(54.dp)
-                        .clip(CircleShape)
-                        .background(category.tint)
-                        .border(if (selected) 2.dp else 0.dp, if (selected) ink else ink.copy(alpha = 0f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (category.art != null) {
-                        Image(
-                            painter = painterResource(category.art),
-                            contentDescription = null,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(44.dp),
-                        )
-                    } else {
-                        Icon(Icons.Default.MoreVert, contentDescription = null, tint = muted, modifier = Modifier.size(22.dp))
-                    }
+                if (category.art != null) {
+                    Image(painterResource(category.art), null, Modifier.size(27.dp), contentScale = ContentScale.Fit)
+                } else {
+                    Icon(Icons.Default.MoreVert, contentDescription = null, tint = muted, modifier = Modifier.size(22.dp))
                 }
                 Text(
-                    text = category.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = ink,
-                    maxLines = 1,
+                    category.label, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    color = if (selected) HomeInk else ink, maxLines = 1,
                 )
             }
         }
@@ -655,6 +649,7 @@ private fun FoodListFeed(
     bulkWorks: Set<String>,
     onBulkWorksChange: (Set<String>) -> Unit,
     onOpenBulkPreview: (List<CatalogWork>) -> Unit,
+    onOpenEntry: (CatalogWork, String) -> Unit,
     onBrowseNearby: () -> Unit,
     onOpenWork: (CatalogWork) -> Unit,
     onOpenMyLists: () -> Unit,
@@ -740,24 +735,14 @@ private fun FoodListFeed(
         val followed = follows.firstOrNull { it.workId == hero.id }
         val showUpdateMarker = prefs.catalogInAppMarkersEnabled &&
             followed != null && hero.contentVersion > followed.adoptedVersion
-        val heroLabel = when {
-            followed == null -> "本周主推"
-            showUpdateMarker -> "有更新"
-            else -> "已关注"
+        if (followed != null) {
+            Text(if (showUpdateMarker) "有更新" else "已关注", style = MaterialTheme.typography.labelMedium, color = muted)
         }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(HomeYellow))
-                Text(heroLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold, color = muted)
-            }
-            FoodListWorkCoverCard(
-                work = hero,
-                modifier = Modifier.testTag("campus_guide_card_${hero.id}"),
-                onClick = { onOpenWork(hero) },
-                showTicket = true,
-                dark = dark,
-            )
-        }
+        FoodListFeatureCover(
+            work = hero,
+            modifier = Modifier.testTag("campus_guide_card_${hero.id}"),
+            onClick = { onOpenWork(hero) },
+        )
     }
 
     val merchantPreviews = rememberHomeMerchantPreviews(visible, limit = 3)
@@ -766,13 +751,14 @@ private fun FoodListFeed(
             title = if (!school.isNullOrBlank()) "同学们推荐的店" else "大家推荐的店",
             ink = ink,
             muted = muted,
-            action = "查看全部 >",
+            action = "查看全部 ›",
             onAction = { onModeChange(DiscoveryMode.MERCHANTS) },
             actionTag = "discovery_mode_MERCHANTS",
         )
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            merchantPreviews.forEach { preview ->
-                HomeMerchantRow(preview, ink = ink, muted = muted, line = line, paper = paper, dark = dark)
+        Column {
+            merchantPreviews.forEachIndexed { index, preview ->
+                if (index > 0) HorizontalDivider(color = line)
+                HomeMerchantRow(preview, ink, muted) { onOpenEntry(preview.work, "shop:${preview.entryId}") }
             }
         }
     }
@@ -830,10 +816,10 @@ private fun SectionTitle(
     actionTag: String? = null,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = ink, modifier = Modifier.weight(1f))
+        Text(title, style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp), fontWeight = FontWeight.ExtraBold, color = ink, modifier = Modifier.weight(1f))
         if (action != null && onAction != null) {
             Text(
                 action,
@@ -855,28 +841,19 @@ private fun HomeMerchantRow(
     preview: DerivedMerchantPreview,
     ink: Color,
     muted: Color,
-    line: Color,
-    paper: Color,
-    dark: Boolean,
+    onClick: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .padding(vertical = 7.dp),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(46.dp)
-                .clip(CircleShape)
-                .background(if (dark) PosterPalette.darkArtBackground else PosterPalette.artBackground),
-            contentAlignment = Alignment.Center,
-        ) {
-            val art = preview.art ?: R.drawable.jubao_pick
-            Image(painter = painterResource(art), contentDescription = null, modifier = Modifier.size(38.dp), contentScale = ContentScale.Fit)
-        }
+        Image(
+            painter = painterResource(preview.art ?: R.drawable.jubao_pick),
+            contentDescription = null,
+            modifier = Modifier.size(46.dp),
+            contentScale = ContentScale.Fit,
+        )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(preview.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
@@ -892,9 +869,10 @@ private fun HomeMerchantRow(
                 preview.price,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.ExtraBold,
-                color = PosterPalette.categoryOrange,
+                color = PosterPalette.listAction,
             )
         }
+        Icon(Icons.Default.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp), tint = muted)
     }
 }
 
@@ -969,6 +947,90 @@ private fun WorkGrid(
     }
 }
 
+/** 发现页与阅读页共用的横幅。右侧插画随可用宽度缩放，长标题可以撑高封面。 */
+@Composable
+internal fun FoodListFeatureCover(
+    work: CatalogWork,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    val draft = remember(work) { work.toCoverDraft() }
+    val art = rememberCoverDrawables(draft, FoodListCoverTheme.STICKER_COLLAGE)
+    val stores = work.items.size.coerceAtLeast(work.merchants.size)
+    val summary = when {
+        work.recommendations.isNotEmpty() -> "${stores + work.recommendations.size} 条推荐"
+        work.items.any { it.entryKind == ENTRY_KIND_PLACE } -> "$stores 条推荐"
+        else -> "$stores 家商家"
+    }
+    val shape = RoundedCornerShape(13.dp)
+    Surface(
+        modifier = modifier.fillMaxWidth().clip(shape)
+            .then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick))
+            .testTag("food_list_cover_card"),
+        color = HomeYellow,
+        contentColor = HomeInk,
+        border = BorderStroke(1.dp, HomeInk.copy(alpha = 0.10f)),
+        shape = shape,
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 146.dp)) {
+            val width = maxWidth
+            Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(14.dp)) {
+                val side = size.height / 2
+                for (x in 0..(size.width / side).toInt()) {
+                    drawRect(HomeInk.copy(alpha = .065f), Offset(x * side, (x % 2) * side), Size(side, side))
+                }
+            }
+            Image(
+                painterResource(art.first()), null,
+                Modifier.align(Alignment.CenterEnd).offset(x = (-5).dp).size(width * .34f),
+                contentScale = ContentScale.Fit,
+            )
+            Image(
+                painterResource(art[1]), null,
+                Modifier.align(Alignment.BottomEnd).offset(x = width * -.24f, y = (-12).dp).size(width * .18f),
+                contentScale = ContentScale.Fit,
+            )
+            Image(
+                painterResource(art[2]), null,
+                Modifier.align(Alignment.BottomEnd).offset(x = 10.dp, y = 6.dp).size(width * .20f),
+                contentScale = ContentScale.Fit,
+            )
+            Text(
+                "✦", color = HomeCream, fontSize = 22.sp,
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = width * -.31f, y = 5.dp),
+            )
+            Column(
+                Modifier.align(Alignment.CenterStart).fillMaxWidth(.61f)
+                    .padding(start = 14.dp, top = 13.dp, bottom = 21.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    "— Jinchi Special", fontStyle = FontStyle.Italic, fontFamily = FontFamily.Serif,
+                    fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = HomeInk,
+                )
+                Text(
+                    work.name.ifBlank { "未命名食单" }, fontWeight = FontWeight.Black, color = HomeInk,
+                    fontSize = (width.value * .077f).coerceIn(22f, 31f).sp,
+                    lineHeight = (width.value * .094f).coerceIn(27f, 38f).sp,
+                    maxLines = if (onClick == null) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${work.author.ifBlank { "同学" }}   ·   $summary",
+                    fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = HomeInk,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                if (onClick != null) {
+                    Text(
+                        "查看食单 →", fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = HomeInk,
+                        modifier = Modifier.padding(top = 3.dp)
+                            .background(HomePaper, RoundedCornerShape(5.dp)).padding(horizontal = 9.dp, vertical = 5.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun FoodListWorkCoverCard(
     work: CatalogWork,
@@ -1006,6 +1068,8 @@ internal fun FoodListWorkCoverCard(
 }
 
 internal data class DerivedMerchantPreview(
+    val work: CatalogWork,
+    val entryId: String,
     val name: String,
     val subtitle: String,
     val price: String,
@@ -1056,6 +1120,8 @@ private fun rememberHomeMerchantPreviews(
                         ?: fallbackArt[(name.hashCode().and(0x7fffffff)) % fallbackArt.size]
                 }
                 out += DerivedMerchantPreview(
+                    work = work,
+                    entryId = entry.id,
                     name = name,
                     subtitle = meta.ifBlank { "${work.author.ifBlank { "同学" }}推荐" },
                     price = dish?.price?.trim().orEmpty(),

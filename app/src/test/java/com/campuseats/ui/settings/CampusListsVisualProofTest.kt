@@ -175,6 +175,7 @@ class CampusListsVisualProofTest {
         composeRule.onNodeWithTag("campus_detail_back").assertIsDisplayed()
         composeRule.onNodeWithTag("reader_import_all").assertIsDisplayed()
         capture(view, "work-detail-scrolled-light-360")
+        composeRule.onNodeWithTag("reader_pick").performClick()
         composeRule.onNodeWithText("青禾好食").performScrollTo().performClick()
         composeRule.onNodeWithText("预览差异（1 家）").assertIsDisplayed()
     }
