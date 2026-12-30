@@ -36,7 +36,8 @@ object StopClosureLeadClassifier {
         if (FutureCutoffDetector.hasCutoffMoment(text)) return null
         if (GroupBuyKeywords.hasOpenAction(text)) return null
         return when {
-            lead.hitCategory == LocalKeywordCategory.STOP.name -> lead.hitKeyword
+            lead.hitCategory == LocalKeywordCategory.STOP.name &&
+                (lead.hitKeyword != "结束" || GroupBuyKeywords.containsStopKeyword(text, "结束")) -> lead.hitKeyword
             else -> GroupBuyKeywords.firstStopActionHit(text)
                 // 「本团取消 / 整团取消」等短状态句由 BookingStatusNotice 识别为停接，
                 // 但不在内置停接词里；线索无词表类别时补做同一口径的短句兜底。

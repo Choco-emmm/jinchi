@@ -1093,6 +1093,26 @@ private fun WatchSourceCard(
     }
 
     editingTriggerFor?.let { source ->
+        SourceTriggerEditor(
+            source = source,
+            sourcePreferences = sourcePreferences,
+            onUpdateWatchTriggerConfig = onUpdateWatchTriggerConfig,
+            onUpdateDeliveryConvention = onUpdateDeliveryConvention,
+            onDismiss = { editingTriggerFor = null },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun SourceTriggerEditor(
+    source: WatchSource,
+    sourcePreferences: UserPreferences,
+    onUpdateWatchTriggerConfig: WatchSourceTriggerConfigCallback,
+    onUpdateDeliveryConvention: ((String, com.campuseats.delivery.DeliveryMessageMode, String?) -> Unit)? = null,
+    onDismiss: () -> Unit,
+) {
+    androidx.compose.runtime.key(source.id) {
         var draftMode by remember(source.id) {
             mutableStateOf(if (source.needsAiReview) TriggerMode.CONDITIONAL else source.triggerMode)
         }
@@ -1106,7 +1126,7 @@ private fun WatchSourceCard(
         var draftDeliveryMode by remember(source.id) { mutableStateOf(source.deliveryMessageMode) }
         var draftCourier by remember(source.id) { mutableStateOf(source.deliveryCourier.orEmpty()) }
         AlertDialog(
-            onDismissRequest = { editingTriggerFor = null },
+            onDismissRequest = { onDismiss() },
             title = { Text("“${source.sourceName}”的触发条件") },
             text = {
                 Column(
@@ -1201,33 +1221,35 @@ private fun WatchSourceCard(
                                 .testTag("watch_trigger_edit_keywords"),
                         )
                     }
-                    androidx.compose.material3.HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    Text("配送通知习惯", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "未约定时不凭裸地点文字判断到餐；只发图片的通知不会猜图内地点。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        com.campuseats.delivery.DeliveryMessageMode.entries.forEach { option ->
-                            FilterChip(
-                                selected = draftDeliveryMode == option,
-                                onClick = { draftDeliveryMode = option },
-                                label = { Text(option.displayName) },
-                                modifier = Modifier.testTag("watch_trigger_edit_delivery_mode_${option.name}"),
-                            )
+                    if (onUpdateDeliveryConvention != null) {
+                        androidx.compose.material3.HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        Text("配送通知习惯", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "未约定时不凭裸地点文字判断到餐；只发图片的通知不会猜图内地点。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            com.campuseats.delivery.DeliveryMessageMode.entries.forEach { option ->
+                                FilterChip(
+                                    selected = draftDeliveryMode == option,
+                                    onClick = { draftDeliveryMode = option },
+                                    label = { Text(option.displayName) },
+                                    modifier = Modifier.testTag("watch_trigger_edit_delivery_mode_${option.name}"),
+                                )
+                            }
                         }
+                        OutlinedTextField(
+                            value = draftCourier,
+                            onValueChange = { draftCourier = it },
+                            label = { Text("指定送餐员（可选）") },
+                            supportingText = { Text("设置后仅处理该昵称发送的配送通知。") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("watch_trigger_edit_delivery_courier"),
+                        )
                     }
-                    OutlinedTextField(
-                        value = draftCourier,
-                        onValueChange = { draftCourier = it },
-                        label = { Text("指定送餐员（可选）") },
-                        supportingText = { Text("设置后仅处理该昵称发送的配送通知。") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("watch_trigger_edit_delivery_courier"),
-                    )
                 }
             },
             confirmButton = {
@@ -1242,18 +1264,18 @@ private fun WatchSourceCard(
                             draftAttachments.toList(),
                             parseWatchKeywords(draftKeywords),
                         )
-                        onUpdateDeliveryConvention(
+                        onUpdateDeliveryConvention?.invoke(
                             source.id,
                             draftDeliveryMode,
                             draftCourier.trim().takeIf { it.isNotEmpty() },
                         )
-                        editingTriggerFor = null
+                        onDismiss()
                     },
                     modifier = Modifier.testTag("watch_trigger_edit_save"),
                 ) { Text("保存") }
             },
             dismissButton = {
-                TextButton(onClick = { editingTriggerFor = null }) { Text("取消") }
+                TextButton(onClick = { onDismiss() }) { Text("取消") }
             },
         )
     }

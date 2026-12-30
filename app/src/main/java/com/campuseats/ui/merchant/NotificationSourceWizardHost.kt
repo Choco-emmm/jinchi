@@ -83,7 +83,7 @@ class NotificationSourceWizardHostState(
             boundNames = watchSources.map { it.sourceName }.toSet(),
             ignoredSources = ignoredSources,
             clock = container.clock,
-        )
+        ).filter { ActiveNotificationSourceMerger.isGroupChatCandidate(it) }
     }
 
     suspend fun refreshPublicTemplates() {

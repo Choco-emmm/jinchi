@@ -35,6 +35,15 @@ class StopClosureLeadClassifierTest {
     )
 
     @Test
+    fun yearEndPromotionIsNotClosingButActualClosureStillIs() {
+        val text = "最后一天营业，甜甜蜜蜜结束今年！！"
+        val keywords = com.campuseats.parser.resolveKeywords(com.campuseats.parser.StoredKeywordList.seed(), null)
+        assertThat(keywords.hitStop(text)).isNull()
+        assertThat(StopClosureLeadClassifier.isStopClosureLead(lead(text, "结束", "GLOBAL", "STOP"))).isFalse()
+        assertThat(keywords.hitStop("甜甜蜜蜜结束今年，今天接龙已结束")?.keyword).isEqualTo("结束")
+    }
+
+    @Test
     fun persistedGroupStopLead_isRecognizedWithPersistedKeyword() {
         // 本群专属停接短语：正文不含任何内置停接词，仍按落库类别判为停接线索。
         val groupStop = lead(

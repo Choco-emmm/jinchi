@@ -75,6 +75,7 @@ import com.campuseats.capture.BookingWindowSuggestion
 import com.campuseats.capture.IrregularSourceUpgradeHint
 import com.campuseats.capture.StopClosureLeadClassifier
 import com.campuseats.core.Money
+import com.campuseats.parser.GroupBuyTimeParser
 import com.campuseats.parser.L2AssistOutcome
 import com.campuseats.parser.L2Draft
 import com.campuseats.storage.CaptureLead
@@ -1085,21 +1086,28 @@ fun GroupBuysAndLeadsSection(
     }
 
     var advancedLeadId by remember(convertingLead?.id) { mutableStateOf<String?>(null) }
+    var confirmAsOnline by remember(convertingLead?.id) { mutableStateOf(false) }
     val batchTarget = convertingLead
     if (batchTarget != null) {
+        val online = confirmAsOnline || merchants.firstOrNull { it.merchant.id == batchTarget.merchantId }
+            ?.merchant?.supplyMode?.defaultActivityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY
         val simple = batchTarget.merchantId != null && batchTarget.slots.size <= 1 &&
-            leadConfig.leadL2Outcomes[batchTarget.id] == null &&
-            merchants.firstOrNull { it.merchant.id == batchTarget.merchantId }?.merchant?.supplyMode?.supportsMealSlot != false
+            leadConfig.leadL2Outcomes[batchTarget.id] == null && !online
         if (simple && advancedLeadId != batchTarget.id) {
-            val base = batchTarget.slots.singleOrNull() ?: LeadSlot(
-                Instant.ofEpochMilli(batchTarget.createdAtEpochMillis).atZone(zoneId).toLocalDate().toEpochDay())
+            val base = batchTarget.reviewSlot(zoneId)
+            val openingOnly = batchTarget.openingWithoutMeal()
             var slot by remember(batchTarget.id) { mutableStateOf(base.mealSlot) }
             ModalBottomSheet(onDismissRequest = { convertingLead = null }, containerColor = paper.paper) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("补餐段", style = MaterialTheme.typography.titleLarge)
+                    Text(if (openingOnly) "确认开团" else if (base.mealSlot == null) "补餐段" else "确认餐段",
+                        style = MaterialTheme.typography.titleLarge)
+                    if (openingOnly) {
+                        TextButton(onClick = { confirmAsOnline = true }) { Text("按线上团购加入") }
+                        Text("校园团餐", color = paper.muted)
+                    }
                     Text(LocalDate.ofEpochDay(base.dateEpochDay).format(DAY_HEADER_FORMATTER))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        listOf(CampusMealSlot.LUNCH, CampusMealSlot.DINNER).forEach { choice ->
+                        CampusMealSlot.entries.forEach { choice ->
                             FilterChip(slot == choice, { slot = choice }, { Text(choice.displayName) })
                         }
                     }
@@ -1114,7 +1122,8 @@ fun GroupBuysAndLeadsSection(
             }
         } else LeadBatchConvertDialog(
             lead = batchTarget,
-            merchants = merchants,
+            online = online,
+            onChooseOnline = { confirmAsOnline = true },
             zoneId = zoneId,
             nowEpochMillis = nowEpochMillis,
             l2Draft = leadConfig.leadL2Outcomes[batchTarget.id]?.draft,
@@ -1578,6 +1587,20 @@ private fun LeadInboxSection(
     }
 }
 
+// 开团时刻不等于用餐时刻。商家也可能临时开线上团，交给用户按条确认。
+private fun CaptureLead.openingWithoutMeal(): Boolean =
+    MealIdentity.declaredMeal(rawText.orEmpty()) == null &&
+        slots.none { it.pickupMinuteOfDay != null } &&
+        (slots.any { it.openMinuteOfDay != null } || rawText.orEmpty().contains("开团"))
+
+private fun CaptureLead.reviewSlot(zoneId: ZoneId): LeadSlot {
+    val receivedDay = Instant.ofEpochMilli(createdAtEpochMillis).atZone(zoneId).toLocalDate()
+    val text = rawText.orEmpty()
+    val base = slots.singleOrNull()
+        ?: LeadSlot(GroupBuyTimeParser.declaredMealDay(text, receivedDay) ?: receivedDay.toEpochDay())
+    return base.copy(mealSlot = MealIdentity.declaredMeal(text) ?: base.mealSlot.takeUnless { openingWithoutMeal() })
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LeadCard(
@@ -1607,6 +1630,9 @@ private fun LeadCard(
     onToggleSelect: (() -> Unit)? = null,
 ) {
     val stopClosure = StopClosureLeadClassifier.isStopClosureLead(lead)
+    val review = if (supportsMealSlot && !lead.hasMultipleSlots) lead.reviewSlot(zoneId) else null
+    val meal = review?.mealSlot
+    val openingOnly = lead.openingWithoutMeal()
     val p = groupPaper()
     Card(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, p.line),
         colors = CardDefaults.cardColors(containerColor = p.card),
@@ -1628,8 +1654,12 @@ private fun LeadCard(
                     Text(
                         when {
                             stopClosure -> "这场已经停接了吗？"
-                            supportsMealSlot -> "这条消息是哪一餐？"
-                            else -> "这条消息要加入开团列表吗？"
+                            lead.merchantId == null -> "这条消息是哪家店的？"
+                            !supportsMealSlot -> "加入线上团购？"
+                            lead.hasMultipleSlots -> "要加入哪些开团活动？"
+                            meal != null -> "${LocalDate.ofEpochDay(review.dateEpochDay).format(DAY_HEADER_FORMATTER)} · ${meal.displayName}"
+                            openingOnly -> "这条消息要加入开团列表吗？"
+                            else -> "这条消息是哪一餐？"
                         },
                         fontWeight = FontWeight.Bold,
                         color = p.ink,
@@ -1646,7 +1676,7 @@ private fun LeadCard(
             )
             Text("${merchantName ?: "未匹配商家"} · 换商家 ›", color = p.green,
                 modifier = Modifier.clickable(onClick = onBindMerchant).padding(vertical = 6.dp).testTag("lead_rebind_$index"))
-            l2Outcome?.let { L2LeadDraftCard(index, it, zoneId) }
+            l2Outcome?.let { L2LeadDraftCard(index, it, zoneId, supportsMealSlot) }
             l2Error?.let { Text(it, color = p.hot) }
             if (deNoiseHint) MuteSuggestionBar(index, onMuteGroup, onOpenKeywordLexicon)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1681,7 +1711,10 @@ private fun LeadCard(
                     Text(when {
                         stopClosure -> "核对停接 ›"
                         lead.merchantId == null -> "绑定商家"
-                        !supportsMealSlot || lead.hasMultipleSlots -> "核对场次 ›"
+                        !supportsMealSlot -> "确认开团 ›"
+                        lead.hasMultipleSlots -> "核对场次 ›"
+                        meal != null -> "确认${meal.displayName} ›"
+                        openingOnly -> "确认开团 ›"
                         else -> "补餐段 ›"
                     })
                 }
@@ -1732,7 +1765,7 @@ private fun MuteSuggestionBar(
 }
 
 @Composable
-private fun L2LeadDraftCard(index: Int, outcome: L2AssistOutcome, zoneId: ZoneId) {
+private fun L2LeadDraftCard(index: Int, outcome: L2AssistOutcome, zoneId: ZoneId, supportsMealSlot: Boolean) {
     val draft = outcome.draft
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -1757,7 +1790,7 @@ private fun L2LeadDraftCard(index: Int, outcome: L2AssistOutcome, zoneId: ZoneId
             if (draft.slots.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     draft.slots.forEach { slot ->
-                        SlotCandidatePill(slot = slot.toLeadSlot(), zoneId = zoneId)
+                        SlotCandidatePill(slot = slot.toLeadSlot(), zoneId = zoneId, showSlot = supportsMealSlot)
                     }
                 }
             }
@@ -1801,7 +1834,7 @@ private fun slotLabel(slot: LeadSlot, zoneId: ZoneId, showSlot: Boolean = true):
         if (showSlot) slot.mealSlot?.let { append(" ${it.displayName}") }
         open?.let { append(" 开团 $it") }
         cutoff?.let { append(" 截单 $it") }
-        pickup?.let { append(" 取餐 $it") }
+        if (showSlot) pickup?.let { append(" 取餐 $it") }
     }
 }
 
@@ -2269,37 +2302,37 @@ private fun joinedCompactSummary(
 @Composable
 private fun LeadBatchConvertDialog(
     lead: CaptureLead,
-    merchants: List<MerchantProfile>,
+    online: Boolean,
+    onChooseOnline: () -> Unit,
     zoneId: ZoneId,
     nowEpochMillis: Long,
     l2Draft: L2Draft? = null,
     onDismiss: () -> Unit,
     onConfirm: (String?, List<LeadSlotSelection>, String?, Boolean, Boolean) -> Unit,
 ) {
-    val initialMerchantId = lead.merchantId ?: merchants.firstOrNull()?.merchant?.id
-    var selectedMerchantId by remember { mutableStateOf(initialMerchantId) }
     val draftSlots = l2Draft?.slots?.takeIf { it.isNotEmpty() }?.map { it.toLeadSlot() }
     // 草稿与本地识别结果互补合并：只补字段、不吞掉已识别的取餐时间；同一场的重复候选只留最全的一条。
-    val baseSlots = remember(lead.id, lead.slots, draftSlots) {
-        normalizeLeadSlots(lead.slots + draftSlots.orEmpty())
+    val baseSlots = remember(lead, draftSlots, online, zoneId) {
+        val candidates = (lead.slots + draftSlots.orEmpty()).ifEmpty { listOf(lead.reviewSlot(zoneId)) }
+        normalizeLeadSlots(if (online) candidates.map { it.copy(mealSlot = null, pickupMinuteOfDay = null) } else candidates)
     }
     // 必须用 SnapshotStateList：原地改 MutableList 不会触发重组，勾选与时间微调会静默失效。
-    val selections = remember(lead.id, baseSlots, draftSlots) {
+    val selections = remember(lead.id, baseSlots, draftSlots, online) {
         LeadSlotSelection.defaultsOf(baseSlots).map {
-            if (draftSlots == null) it else it.copy(timeSource = TimeSource.AI)
+            it.copy(timeSource = if (draftSlots == null) null else TimeSource.AI, confirmAsOnline = online)
         }.toMutableStateList()
     }
     var summary by remember(lead.id, l2Draft?.summary) {
         mutableStateOf(l2Draft?.summary ?: lead.rawText?.lineSequence()?.firstOrNull().orEmpty())
     }
-    var bindAsSource by remember(lead.id) { mutableStateOf(true) }
+    var bindAsSource by remember(lead.id, online) { mutableStateOf(!online) }
     // 别名只在用户显式勾选后写入，默认不记，避免覆盖既有商家别名。
     var rememberAlias by remember(lead.id) { mutableStateOf(false) }
     val today = Instant.ofEpochMilli(nowEpochMillis).atZone(zoneId).toLocalDate()
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (baseSlots.size > 1) "批量转为开团活动" else "转为开团活动") },
+        title = { Text(if (online) "确认线上团购" else if (baseSlots.size > 1) "批量转为开团活动" else "转为开团活动") },
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -2307,13 +2340,14 @@ private fun LeadBatchConvertDialog(
                     .heightIn(max = 480.dp)
                     .verticalScroll(rememberScrollState()),
             ) {
-                Text(
+                if (!online) TextButton(onClick = onChooseOnline) { Text("按线上团购加入") }
+                if (!online) Text(
                     text = if (baseSlots.size > 1) "勾选要生成的场次，时间可用 HH:mm 微调。"
                     else "确认已识别的场次信息，缺失或不准的时间可用 HH:mm 微调。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (baseSlots.isNotEmpty()) {
+                if (!online && baseSlots.isNotEmpty()) {
                     Text(
                         text = "已识别场次：" + baseSlots.joinToString("；") { slotLabel(it, zoneId) },
                         style = MaterialTheme.typography.labelMedium,
@@ -2324,7 +2358,7 @@ private fun LeadBatchConvertDialog(
                 selections.forEachIndexed { index, selection ->
                     val slot = selection.slot
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
+                        if (!online || selections.size > 1) Checkbox(
                             checked = selection.createActivity,
                             onCheckedChange = { checked ->
                                 selections[index] = selection.copy(createActivity = checked)
@@ -2334,16 +2368,16 @@ private fun LeadBatchConvertDialog(
                         Column(modifier = Modifier.weight(1f)) {
                             val mealDate = selection.mealDateEpochDay?.let(LocalDate::ofEpochDay)
                             Text(
-                                text = slotLabel(slot, zoneId),
+                                text = slotLabel(slot, zoneId, showSlot = !online),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.testTag("lead_slot_summary_$index"),
                             )
-                            Text(
+                            if (!online) Text(
                                 text = mealDate?.format(DAY_HEADER_FORMATTER) ?: "用餐日待核实",
                                 style = MaterialTheme.typography.bodyMedium,
                             )
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (!online) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf(-1L, 0L, 1L).forEach { offset ->
                                     val candidate = today.plusDays(offset)
                                     FilterChip(
@@ -2397,7 +2431,7 @@ private fun LeadBatchConvertDialog(
                                         manualTimes = selections[index].manualTimes + LeadTimeField.CUTOFF,
                                     )
                                 }
-                                SlotTimeField(
+                                if (!online) SlotTimeField(
                                     label = "取餐",
                                     initialMinuteOfDay = slot.pickupMinuteOfDay,
                                     tag = "lead_slot_pickup_$index",
@@ -2408,7 +2442,7 @@ private fun LeadBatchConvertDialog(
                                     )
                                 }
                             }
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (!online) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 CampusMealSlot.entries.forEach { candidate ->
                                     FilterChip(
                                         selected = slot.mealSlot == candidate,
@@ -2474,11 +2508,11 @@ private fun LeadBatchConvertDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(selectedMerchantId, selections.toList(), summary, bindAsSource, rememberAlias) },
+                onClick = { onConfirm(lead.merchantId, selections.toList(), summary, bindAsSource, rememberAlias) },
                 enabled = selections.any { it.createActivity },
                 modifier = Modifier.testTag("lead_batch_confirm"),
             ) {
-                Text("生成 ${selections.count { it.createActivity }} 场")
+                Text(if (online) "加入线上团购" else "生成 ${selections.count { it.createActivity }} 场")
             }
         },
         dismissButton = {

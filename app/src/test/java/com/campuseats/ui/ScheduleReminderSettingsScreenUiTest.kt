@@ -51,6 +51,8 @@ class ScheduleReminderSettingsScreenUiTest {
     @Test
     fun sectionsRender_showMissingPermissionAndFireToggleCallbacks() {
         var deliveryToggle: Pair<String, Boolean>? = null
+        var trial = false
+        var settings = false
         var alertsToggled: Boolean? = null
         var masterToggled: Boolean? = null
         var mentionToggled: Boolean? = null
@@ -63,6 +65,8 @@ class ScheduleReminderSettingsScreenUiTest {
             ScheduleReminderSettingsScreen(
                 onDeliveryToggle = { kind, enabled -> deliveryToggle = kind.name to enabled },
                 groupBuyRemindersMasterEnabled = true,
+                onTestOpenReminder = { trial = true },
+                onOpenReminderSettings = { settings = true },
                 captureAlertsEnabled = true,
                 onToggleCaptureAlerts = { alertsToggled = it },
                 onToggleGroupBuyReminders = { masterToggled = it },
@@ -92,7 +96,13 @@ class ScheduleReminderSettingsScreenUiTest {
         composeRule.onNodeWithText("系统通知权限未开启", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("group_buy_reminders_master_switch").performScrollTo().performClick()
         assertThat(masterToggled).isFalse()
-        composeRule.onNodeWithText("收到开团时显示横幅").assertExists()
+        composeRule.onNodeWithText("收到开团时显示横幅").assertDoesNotExist()
+        composeRule.onNodeWithText("待核实消息和截单更新提醒").assertExists()
+        composeRule.onNodeWithText("未开启新开团提醒").assertExists()
+        composeRule.onNodeWithText("试发开团提醒").performScrollTo().performClick()
+        composeRule.onNodeWithText("系统通知设置").performScrollTo().performClick()
+        assertThat(trial).isTrue()
+        assertThat(settings).isTrue()
         composeRule.onNodeWithTag("capture_alerts_switch").performScrollTo().assertIsOn().performClick()
         assertThat(alertsToggled).isFalse()
         composeRule.onNodeWithText("有人单独 @ 我时提醒").assertExists()

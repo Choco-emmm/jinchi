@@ -40,15 +40,22 @@ internal fun flipFavorite(work: CatalogWork, card: FlipCandidate): FavoriteMenuI
         ?.let { favoriteMenuItemFrom(work, it, 0) }
         ?: catalogFavorite(work, CatalogMerchant(card.sourceEntryIds.single(), card.title))
 
-internal fun localFavorite(source: String, id: String, name: String, merchant: String = "", place: String = "") =
-    FavoriteMenuItem(
-        "local:$source", when (source) {
-            "item" -> "我的单品"
-            "place" -> "我的场所"
-            else -> "我的商家"
-        }, id, if (source == "item") ListRecommendation.KIND_ITEM else ListRecommendation.KIND_PLACE,
-        name, merchantName = merchant, placeName = place,
-    )
+internal fun localFavorite(
+    source: String,
+    id: String,
+    name: String,
+    merchant: String = "",
+    place: String = "",
+    supplyMode: String = "",
+) = FavoriteMenuItem(
+    "local:$source", when (source) {
+        "item" -> "我的单品"
+        "place" -> "我的场所"
+        else -> "我的商家"
+    }, id, if (source == "item") ListRecommendation.KIND_ITEM else ListRecommendation.KIND_PLACE,
+    name, merchantName = merchant, placeName = place,
+    supplyMode = supplyMode.takeIf { source == "merchant" }.orEmpty(),
+)
 
 private object FavoriteNoticePosition : PopupPositionProvider {
     override fun calculatePosition(

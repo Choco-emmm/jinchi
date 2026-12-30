@@ -8,6 +8,7 @@ import com.campuseats.campus.deriveListCategories
 import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.ListCover
 import com.campuseats.storage.backup.ListRecommendation
+import com.campuseats.storage.backup.kindDisplayLabel
 
 /**
  * 纯本地确定性食单元数据生成结果。
@@ -41,11 +42,8 @@ object FoodListAutoMetadata {
     fun buildCategories(draft: CampusListDraft): List<String> {
         val derived = deriveListCategories(draft.merchants.values.toList())
         val extras = buildList {
-            if (draft.recommendations.any { it.kind == ListRecommendation.KIND_ITEM }) {
-                add("单品")
-            }
-            if (draft.recommendations.any { it.kind == ListRecommendation.KIND_PLACE }) {
-                add("场所")
+            draft.recommendations.forEach { recommendation ->
+                add(recommendation.kindDisplayLabel())
             }
         }
         return (derived + extras).distinct()

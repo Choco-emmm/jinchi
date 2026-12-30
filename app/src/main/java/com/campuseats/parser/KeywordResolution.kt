@@ -168,6 +168,8 @@ data class KeywordList(
                     false
                 } else if (category == LocalKeywordCategory.OPEN) {
                     GroupBuyKeywords.containsPositiveOpenKeyword(text, entry.keyword)
+                } else if (category == LocalKeywordCategory.STOP) {
+                    GroupBuyKeywords.containsStopKeyword(text, entry.keyword)
                 } else {
                     text.contains(entry.keyword)
                 }

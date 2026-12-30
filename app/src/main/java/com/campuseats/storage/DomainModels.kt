@@ -192,12 +192,13 @@ fun Merchant.isEligibleForDailyPool(todayEpochDay: Int): Boolean =
     onSiteState(todayEpochDay).isEligibleForDailyPool()
 
 /**
- * 商家印象（GLOSSARY.md「商家印象」）：互斥四档，仅「避雷」排除出日常推荐，「收藏」加权。
+ * 商家印象（GLOSSARY.md「商家印象」）：互斥四档，仅「避雷」排除出日常推荐，「喜欢」加权。
+ * 持久化仍沿用 FAVORITE 表示「喜欢」；「收藏」仅指右上角书签/食单收藏，避免两套语义同名。
  */
 enum class MerchantStance(val displayName: String) {
     TO_EXPLORE("待探"),
     NEUTRAL("一般"),
-    FAVORITE("收藏"),
+    FAVORITE("喜欢"),
     AVOID("避雷"),
 }
 

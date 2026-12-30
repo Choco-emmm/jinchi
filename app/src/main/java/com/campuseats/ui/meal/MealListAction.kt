@@ -10,17 +10,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import com.campuseats.campus.FavoriteMenuItem
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.MealRecordDraft
+import com.campuseats.storage.SupplyMode
 import com.campuseats.ui.settings.FavoriteTargets
 import com.campuseats.ui.settings.localFavorite
 import kotlinx.coroutines.launch
 
-internal fun MealRecordDraft.listEntry(names: Map<String, String>): FavoriteMenuItem? {
+internal fun MealRecordDraft.listEntry(
+    names: Map<String, String>,
+    supplyModes: Map<String, SupplyMode> = emptyMap(),
+): FavoriteMenuItem? {
     val line = items.singleOrNull()
     val shop = merchantId
     return when {
         gifted -> null
         line?.menuItemId != null -> localFavorite("item", line.menuItemId, line.name, names[line.merchantId ?: shop].orEmpty())
-        shop != null && shop in names -> localFavorite("merchant", shop, names.getValue(shop), names.getValue(shop))
+        shop != null && shop in names -> localFavorite(
+            "merchant", shop, names.getValue(shop), names.getValue(shop),
+            supplyMode = supplyModes[shop]?.code.orEmpty(),
+        )
         else -> null
     }
 }
@@ -30,14 +37,14 @@ internal fun rememberMealListAction(
     container: AppContainer,
     snackbar: SnackbarHostState,
     showMessage: (String) -> Unit,
-): (MealRecordDraft, Map<String, String>) -> Unit {
+): (MealRecordDraft, Map<String, String>, Map<String, SupplyMode>) -> Unit {
     val target = remember { mutableStateOf<FavoriteMenuItem?>(null) }
     val scope = rememberCoroutineScope()
     target.value?.let {
         FavoriteTargets(container, it, container.authorAccount.author.value?.id, showMessage, onDismiss = { target.value = null })
     }
-    return { draft, names ->
-        val entry = draft.listEntry(names)
+    return { draft, names, supplyModes ->
+        val entry = draft.listEntry(names, supplyModes)
         if (entry == null) showMessage("已记录这一餐") else scope.launch {
             val result = snackbar.showSnackbar("已记录这一餐", actionLabel = "加入食单", duration = SnackbarDuration.Short)
             if (result == SnackbarResult.ActionPerformed) target.value = entry

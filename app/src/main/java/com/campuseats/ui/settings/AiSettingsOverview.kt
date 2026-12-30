@@ -27,7 +27,7 @@ enum class AiSettingsSection(
     ),
     GROUP_MESSAGE(
         title = "群消息识别",
-        scopeNote = "仅对已绑定的微信群 / 商家私聊授权；外卖平台订单不随此授权外发，群授权不会扩大到外卖。未授权来源只走本地规则识别。",
+        scopeNote = "仅授权的群聊和商家私聊可发给 AI，不含外卖订单。",
     ),
     RECOMMENDATION(
         title = "每日推荐",

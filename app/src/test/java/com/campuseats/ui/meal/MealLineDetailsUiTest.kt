@@ -1,6 +1,7 @@
 package com.campuseats.ui.meal
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -59,12 +60,13 @@ class MealLineDetailsUiTest {
                 merchantId = "m-1",
                 placeId = null,
                 name = "泰式打抛饭",
-                aliases = emptyList(),
+                aliases = listOf("罗勒饭"),
                 referencePriceCents = 1200L,
                 createdAtEpochMillis = now,
                 updatedAtEpochMillis = now,
             ),
         ),
+        onCreateMenuItem: (suspend (String, String) -> MenuItem?)? = null,
     ) {
         composeRule.setContent {
             MealRecordEditorScreen(
@@ -74,10 +76,92 @@ class MealLineDetailsUiTest {
                 zoneId = zone,
                 menuItems = menuItems,
                 merchantNames = mapOf("m-1" to "泰岛蛋"),
+                onCreateMenuItem = onCreateMenuItem,
                 onBack = {},
                 onSave = onSave,
             )
         }
+    }
+
+    @Test
+    fun lineRowAutoLinksMatchingMenuItem_andOffersDirectLinkForUnmatchedLine() {
+        var saved: MealRecordDraft? = null
+        mount({ saved = it })
+        composeRule.onNodeWithTag("meal_items_input").performScrollTo().performTextInput("罗勒饭,")
+        composeRule.onNodeWithTag("meal_items_input").performTextInput("冬阴功汤,")
+
+        // 别名「罗勒饭」自动勾选关联到已有商品；未匹配的行在记一餐行内直接提供「关联商品 ›」入口。
+        composeRule.onNodeWithTag("meal_line_link_0").performScrollTo().assertExists()
+        composeRule.onNodeWithText("已关联 · 泰式打抛饭").assertExists()
+        composeRule.onNodeWithTag("meal_line_link_1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_line_link_search").assertExists()
+        composeRule.onNodeWithTag("meal_line_link_cancel").performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
+
+        val items = requireNotNull(saved).items
+        assertThat(items[0].menuItemId).isEqualTo("item-1")
+        assertThat(items[1].menuItemId).isNull()
+    }
+
+    @Test
+    fun lineRowAllowsTypingNewMenuItemNameToCreateAndLink() {
+        var saved: MealRecordDraft? = null
+        var createdName: String? = null
+        mount(
+            onSave = { saved = it },
+            menuItems = emptyList(),
+            onCreateMenuItem = { merchantId, name ->
+                createdName = "$merchantId:$name"
+                MenuItem(
+                    id = "new-1",
+                    merchantId = merchantId,
+                    placeId = null,
+                    name = name,
+                    aliases = emptyList(),
+                    referencePriceCents = null,
+                    createdAtEpochMillis = now,
+                    updatedAtEpochMillis = now,
+                )
+            },
+        )
+        composeRule.onNodeWithTag("meal_items_input").performScrollTo().performTextInput("可颂,")
+        composeRule.onNodeWithTag("meal_line_link_0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_line_link_search").performTextInput("可颂")
+        composeRule.onNodeWithTag("meal_line_create_menu_item").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("meal_line_link_option_0").assertExists()
+        composeRule.onNodeWithTag("meal_line_link_save").performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
+
+        assertThat(createdName).isEqualTo("m-1:可颂")
+        assertThat(requireNotNull(saved).items.single().menuItemId).isEqualTo("new-1")
+        assertThat(requireNotNull(saved).items.single().merchantId).isEqualTo("m-1")
+    }
+
+    @Test
+    fun unrelatedMenuItemsStayHiddenUntilExplicitMatchingSearch() {
+        var saved: MealRecordDraft? = null
+        mount({ saved = it })
+        composeRule.onNodeWithTag("meal_items_input").performScrollTo().performTextInput("青椒肉丝,")
+        composeRule.onNodeWithTag("meal_line_edit_0").performScrollTo().performClick()
+        composeRule.onNodeWithText("单品详情").assertExists()
+        composeRule.onNodeWithTag("meal_line_menu_search").assertDoesNotExist()
+        composeRule.onNodeWithTag("meal_line_menu_item_0").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("meal_line_menu_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_line_menu_item_0").assertDoesNotExist()
+        val search = composeRule.onNodeWithTag("meal_line_menu_search")
+        search.performScrollTo().performTextReplacement("  ")
+        composeRule.onNodeWithTag("meal_line_menu_item_0").assertDoesNotExist()
+        search.performTextReplacement("罗勒饭")
+        composeRule.onNodeWithTag("meal_line_menu_item_0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_line_menu_search").assertDoesNotExist()
+        composeRule.onNodeWithTag("meal_line_unlink_menu_item").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_line_dialog_save").performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
+        val line = requireNotNull(saved).items.single()
+        assertThat(line.menuItemId).isNull()
+        assertThat(line.name).isEqualTo("泰式打抛饭")
     }
 
     @Test
@@ -89,6 +173,7 @@ class MealLineDetailsUiTest {
         composeRule.onNodeWithTag("meal_items_input").performTextInput("冬阴功汤,")
         composeRule.onNodeWithTag("meal_line_edit_0").performScrollTo().performClick()
 
+        composeRule.onNodeWithTag("meal_line_menu_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("meal_line_menu_item_0").performScrollTo().performClick()
         composeRule.onNodeWithTag("meal_line_variant_input").performScrollTo().performTextInput("加辣")
         composeRule.onNodeWithTag("meal_line_quantity_input").performScrollTo().performTextReplacement("1")

@@ -89,7 +89,38 @@ internal fun FavoriteMenuItem.privateListRecommendation(): ListRecommendation {
         coverIllustration = coverIllustration,
         sourceMenuItemId = recommendationId.takeIf { workId == "local:item" },
         sourcePlaceId = recommendationId.takeIf { workId == "local:place" },
+        sourceMerchantId = recommendationId.takeIf { workId == "local:merchant" },
+        supplyMode = supplyMode.trim().takeIf { workId == "local:merchant" && it.isNotEmpty() },
         reason = if (workId in setOf("local:merchant", "local:place", "local:item")) "" else listOf("来自 $attribution", reason).filter { it.isNotBlank() }
             .joinToString("\n").take(ListRecommendation.MAX_REASON),
     )
+}
+
+/** 本地商家推荐的稳定 ID（旧草稿未存商家 ID 时按同一算法反查）。 */
+fun localMerchantRecommendationId(merchantId: String): String =
+    FavoriteMenuItem(
+        workId = "local:merchant",
+        workName = "我的商家",
+        recommendationId = merchantId,
+        kind = ListRecommendation.KIND_PLACE,
+        name = "merchant",
+    ).privateListRecommendation().id
+
+/** 把旧草稿里缺少供给形态的本地商家推荐补齐，保留原推荐语和其它字段。 */
+fun backfillLocalMerchantSupplyModes(
+    draft: CampusListDraft,
+    merchantModes: Map<String, String>,
+): CampusListDraft {
+    var changed = false
+    val idsByMerchant = merchantModes.keys.associateWith { localMerchantRecommendationId(it) }
+    val updated = draft.recommendations.map { rec ->
+        if (rec.kind != ListRecommendation.KIND_PLACE || !rec.supplyMode.isNullOrBlank()) return@map rec
+        val merchantId = rec.sourceMerchantId?.takeIf { it in merchantModes }
+            ?: idsByMerchant.entries.firstOrNull { it.value == rec.id }?.key
+            ?: return@map rec
+        val mode = merchantModes.getValue(merchantId)
+        changed = true
+        rec.copy(sourceMerchantId = merchantId, supplyMode = mode)
+    }
+    return if (changed) draft.copy(recommendations = updated) else draft
 }

@@ -46,6 +46,18 @@ object ActiveNotificationSourceMerger {
     /** 本地未绑定记录的回溯窗口：与捕获日志一致，只看最近 7 天。 */
     const val LOCAL_WINDOW_MILLIS: Long = 7 * DAY_MILLIS
 
+    private val GROUP_CHAT_APPS = setOf("微信", "企业微信", "微信群")
+    private val NON_CHAT_TITLES = setOf("服务通知", "订阅消息", "微信团队", "微信支付", "文件传输助手")
+
+    /**
+     * 「选择最近群聊」只接受聊天类来源：微信 / 企业微信会话。
+     * 美团、淘宝闪购等外卖平台，微店订阅消息，以及来源不明的旧本地记录不是群聊，不应混入。
+     */
+    fun isGroupChatSourceApp(sourceApp: String): Boolean = sourceApp in GROUP_CHAT_APPS
+
+    fun isGroupChatCandidate(item: ActiveNotificationSourceItem): Boolean =
+        isGroupChatSourceApp(item.sourceApp) && item.groupName.trim() !in NON_CHAT_TITLES
+
     fun merge(
         systemSessions: List<ActiveNotificationSourceItem>,
         localLogs: List<CaptureAuditLog>,
@@ -58,7 +70,10 @@ object ActiveNotificationSourceMerger {
         val ignored = ignoredSources.map { BoundSourceMatcher.normalizeName(it) }.toSet()
 
         val candidates = LinkedHashMap<String, ActiveNotificationSourceItem>()
-        (systemSessions + localLogs.mapNotNull { log -> log.toLocalItem(cutoff) }).forEach { item ->
+        val chatSessions = systemSessions.filter { isGroupChatCandidate(it) }
+        val localItems = localLogs.filter { it.sourceName == NotifySource.WECHAT_GROUP.name }
+            .mapNotNull { log -> log.toLocalItem(cutoff) }
+        (chatSessions + localItems).forEach { item ->
             val key = BoundSourceMatcher.normalizeName(item.groupName)
             if (key.isEmpty() || key in bound || key in ignored) return@forEach
             val existing = candidates[key]

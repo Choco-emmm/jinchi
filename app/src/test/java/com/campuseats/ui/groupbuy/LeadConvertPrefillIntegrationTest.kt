@@ -14,6 +14,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.campuseats.parser.GroupBuyTimeParser
+import com.campuseats.storage.toLeadSlot
+import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.CaptureLead
 import com.campuseats.storage.CaptureLeadRepository
@@ -142,8 +145,73 @@ class LeadConvertPrefillIntegrationTest {
     }
 
     private fun openSingleSlotTimes() {
-        composeRule.onNodeWithTag("lead_convert_0").assert(hasText("补餐段 ›")).performScrollTo().performClick()
+        composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
         composeRule.waitForText("修改日期与时间").performClick()
+    }
+
+    @Test
+    fun miniProgramDinner_keepsRecognizedMealAndDay() = runBlocking {
+        val text = "助手：[小程序] 晚餐团[表情][表情]12月31日（周四）~"
+        val lead = leads.createLead(
+            source = CaptureLeadSource.NOTIFICATION,
+            rawText = text,
+            merchantId = merchant.merchant.id,
+            slots = GroupBuyTimeParser.parse(text, clock).map { it.toLeadSlot() },
+        )
+        mount(lead)
+        composeRule.onNodeWithTag("lead_convert_0").assert(hasText("确认晚餐 ›")).performScrollTo().performClick()
+        composeRule.waitForText("加入开团列表").performClick()
+        val activity = activities.observeActivities().first().single()
+        assertThat(activity.mealSlot).isEqualTo(CampusMealSlot.DINNER)
+        assertThat(activity.mealDateEpochDay).isEqualTo(java.time.LocalDate.of(2025, 12, 31).toEpochDay())
+    }
+
+    @Test
+    fun onlineOpening_keepsOpeningTimeWithoutMealOrExistingActivity() = runBlocking {
+        val bakery = merchants.createMerchant(
+            MerchantDraft(name = "测试烘焙", supplyMode = SupplyMode.ONLINE_BAKERY,
+                stance = MerchantStance.TO_EXPLORE, channels = emptyList())
+        )
+        val text = "今晚8点开团[闪烁]，新品团子，千层8.8折，3天左右发货，支持指定日期发货"
+        val lead = leads.createLead(
+            source = CaptureLeadSource.NOTIFICATION,
+            rawText = text,
+            merchantId = bakery.merchant.id,
+            slots = GroupBuyTimeParser.parse(text, clock).map { it.toLeadSlot() },
+        )
+        mount(lead, listOf(bakery))
+        composeRule.onNodeWithTag("lead_convert_0").assert(hasText("确认开团 ›")).performScrollTo().performClick()
+        composeRule.waitForTag("lead_slot_open_0").assert(hasText("20:00"))
+        composeRule.onNodeWithTag("lead_slot_meal_0_LUNCH").assertDoesNotExist()
+        composeRule.onNodeWithTag("lead_slot_pickup_0").assertDoesNotExist()
+        composeRule.onNodeWithTag("lead_batch_confirm").performClick()
+        val activity = activities.observeActivities().first().single()
+        assertThat(activity.activityMode).isEqualTo(GroupBuyActivityMode.ONLINE_GROUP_BUY)
+        assertThat(activity.mealSlot).isNull()
+        assertThat(activity.mealDateEpochDay).isNull()
+        assertThat(activity.openAtEpochMillis).isEqualTo(clock.today().atTime(20, 0).atZone(zone).toInstant().toEpochMilli())
+    }
+
+    @Test
+    fun ambiguousBakeryOffer_canConfirmOnlineWithoutChangingMerchant() = runBlocking {
+        val text = "面包11点开团，实付79送新品面包一个，吐司限时特惠9.9不限量，团里开了链接"
+        val lead = leads.createLead(
+            source = CaptureLeadSource.NOTIFICATION,
+            rawText = text,
+            merchantId = merchant.merchant.id,
+            slots = GroupBuyTimeParser.parse(text, clock).map { it.toLeadSlot() },
+        )
+        mount(lead)
+        composeRule.onNodeWithTag("lead_convert_0").assert(hasText("确认开团 ›")).performScrollTo().performClick()
+        composeRule.waitForText("按线上团购加入").performClick()
+        composeRule.waitForTag("lead_batch_confirm").performClick()
+        val activity = activities.observeActivities().first().single()
+        assertThat(activity.activityMode).isEqualTo(GroupBuyActivityMode.ONLINE_GROUP_BUY)
+        assertThat(activity.mealSlot).isNull()
+        assertThat(activity.mealDateEpochDay).isNull()
+        assertThat(activity.openAtEpochMillis).isEqualTo(clock.today().atTime(11, 0).atZone(zone).toInstant().toEpochMilli())
+        assertThat(activity.pickupAtEpochMillis).isNull()
+        assertThat(merchants.getMerchant(merchant.merchant.id)?.merchant?.supplyMode).isEqualTo(SupplyMode.CAMPUS_GROUP_MEAL)
     }
 
     @Test

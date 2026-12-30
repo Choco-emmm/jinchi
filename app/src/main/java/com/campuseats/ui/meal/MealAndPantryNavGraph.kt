@@ -23,6 +23,7 @@ import com.campuseats.notify.computeWeeklyNotificationStats
 import com.campuseats.parser.L2Draft
 import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MealRecordDraft
+import com.campuseats.storage.MenuItemDraft
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.SupplyMode
 import com.campuseats.ui.AppRoutes
@@ -373,6 +374,13 @@ internal fun NavGraphBuilder.mealDestinations(
                 onDismissMealL2 = { mealL2State = MealL2AssistUi.Idle },
                 onCreateMealMerchant = createMealMerchant,
                 onQuickCreateMealMerchant = quickCreateMealMerchant,
+                onCreateMenuItem = { merchantId, name ->
+                    runCatching {
+                        container.menuItemRepository.upsert(
+                            MenuItemDraft(merchantId = merchantId, name = name),
+                        ).item
+                    }.getOrNull()
+                },
                 onBack = { mealPrefill = null; navController.popBackStack() },
                 onSave = ::saveNewMeal,
             )
@@ -412,6 +420,13 @@ internal fun NavGraphBuilder.mealDestinations(
             onDismissMealL2 = { mealL2State = MealL2AssistUi.Idle },
             onCreateMealMerchant = createMealMerchant,
             onQuickCreateMealMerchant = quickCreateMealMerchant,
+            onCreateMenuItem = { merchantId, name ->
+                runCatching {
+                    container.menuItemRepository.upsert(
+                        MenuItemDraft(merchantId = merchantId, name = name),
+                    ).item
+                }.getOrNull()
+            },
             onBack = { mealPrefill = null; navController.popBackStack() },
             onSave = ::saveNewMeal,
         )
@@ -486,6 +501,13 @@ internal fun NavGraphBuilder.mealDestinations(
                 onDismissMealL2 = { mealL2State = MealL2AssistUi.Idle },
                 onCreateMealMerchant = createMealMerchant,
                 onQuickCreateMealMerchant = quickCreateMealMerchant,
+                onCreateMenuItem = { merchantId, name ->
+                    runCatching {
+                        container.menuItemRepository.upsert(
+                            MenuItemDraft(merchantId = merchantId, name = name),
+                        ).item
+                    }.getOrNull()
+                },
                 onBack = { navController.popBackStack() },
                 onSave = { draft ->
                     scope.launch {

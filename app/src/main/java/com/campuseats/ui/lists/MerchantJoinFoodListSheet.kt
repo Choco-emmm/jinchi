@@ -8,9 +8,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import com.campuseats.campus.containsFavorite
 import com.campuseats.core.AppContainer
+import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.backup.displayTitle
 import com.campuseats.ui.settings.FavoriteTargets
 import com.campuseats.ui.settings.localFavorite
+
+private fun merchantFavoriteItem(
+    merchantId: String,
+    merchantName: String,
+    supplyMode: SupplyMode?,
+) = localFavorite(
+    "merchant", merchantId, merchantName,
+    supplyMode = supplyMode?.code.orEmpty(),
+)
 
 @Composable
 internal fun MerchantFoodListMemberships(
@@ -18,12 +28,13 @@ internal fun MerchantFoodListMemberships(
     merchantId: String,
     merchantName: String,
     editing: Boolean,
+    supplyMode: SupplyMode? = null,
 ) {
     if (editing) return
     val author by container.authorAccount.author.collectAsState()
     val owner = author?.id
     val memberships by produceState(emptyList<String>(), container, merchantId, owner) {
-        val item = localFavorite("merchant", merchantId, merchantName)
+        val item = merchantFavoriteItem(merchantId, merchantName, supplyMode)
         value = container.campusListDraftStore.list().filter {
             (it.owner == null || it.owner == owner) && it.containsFavorite(item)
         }.map { it.displayTitle() }
@@ -40,10 +51,11 @@ internal fun MerchantJoinFoodListSheet(
     merchantName: String,
     onDismiss: () -> Unit,
     onMessage: (String) -> Unit,
+    supplyMode: SupplyMode? = null,
 ) {
     val author by container.authorAccount.author.collectAsState()
     FavoriteTargets(
-        container, localFavorite("merchant", merchantId, merchantName),
+        container, merchantFavoriteItem(merchantId, merchantName, supplyMode),
         author?.id, onMessage, onDismiss,
     )
 }

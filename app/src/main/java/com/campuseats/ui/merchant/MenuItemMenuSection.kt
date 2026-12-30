@@ -6,13 +6,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +42,7 @@ import com.campuseats.storage.MenuItemEntry
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.menuSectionTitle
 import com.campuseats.storage.menuItemLabel
+import com.campuseats.storage.normalizeMenuItemName
 import kotlinx.coroutines.launch
 
 /**
@@ -56,25 +60,47 @@ fun MenuItemMenuHost(
     val menuItems by remember(merchantId) {
         container.menuItemRepository.observeMenu(merchantId)
     }.collectAsState(initial = emptyList())
+    val pantryItems by remember(merchantId) {
+        container.pantryRepository.observeForMerchant(merchantId)
+    }.collectAsState(initial = emptyList())
     var showEditor by remember { mutableStateOf(false) }
+    var showPantryImport by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val label = supplyMode.menuItemLabel()
+    val existingNames = remember(menuItems) {
+        menuItems.flatMap { listOf(it.item.name) + it.item.aliases }
+            .map(::normalizeMenuItemName)
+            .filter { it.isNotEmpty() }
+            .toSet()
+    }
+    val pantryCandidates = remember(pantryItems, existingNames) {
+        pantryItems.map { it.itemName.trim() }
+            .filter { it.isNotEmpty() && normalizeMenuItemName(it) !in existingNames }
+            .distinct()
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = "${supplyMode.menuSectionTitle()}档案（${menuItems.size}）",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
             )
+            TextButton(
+                onClick = { showPantryImport = true },
+                modifier = Modifier.testTag("menu_item_pantry_import"),
+            ) { Text("从囤货登记") }
             FilledTonalButton(
                 onClick = { showEditor = true },
                 modifier = Modifier.testTag("menu_item_add_button"),
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.padding(0.dp))
-                Text("添加${supplyMode.menuItemLabel()}")
+                Text("添加$label")
             }
         }
 
@@ -116,6 +142,88 @@ fun MenuItemMenuHost(
             onMessage = onMessage,
         )
     }
+
+    if (showPantryImport) {
+        PantryMenuItemImportDialog(
+            label = label,
+            candidates = pantryCandidates,
+            onDismiss = { showPantryImport = false },
+            onConfirm = { names ->
+                scope.launch {
+                    var created = 0
+                    names.forEach { name ->
+                        runCatching {
+                            container.menuItemRepository.upsert(
+                                MenuItemDraft(merchantId = merchantId, name = name),
+                            )
+                        }.onSuccess { created++ }
+                    }
+                    showPantryImport = false
+                    onMessage(if (created > 0) "已从囤货登记 $created 个$label" else "没有登记新的$label")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun PantryMenuItemImportDialog(
+    label: String,
+    candidates: List<String>,
+    onDismiss: () -> Unit,
+    onConfirm: (List<String>) -> Unit,
+) {
+    var selected by remember(candidates) { mutableStateOf(candidates.toSet()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("从囤货登记$label") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (candidates.isEmpty()) {
+                    Text("囤货里没有尚未登记到本商家的$label。", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    Text(
+                        "找到 ${candidates.size} 个本商家囤货里的$label，勾选后会创建到${label}档案：",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    candidates.forEachIndexed { index, name ->
+                        val checked = name in selected
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    selected = if (checked) selected - name else selected + name
+                                }
+                                .testTag("menu_item_pantry_import_row_$index"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = {
+                                    selected = if (checked) selected - name else selected + name
+                                },
+                            )
+                            Text(name, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(candidates.filter { it in selected }) },
+                enabled = selected.isNotEmpty(),
+                modifier = Modifier.testTag("menu_item_pantry_import_confirm"),
+            ) { Text("登记所选（${selected.size}）") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
 }
 
 @Composable

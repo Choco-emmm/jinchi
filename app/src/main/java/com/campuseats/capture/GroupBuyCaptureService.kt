@@ -718,9 +718,15 @@ class GroupBuyCaptureService(
         // 精确命中（渠道绑定 / 名称别名）优先；弱模糊候选不覆盖已知绑定，兜底也不自动把客服名写成别名。
         val watchProfile = watchMerchantId?.let { merchants.observeMerchant(it).first() }
         val preciseMatch = match?.takeIf { it.tier != MerchantMatchTier.FUZZY }
+        // 「[小程序] 晚餐团 12月31日」是有明确用餐日的邀约。只在已通过来源触发条件、
+        // 且绑定校园团餐时采用，不让纯卡片、停接、提问或普通群聊新增活动。
+        val datedMealCard = watchProfile?.merchant?.supplyMode == SupplyMode.CAMPUS_GROUP_MEAL &&
+            !statusOnly && !evidence.question && result.action in listOf(CaptureAction.OPEN, CaptureAction.NEUTRAL) &&
+            DATED_MEAL_CARD.containsMatchIn(text) && result.slots.singleOrNull()?.hasExplicitDate == true &&
+            GroupBuyTimeParser.declaredMealDay(text, receivedDay(receivedAt)) != null
         val watchProfileFallback = watchProfile?.takeIf {
             // 信号即开团路径允许纯闲聊兜底归属绑定商家；其余路径仍要求动作非 NEUTRAL。
-            result.action != CaptureAction.NEUTRAL || watchSignalCreates || continuing || unclearStop
+            result.action != CaptureAction.NEUTRAL || watchSignalCreates || continuing || unclearStop || datedMealCard
         }?.let { profile ->
             MerchantMatch(profile, MerchantMatchTier.CHANNEL_BINDING, sourceKey ?: profile.merchant.name)
         }
@@ -845,7 +851,7 @@ class GroupBuyCaptureService(
             supportsActivity(effectiveMatch) &&
             effectiveMatch.autoPromotable &&
             merchantConsistent &&
-            result.specificTime
+            (result.specificTime || datedMealCard)
         val boundPromotable = keywordPromotable || signalPromotable || evidencePromotable
 
         if (boundPromotable) {
@@ -2672,6 +2678,9 @@ class GroupBuyCaptureService(
         const val ESTIMATED_CUTOFF_LEAD_MILLIS = 30 * 60_000L
         const val ALERT_COOLDOWN_MILLIS = 30_000L
         const val DEFAULT_ALERT_KEY = "capture"
+        private val DATED_MEAL_CARD = Regex(
+            """\[小程序]\s*(?:早|午|晚)餐团(?:\[表情]|\s)*(?:\d{1,2}月\d{1,2}日?|明天|今天|后天|周[一二三四五六日天])(?:[（(](?:周|星期)[一二三四五六日天][）)])?[~～!！\s]*$"""
+        )
         val PRE_TRIGGER_ATTACHMENT_MARKERS = listOf("[小程序]", "[链接]", "[图片]", "小程序", "https://", "http://")
     }
 }

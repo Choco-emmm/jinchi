@@ -632,6 +632,8 @@ data class LeadSlotSelection(
     val manualTimes: Set<LeadTimeField> = emptySet(),
     /** AI 草稿带出的来源覆盖；null 时由仓储按解析口径（本地规则 / 估算）推导。 */
     val timeSource: TimeSource? = null,
+    /** 用户明确指定本条为线上团购，不改动商家及其余活动的供给形态。 */
+    val confirmAsOnline: Boolean = false,
 ) {
     companion object {
         fun defaultsOf(slots: List<LeadSlot>): List<LeadSlotSelection> =

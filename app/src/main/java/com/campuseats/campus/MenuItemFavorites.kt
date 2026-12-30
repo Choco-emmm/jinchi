@@ -28,6 +28,8 @@ data class FavoriteMenuItem(
     val campus: String = "",
     val author: String = "",
     val savedAtEpochMillis: Long = 0,
+    /** 本地商家收藏的供给形态编码；非本地商家为空。 */
+    val supplyMode: String = "",
 ) {
     val key: String get() = "$workId|$recommendationId"
 }

@@ -295,7 +295,10 @@ fun MerchantManagementTab(
     var joining by remember { mutableStateOf<List<String>?>(null) }
     joining?.let { ids ->
         val items = loaded.filter { it.merchant.id in ids }.map {
-            com.campuseats.ui.settings.localFavorite("merchant", it.merchant.id, it.merchant.name)
+            com.campuseats.ui.settings.localFavorite(
+                "merchant", it.merchant.id, it.merchant.name,
+                supplyMode = it.merchant.supplyMode.code,
+            )
         }
         val author by container.authorAccount.author.collectAsState()
         if (items.isNotEmpty()) com.campuseats.ui.settings.FavoriteTargets(
