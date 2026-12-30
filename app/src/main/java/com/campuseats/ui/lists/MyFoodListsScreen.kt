@@ -508,7 +508,7 @@ private fun MyListsTab(
 private fun FavoritesBanner(places: Int, items: Int, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = Color(0xFFFFDA59),
+        color = PosterPalette.posterYellow,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
