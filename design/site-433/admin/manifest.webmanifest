@@ -1,7 +1,7 @@
 {
-  "name": "今吃审核台",
-  "short_name": "今吃审核",
-  "description": "今吃 · 食单与举报的管理员移动审核台",
+  "name": "今吃管理台",
+  "short_name": "今吃管理台",
+  "description": "今吃 · 食单与举报的管理员移动管理台",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "./index.html",

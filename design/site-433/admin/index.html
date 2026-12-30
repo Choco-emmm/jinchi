@@ -8,9 +8,9 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
   <meta name="theme-color" content="#af3515">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="今吃审核">
+  <meta name="apple-mobile-web-app-title" content="今吃管理台">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>管理员审核台 · 今吃</title>
+  <title>管理台 · 今吃</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-192.png">
@@ -21,30 +21,30 @@
   <header>
     <a href="../index.html">← 今吃 Jinchi</a>
     <div class="header-right">
-      <span class="tag">管理员审核台</span>
+      <span class="tag">管理台</span>
       <button id="install-btn" type="button" class="secondary install-btn" hidden>安装到桌面</button>
     </div>
   </header>
   <main>
     <section id="gate">
-      <h1>受保护的管理员审核台</h1>
-      <p class="muted">用于审核食单投稿、核对联系方式、处理商家停止分享举报。管理员令牌只保存在你这台设备的浏览器里，云服务器只在环境变量 <code>CAMPUS_ADMIN_TOKEN</code> 中配置；仓库和静态页面不包含令牌。</p>
+      <h1>受保护的管理台</h1>
+      <p class="muted">用于管理食单和作者、处理违规与商家举报、查看下载统计。管理员令牌只保存在你这台设备的浏览器里，云服务器只在环境变量 <code>CAMPUS_ADMIN_TOKEN</code> 中配置；仓库和静态页面不包含令牌。</p>
       <form id="gate-form" autocomplete="off">
         <label>管理员令牌
           <input id="admin-token" type="password" autocomplete="off" spellcheck="false" required placeholder="输入云服务器上配置的 CAMPUS_ADMIN_TOKEN">
         </label>
         <label class="check"><input id="remember-token" type="checkbox"> 在本机浏览器记住令牌（仅限可信设备）</label>
         <p class="muted small">令牌仅随 <code>Authorization: Bearer</code> 请求头发往本站 <code>/v1/admin/*</code>，不会写入网址、Cookie、页面源码或日志。关闭页面后会话令牌会自动清除。</p>
-        <p class="muted small pwa-hint">在手机浏览器菜单选择「添加到主屏幕」，即可像 App 一样从桌面打开审核台。</p>
+        <p class="muted small pwa-hint">在手机浏览器菜单选择「添加到主屏幕」，即可像 App 一样从桌面打开管理台。</p>
         <p id="gate-error" class="error" role="alert" hidden></p>
-        <button id="gate-submit" type="submit">验证并进入审核台</button>
+        <button id="gate-submit" type="submit">验证并进入管理台</button>
       </form>
     </section>
 
     <section id="console" hidden>
       <div class="console-head">
         <div>
-          <h1>审核工作台</h1>
+          <h1>管理台</h1>
           <p id="session-note" class="muted small"></p>
         </div>
         <div class="head-actions">
@@ -53,8 +53,8 @@
         </div>
       </div>
 
-      <div class="tabs" role="tablist" aria-label="审核类型">
-        <button id="tab-works" type="button" role="tab" aria-selected="true"><span>食单投稿</span><span id="works-count" class="tab-count" hidden></span></button>
+      <div class="tabs" role="tablist" aria-label="管理类型">
+        <button id="tab-works" type="button" role="tab" aria-selected="true"><span>食单管理</span><span id="works-count" class="tab-count" hidden></span></button>
         <button id="tab-reports" type="button" role="tab" aria-selected="false"><span>商家举报</span><span id="reports-count" class="tab-count" hidden></span></button>
         <button id="tab-restrictions" type="button" role="tab" aria-selected="false"><span>停用/复核</span><span id="restrictions-count" class="tab-count" hidden></span></button>
         <button id="tab-downloads" type="button" role="tab" aria-selected="false"><span>下载统计</span></button>
@@ -62,21 +62,26 @@
       <p id="global-message" class="notice" role="status" hidden></p>
 
       <section id="works-panel" role="tabpanel" aria-labelledby="tab-works">
+        <details class="guide">
+          <summary>违规举报 · 待处理 <span id="violations-count"></span></summary>
+          <div id="violations-list"></div>
+        </details>
+        <details class="guide">
+          <summary>已封禁作者 <span id="bans-count"></span></summary>
+          <p class="muted small">解除封禁后，已下架的食单仍需单独恢复上架。</p>
+          <div id="bans-list"></div>
+        </details>
         <div class="filters">
           <label>状态筛选
             <select id="work-filter">
               <option value="all">全部作品</option>
-              <option value="pending">待审核 / 待审修订</option>
               <option value="returned">已退回</option>
               <option value="published">已发布</option>
               <option value="removed">已下架</option>
             </select>
           </label>
         </div>
-        <details class="guide">
-          <summary>审核说明</summary>
-          <p class="muted small">按最近更新排序。通过含联系方式的稿件前，必须逐项核对联系方式并勾选确认；修订稿沿用服务端版本校验，数据过期时刷新后重审。</p>
-        </details>
+        <p class="muted small">按最近更新时间从新到旧排列。</p>
         <div id="works-list"></div>
       </section>
 
@@ -125,9 +130,9 @@
     </section>
 
     <section id="loading-panel" hidden>
-      <p role="status">正在加载审核数据…</p>
+      <p role="status">正在加载管理数据…</p>
     </section>
-    <noscript><p class="error">审核台需要启用 JavaScript 才能使用。</p></noscript>
+    <noscript><p class="error">管理台需要启用 JavaScript 才能使用。</p></noscript>
   </main>
 </body>
 </html>
