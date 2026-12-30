@@ -70,7 +70,7 @@ class BrowseLocationTest {
         }
     }
 
-    @Test fun temporarySearchDoesNotChangeLegacyHomeOrOtherPreferences() = runBlocking {
+    @Test fun firstVisitInheritsOnboardingThenEachSelectionPersists() = runBlocking {
         val prefs = MemoryStore(
             mutablePreferencesOf(
                 stringPreferencesKey("preferred_school") to "中山大学",
@@ -79,12 +79,11 @@ class BrowseLocationTest {
             ),
         )
         val store = BrowseLocationStore(prefs)
-        val before = prefs.data.value.asMap().toMap()
-        val temporary = store.open().copy(location = town)
-        assertThat(works.filter { temporary.matches(it) && it.name.contains("清单") }.map { it.id })
-            .containsExactly("any", "town", "region")
-        assertThat(prefs.data.value.asMap()).isEqualTo(before)
         assertThat(store.open().location).isEqualTo(south)
+        store.updateHomeLocation(town)
+        val reopened = BrowseLocationStore(prefs).open()
+        assertThat(reopened.location).isEqualTo(town)
+        assertThat(reopened.ids()).containsExactly("any", "town", "region")
         store.updateHomeLocation(region)
         assertThat(BrowseLocationStore(prefs).open().location).isEqualTo(region)
         assertThat(prefs.data.value[stringPreferencesKey("unrelated")]).isEqualTo("keep")
@@ -100,7 +99,9 @@ class BrowseLocationTest {
         )) {
             store.updateHomeLocation(home)
             assertThat(prefs.data.value[stringPreferencesKey("home_location_kind")]).isEqualTo(code)
-            assertThat(store.open().location).isEqualTo(home)
+            val reopened = BrowseLocationStore(prefs).open()
+            assertThat(reopened.location).isEqualTo(home)
+            if (home == SavedHomeLocation.Anywhere) assertThat(reopened.ids()).containsExactly("any")
         }
         assertThat(prefs.data.value.asMap()).hasSize(1)
     }

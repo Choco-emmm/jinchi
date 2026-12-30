@@ -2,6 +2,10 @@ package com.campuseats.ui.lists
 
 import com.campuseats.campus.AuthorWork
 import com.campuseats.campus.CatalogWork
+import com.campuseats.campus.SCOPE_ANYWHERE
+import com.campuseats.campus.SCOPE_REGION
+import com.campuseats.campus.SavedHomeLocation
+import com.campuseats.storage.backup.CampusListDraftStore
 import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.displayTitle
 import java.util.UUID
@@ -35,14 +39,42 @@ data class MyFoodListItem(
 }
 
 /** 生成离线私人食单草稿（无需登录，保存不会投稿或发布）。 */
-fun newPrivateDraft(name: String, owner: String? = null): CampusListDraft = CampusListDraft(
+fun newPrivateDraft(
+    name: String,
+    owner: String? = null,
+    location: SavedHomeLocation = SavedHomeLocation.Unset,
+): CampusListDraft = CampusListDraft(
     id = UUID.randomUUID().toString(),
     name = name.trim(),
     author = "",
     note = "",
     merchants = emptyMap(),
     owner = owner,
-)
+).let { draft ->
+    when (location) {
+        is SavedHomeLocation.Campus -> draft.copy(
+            school = location.selection.school,
+            campus = location.selection.campus.orEmpty(),
+        )
+        is SavedHomeLocation.Region -> draft.copy(scopeKind = SCOPE_REGION, region = location.region)
+        SavedHomeLocation.Anywhere -> draft.copy(scopeKind = SCOPE_ANYWHERE)
+        SavedHomeLocation.Unset -> draft
+    }
+}
+
+internal suspend fun CampusListDraftStore.createPrivate(
+    name: String,
+    now: Long,
+    owner: String?,
+    location: SavedHomeLocation,
+): CampusListDraft {
+    val draft = newPrivateDraft(name, owner, location).copy(
+        createdAtEpochMillis = now,
+        updatedAtEpochMillis = now,
+    )
+    save(draft)
+    return draft
+}
 
 /**
  * 将作者云端作品与本机草稿按 `workId` 合并为单行列表。
