@@ -84,13 +84,14 @@ internal fun pendingReceiptContent(
         orders.mapNotNull { order -> online[order.activityId]?.let { it to order } }
     }
     if (entries.isEmpty()) return null
+    val todayEpochDay = remember { com.campuseats.core.SystemClock() }.today().toEpochDay()
     fun classify(activity: GroupBuyActivity, order: GroupBuyOrder) =
-        entry(activity, order, names, imported)
+        entry(activity, order, names, imported, todayEpochDay)
     val pendingShipment = entries
-        .filter { (_, order) -> order.fulfillmentState(imported) == OrderFulfillmentState.PENDING_SHIPMENT }
+        .filter { (_, order) -> order.fulfillmentState(imported, todayEpochDay) == OrderFulfillmentState.PENDING_SHIPMENT }
         .map { (activity, order) -> classify(activity, order) }
     val inTransit = entries
-        .filter { (_, order) -> order.fulfillmentState(imported) == OrderFulfillmentState.IN_TRANSIT }
+        .filter { (_, order) -> order.fulfillmentState(imported, todayEpochDay) == OrderFulfillmentState.IN_TRANSIT }
         .map { (activity, order) -> classify(activity, order) }
     val awaiting = entries
         .filter { (_, order) -> order.awaitingPantryImport(imported) }
@@ -118,6 +119,7 @@ private fun entry(
     order: GroupBuyOrder,
     names: Map<String, String>,
     imported: Set<String>,
+    todayEpochDay: Long,
 ) = PendingReceiptEntry(
     activityId = activity.id,
     orderId = order.id,
@@ -126,6 +128,6 @@ private fun entry(
     itemNames = order.items.map { it.name },
     itemCount = order.itemCount,
     notes = order.notes,
-    state = order.fulfillmentState(imported),
-    nextAction = order.nextActionLabel(imported),
+    state = order.fulfillmentState(imported, todayEpochDay),
+    nextAction = order.nextActionLabel(imported, todayEpochDay),
 )

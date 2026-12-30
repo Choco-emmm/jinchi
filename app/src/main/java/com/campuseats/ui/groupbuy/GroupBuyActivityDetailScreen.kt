@@ -843,6 +843,7 @@ fun GroupBuyActivityDetailScreen(
                             merchantName = merchantName,
                             orders = orders,
                             importedOrderIds = importedOrderIds,
+                            todayEpochDay = todayEpochDay.toLong(),
                             onOrderReceipt = onOrderReceipt,
                             onRequestReceipt = { receiptTarget = it },
                             showReceiptConfirm = orders.isEmpty() && ActivityStageRules.shouldShowReceiptConfirm(
@@ -1519,6 +1520,7 @@ private fun OnlineGroupBuyDetailBlock(
     merchantName: String,
     orders: List<GroupBuyOrder>,
     importedOrderIds: Set<String>,
+    todayEpochDay: Long,
     onOrderReceipt: (GroupBuyOrder, Boolean, Boolean) -> Unit,
     onRequestReceipt: (GroupBuyOrder) -> Unit,
     showReceiptConfirm: Boolean,
@@ -1608,7 +1610,7 @@ private fun OnlineGroupBuyDetailBlock(
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        OrderStatusPill(order = order, importedOrderIds = importedOrderIds, orderIndex = orderIndex)
+                        OrderStatusPill(order, importedOrderIds, todayEpochDay, orderIndex)
                     }
 
                     if (order.items.isNotEmpty()) {
@@ -1803,8 +1805,13 @@ private fun OnlineGroupBuyDetailBlock(
 }
 
 @Composable
-private fun OrderStatusPill(order: GroupBuyOrder, importedOrderIds: Set<String>, orderIndex: Int) {
-    val state = order.fulfillmentState(importedOrderIds)
+private fun OrderStatusPill(
+    order: GroupBuyOrder,
+    importedOrderIds: Set<String>,
+    todayEpochDay: Long,
+    orderIndex: Int,
+) {
+    val state = order.fulfillmentState(importedOrderIds, todayEpochDay)
     val isImported = state == OrderFulfillmentState.IMPORTED
     val (text, container, content) = when (state) {
         OrderFulfillmentState.IMPORTED -> Triple(
