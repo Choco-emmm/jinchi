@@ -227,6 +227,12 @@ fun ProfileTabBody(
             tag = "profile_creator",
             onClick = onOpenCreator,
         )
+        ProfileEntryCard(
+            title = "食单广场",
+            description = "发现公开食单、已导入与关注作者",
+            tag = "profile_my_lists",
+            onClick = onOpenCampusLists,
+        )
 
         if (dailyEnabled || onOpenOnboarding != null) {
             SectionLabel("常用工具")
