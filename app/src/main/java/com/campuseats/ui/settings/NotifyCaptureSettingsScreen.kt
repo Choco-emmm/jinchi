@@ -10,14 +10,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,7 +28,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -40,12 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalContext
-import com.campuseats.CampusEatsApplication
 import com.campuseats.notify.LegacyMuteMigrationPolicy
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -129,7 +120,7 @@ fun NotifyCaptureSettingsScreen(
     captureAlertsEnabled: Boolean = true,
     onToggleCaptureAlerts: (Boolean) -> Unit = {},
     hosting: NotificationHostingPolicy = NotificationHostingPolicy.DEFAULT,
-    mutePreferences: UserPreferences = UserPreferences(),
+    mutePreferences: UserPreferences = sourcePreferences,
     onGlobalMute: (Boolean) -> Unit = {},
     onGroupMute: (Set<String>, GroupNotificationMuteOverride) -> Unit = { _, _ -> },
     onToggleHosting: (Boolean) -> Unit = {},
@@ -191,6 +182,9 @@ fun NotifyCaptureSettingsScreen(
     onOpenSourceWizard: () -> Unit = {},
     onOpenScreenshotImport: () -> Unit = {},
     onOpenMessageHealth: () -> Unit = {},
+    onKeepLegacyMuteScope: () -> Unit = {},
+    onConfirmLegacyMuteScope: (Set<String>) -> Unit = {},
+    onOpenScheduleSettings: () -> Unit = {},
 ) {
     val sourceCheckups: Map<String, List<SourceCheckupFinding>> = remember(
         watchSources, inboxEntries, globalKeywords, ignoredSources, nowMillis,
@@ -219,7 +213,7 @@ fun NotifyCaptureSettingsScreen(
                 },
                 title = {
                     Text(
-                        "群消息识别",
+                        "群消息管理",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
@@ -256,15 +250,17 @@ fun NotifyCaptureSettingsScreen(
 
             var manual by remember { mutableStateOf(false) }
             var showGroupSetup by remember { mutableStateOf(false) }
-            OutlinedButton(
-                onClick = { showGroupSetup = !showGroupSetup },
-                modifier = Modifier.fillMaxWidth().testTag("group_setup_entry"),
-            ) { Text(if (showGroupSetup) "收起团餐通知设置" else "团餐通知设置指南") }
+            Row(Modifier.fillMaxWidth()) {
+                TextButton(
+                    onClick = { showGroupSetup = !showGroupSetup },
+                    modifier = Modifier.weight(1f).testTag("group_setup_entry"),
+                ) { Text(if (showGroupSetup) "收起团餐通知设置" else "团餐通知设置指南") }
+                TextButton(
+                    onClick = onOpenMessageHealth,
+                    modifier = Modifier.weight(1f).testTag("open_message_health"),
+                ) { Text("消息与提醒健康排查") }
+            }
             if (showGroupSetup) GroupMealNotificationSetup(onClose = { showGroupSetup = false })
-            OutlinedButton(
-                onClick = onOpenMessageHealth,
-                modifier = Modifier.fillMaxWidth().testTag("open_message_health"),
-            ) { Text("消息与提醒健康排查") }
             SettingsCard(title = "绑定发团来源") {
                 Text(
                     "群可开免打扰：在微信群开启 @我、@所有人、群公告通知，或把团长设为“关注的群成员”，攒够 5 条通知就能一键自动配置。",
@@ -283,6 +279,80 @@ fun NotifyCaptureSettingsScreen(
                         Text(if (manual) "收起手动添加" else "手动添加")
                     }
                 }
+            }
+
+            WatchSourceCard(
+                sourcePreferences = sourcePreferences,
+                watchSources = watchSources,
+                merchants = merchants,
+                points = pickupPoints,
+                mutePreferences = mutePreferences,
+                onGroupMute = onGroupMute,
+                globalKeywords = globalKeywords,
+                manual = manual,
+                closeManual = { manual = false },
+                onAddWatchSource = onAddWatchSource,
+                onUpdateWatchTriggerConfig = onUpdateWatchTriggerConfig,
+                onUpdateDeliveryConvention = onUpdateDeliveryConvention,
+                onRemoveWatchSource = onRemoveWatchSource,
+                onToggleWatchSource = onToggleWatchSource,
+                onUpdateWatchKeywords = onUpdateWatchKeywords,
+                onUpdateWatchSupportedPoints = onUpdateWatchSupportedPoints,
+                onOpenMerchant = onOpenMerchant,
+                smartConfig = smartConfig,
+                sourceCheckups = sourceCheckups,
+            )
+
+            NotificationCollapseCard(
+                sources = watchSources,
+                prefs = mutePreferences,
+                showMigration = LegacyMuteMigrationPolicy.shouldPrompt(sourcePreferences),
+                onGlobalMute = onGlobalMute,
+                onGroupMute = onGroupMute,
+                onOpenScheduleSettings = onOpenScheduleSettings,
+                onKeepLegacyMuteScope = onKeepLegacyMuteScope,
+                onConfirmLegacyMuteScope = onConfirmLegacyMuteScope,
+            )
+
+            KeywordLexiconEntryCard(globalKeywords, onOpenKeywordLexicon)
+            var defaultsOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+            TextButton(onClick = { defaultsOpen = !defaultsOpen }) { Text("新来源默认设置") }
+            if (defaultsOpen) {
+                SettingsCard(title = "本地识别 · 按条件筛选") {
+                    Text("只影响之后添加的来源。默认跟随全局词表，使用 AI 需要逐群确认。")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("把 @所有人 也作为识别条件", Modifier.weight(1f))
+                        Switch(checked = sourcePreferences.newSourceAtAll, onCheckedChange = onNewSourceAtAll,
+                            modifier = Modifier.testTag("new_source_at_all"))
+                    }
+                    SourceFilterGuidance()
+                }
+            }
+            var blocked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+            var advanced by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+            TextButton(onClick = { blocked = !blocked }, modifier = Modifier.testTag("notify_blocked")) {
+                Text(if (blocked) "收起忽略管理" else "忽略的来源 · ${ignoredSources.size + mutedUnboundGroups.size}")
+            }
+            if (blocked) {
+                if (ignoredSources.isEmpty() && mutedUnboundGroups.isEmpty()) Text("暂无屏蔽的群聊或来源")
+                if (ignoredSources.isNotEmpty()) IgnoredSourcesCard(ignoredSources, onRemoveIgnoredSource)
+                if (mutedUnboundGroups.isNotEmpty()) MutedUnboundGroupsCard(mutedUnboundGroups, onUnmuteUnboundGroup)
+            }
+            RecognitionTroubleshootingCard(
+                notificationHealth = notificationHealth,
+                auditLogs = auditLogs,
+                inboxEntries = inboxEntries,
+                onViewRecords = { advanced = true },
+            )
+            if (advanced) {
+                NotificationHealthCard(notificationHealth, zoneId, onClearNotificationHealth)
+                AuditLogCard(
+                    logs = auditLogs,
+                    zoneId = zoneId,
+                    inboxEntries = inboxEntries,
+                    onResubmit = onResubmitInbox,
+                    onClear = onClearAuditLogs,
+                )
             }
 
             run {
@@ -407,83 +477,6 @@ fun NotifyCaptureSettingsScreen(
                     )
                 }
             }
-            WatchSourceCard(
-                sourcePreferences = sourcePreferences,
-                watchSources = watchSources,
-                merchants = merchants,
-                points = pickupPoints,
-                captureAlertsEnabled = captureAlertsEnabled,
-                globalKeywords = globalKeywords,
-                manual = manual,
-                closeManual = { manual = false },
-                onToggleCaptureAlerts = onToggleCaptureAlerts,
-                onAddWatchSource = onAddWatchSource,
-                onUpdateWatchTriggerConfig = onUpdateWatchTriggerConfig,
-                onUpdateDeliveryConvention = onUpdateDeliveryConvention,
-                onRemoveWatchSource = onRemoveWatchSource,
-                onToggleWatchSource = onToggleWatchSource,
-                onUpdateWatchKeywords = onUpdateWatchKeywords,
-                onUpdateWatchSupportedPoints = onUpdateWatchSupportedPoints,
-                onOpenMerchant = onOpenMerchant,
-                smartConfig = smartConfig,
-                sourceCheckups = sourceCheckups,
-            )
-
-            if (LegacyMuteMigrationPolicy.shouldPrompt(sourcePreferences)) {
-                LegacyMuteMigrationCard(watchSources)
-            }
-            GroupMuteCard(watchSources, mutePreferences, onGlobalMute, onGroupMute)
-            HostingCard(
-                hosting = hosting,
-                watchSources = watchSources,
-                handlingSummary = handlingSummary,
-                onToggleHosting = onToggleHosting,
-                onToggleHostingPaused = onToggleHostingPaused,
-                onGlobalGroupMode = onGlobalGroupMode,
-                onReminderScope = onReminderScope,
-                onGroupMode = onGroupMode,
-            )
-
-            var defaultsOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-            TextButton(onClick = { defaultsOpen = !defaultsOpen }) { Text("新来源默认设置") }
-            if (defaultsOpen) {
-                SettingsCard(title = "本地识别 · 按条件筛选") {
-                    Text("只影响之后添加的来源。默认跟随全局词表，使用 AI 需要逐群确认。")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("把 @所有人 也作为识别条件", Modifier.weight(1f))
-                        Switch(checked = sourcePreferences.newSourceAtAll, onCheckedChange = onNewSourceAtAll,
-                            modifier = Modifier.testTag("new_source_at_all"))
-                    }
-                    SourceFilterGuidance()
-                }
-            }
-            KeywordLexiconEntryCard(globalKeywords, onOpenKeywordLexicon)
-            var blocked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-            var advanced by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-            TextButton(onClick = { blocked = !blocked }, modifier = Modifier.testTag("notify_blocked")) {
-                Text(if (blocked) "收起忽略管理" else "忽略的来源 · ${ignoredSources.size + mutedUnboundGroups.size}")
-            }
-            if (blocked) {
-                if (ignoredSources.isEmpty() && mutedUnboundGroups.isEmpty()) Text("暂无屏蔽的群聊或来源")
-                if (ignoredSources.isNotEmpty()) IgnoredSourcesCard(ignoredSources, onRemoveIgnoredSource)
-                if (mutedUnboundGroups.isNotEmpty()) MutedUnboundGroupsCard(mutedUnboundGroups, onUnmuteUnboundGroup)
-            }
-            RecognitionTroubleshootingCard(
-                notificationHealth = notificationHealth,
-                auditLogs = auditLogs,
-                inboxEntries = inboxEntries,
-                onViewRecords = { advanced = true },
-            )
-            if (advanced) {
-                NotificationHealthCard(notificationHealth, zoneId, onClearNotificationHealth)
-                AuditLogCard(
-                    logs = auditLogs,
-                    zoneId = zoneId,
-                    inboxEntries = inboxEntries,
-                    onResubmit = onResubmitInbox,
-                    onClear = onClearAuditLogs,
-                )
-            }
         }
     }
 }
@@ -520,173 +513,6 @@ private fun TakeoutPlatformRow(
     }
 }
 
-@Composable
-private fun LegacyMuteMigrationCard(sources: List<WatchSource>) {
-    val groups = LegacyMuteMigrationPolicy.eligibleGroups(sources)
-    val app = LocalContext.current.applicationContext as? CampusEatsApplication ?: return
-    val scope = rememberCoroutineScope()
-    var selected by remember(groups) { mutableStateOf(emptySet<String>()) }
-    SettingsCard(title = "屏蔽微信群通知") {
-        Text("旧版的保留、静默、仅收起已识别通知，都会保留未识别的普通消息通知。")
-        if (groups.isEmpty()) {
-            TextButton(onClick = {
-                scope.launch { app.container.preferencesRepository.keepLegacyMuteScope() }
-            }) { Text("我知道了，保留原行为") }
-            return@SettingsCard
-        }
-        Text("切换后，选中群的普通消息通知也会被收起。未选的群保持原设置。")
-        groups.forEach { group ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(
-                    checked = group.id in selected,
-                    onCheckedChange = { checked ->
-                        selected = if (checked) selected + group.id else selected - group.id
-                    },
-                )
-                Text(group.sourceName)
-            }
-        }
-        Row {
-            TextButton(onClick = {
-                scope.launch { app.container.preferencesRepository.keepLegacyMuteScope() }
-            }) { Text("保留原行为") }
-            TextButton(
-                enabled = selected.isNotEmpty(),
-                onClick = {
-                    val ids = selected
-                    scope.launch {
-                        val current = app.container.watchSourceRepository.observeAll().first()
-                        app.container.preferencesRepository.confirmLegacyMuteScopeMigration(
-                            ids, current.filter { source ->
-                                groups.any {
-                                    it.id == source.id && it.merchantId == source.merchantId &&
-                                        it.sourceName == source.sourceName
-                                }
-                            },
-                        )
-                    }
-                },
-            ) { Text("确认切换") }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun HostingCard(
-    hosting: NotificationHostingPolicy,
-    watchSources: List<WatchSource>,
-    handlingSummary: NotificationHandlingSummary?,
-    onToggleHosting: (Boolean) -> Unit,
-    onToggleHostingPaused: (Boolean) -> Unit,
-    onGlobalGroupMode: (NotificationGroupMode) -> Unit,
-    onReminderScope: (NotificationReminderScope) -> Unit,
-    onGroupMode: (String, NotificationGroupMode) -> Unit,
-) {
-    SettingsCard(title = "群消息托管") {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "开启群消息托管",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
-            )
-            Switch(
-                checked = hosting.enabled,
-                onCheckedChange = onToggleHosting,
-                modifier = Modifier.testTag("hosting_enabled_switch"),
-            )
-        }
-        Text(
-            "默认关闭：只在确认绑定并成功保存后，才按档位处理通知。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (!hosting.enabled) return@SettingsCard
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "暂停处理",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
-            )
-            Switch(
-                checked = hosting.paused,
-                onCheckedChange = onToggleHostingPaused,
-                modifier = Modifier.testTag("hosting_paused_switch"),
-            )
-        }
-        Text("全局默认处理", style = MaterialTheme.typography.labelMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            NotificationGroupMode.entries.forEach { mode ->
-                FilterChip(
-                    selected = hosting.globalMode == mode,
-                    onClick = { onGlobalGroupMode(mode) },
-                    label = { Text(mode.displayLabel()) },
-                    modifier = Modifier.testTag("hosting_global_mode_${mode.name}"),
-                )
-            }
-        }
-        Text("提醒范围", style = MaterialTheme.typography.labelMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            NotificationReminderScope.entries.forEach { scope ->
-                FilterChip(
-                    selected = hosting.reminderScope == scope,
-                    onClick = { onReminderScope(scope) },
-                    label = { Text(scope.displayLabel()) },
-                    modifier = Modifier.testTag("hosting_scope_${scope.name}"),
-                )
-            }
-        }
-        if (watchSources.isNotEmpty()) {
-            Text("逐群档位", style = MaterialTheme.typography.labelMedium)
-            watchSources.forEach { source ->
-                val effective = hosting.modeFor(source.sourceName)
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(source.sourceName, style = MaterialTheme.typography.titleSmall)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        NotificationGroupMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = effective == mode,
-                                onClick = { onGroupMode(source.sourceName, mode) },
-                                label = { Text(mode.displayLabel()) },
-                                modifier = Modifier.testTag("hosting_group_${source.id.hashCode()}_${mode.name}"),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        handlingSummary?.let { summary ->
-            Text(
-                "近 7 天处理 ${summary.total} 条 · 已收起 ${summary.collapsed} 条",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Text(
-            "· 首次响铃受限：部分通知在消息到达前已弹出，今吃只处理后续到达的系统通知。\n" +
-                "· 微信未发送系统通知时无法捕获，可在群内关注团长 @所有人。\n" +
-                "· 不长期保存无关聊天正文；收起仅针对确认绑定并成功保存的同一条通知。\n" +
-                "· 托管不会连带授权 AI，AI 发送仍按各群既有规则。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-private fun NotificationGroupMode.displayLabel(): String = when (this) {
-    NotificationGroupMode.KEEP -> "保留"
-    NotificationGroupMode.AUTO_COLLAPSE -> "自动收起"
-    NotificationGroupMode.SILENT -> "静默"
-}
-
-private fun NotificationReminderScope.displayLabel(): String = when (this) {
-    NotificationReminderScope.FULL -> "全面"
-    NotificationReminderScope.CURATED -> "精选"
-    NotificationReminderScope.MINIMAL -> "极简"
-    NotificationReminderScope.CUSTOM -> "自定义"
-}
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun WatchSourceCard(
@@ -694,11 +520,11 @@ private fun WatchSourceCard(
     watchSources: List<WatchSource>,
     merchants: List<MerchantProfile>,
     points: List<PickupPoint>,
-    captureAlertsEnabled: Boolean,
+    mutePreferences: UserPreferences,
+    onGroupMute: (Set<String>, GroupNotificationMuteOverride) -> Unit,
     globalKeywords: StoredKeywordList,
     manual: Boolean,
     closeManual: () -> Unit,
-    onToggleCaptureAlerts: (Boolean) -> Unit,
     onAddWatchSource: WatchSourceAddCallback,
     onUpdateWatchTriggerConfig: WatchSourceTriggerConfigCallback,
     onUpdateDeliveryConvention: (String, com.campuseats.delivery.DeliveryMessageMode, String?) -> Unit,
@@ -956,36 +782,32 @@ private fun WatchSourceCard(
     }
 
     SettingsCard(title = "已绑定 · ${watchSources.size}") {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "收到开团时显示横幅",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
-            )
-            Switch(
-                checked = captureAlertsEnabled,
-                onCheckedChange = onToggleCaptureAlerts,
-                modifier = Modifier.testTag("capture_alerts_switch"),
-            )
-        }
-
         var all by remember { mutableStateOf(false) }
-        var search by remember { mutableStateOf("") }
-        if (all && watchSources.size > 3) {
+        val searchable = watchSources.size > 3
+        var search by remember(searchable) { mutableStateOf("") }
+        if (searchable) {
             OutlinedTextField(
                 value = search, onValueChange = { search = it }, singleLine = true,
                 label = { Text("搜索群名或商家") }, modifier = Modifier.fillMaxWidth().testTag("source_search"),
             )
         }
-        val shown = if (all && watchSources.size > 3) watchSources.filter { source ->
-            source.sourceName.contains(search.trim(), ignoreCase = true) ||
-                merchants.any { it.merchant.id == source.merchantId && it.merchant.name.contains(search.trim(), true) }
-        } else watchSources.take(3)
-        if (all && shown.isEmpty() && search.isNotBlank()) Text("没有匹配的来源")
+        val query = search.trim()
+        val shown = when {
+            query.isNotEmpty() -> watchSources.filter { source ->
+                source.sourceName.contains(query, ignoreCase = true) ||
+                    merchants.any { it.merchant.id == source.merchantId && it.merchant.name.contains(query, true) }
+            }
+            all -> watchSources
+            else -> watchSources.take(5)
+        }
+        if (shown.isEmpty() && query.isNotEmpty()) Text("没有匹配的来源")
         shown.forEach { source ->
+            val isGroup = source.sourceType == WatchSourceType.GROUP_CHAT
+            val muted = mutePreferences.effectiveGroupMute(source.id)
+            val follows = mutePreferences.groupMuteOverrideFor(source.id) == GroupNotificationMuteOverride.FOLLOW_DEFAULT
             val ownerMerchant = merchants.firstOrNull { it.merchant.id == source.merchantId }?.merchant
             val merchantDefaultIds = ownerMerchant?.defaultPickupPointIds.orEmpty()
-            androidx.compose.material3.HorizontalDivider()
+            HorizontalDivider()
             var editing by androidx.compose.runtime.key(source.id) { remember { mutableStateOf(false) } }
             Column(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1001,6 +823,11 @@ private fun WatchSourceCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(source.triggerParseSummary(), style = MaterialTheme.typography.labelSmall)
+                        if (isGroup) {
+                            val state = if (muted) "屏蔽" else "保留"
+                            val origin = if (follows) "跟随默认" else "单独设置"
+                            Text("原通知：$state（$origin）", style = MaterialTheme.typography.labelSmall)
+                        }
                         sourceCheckups[source.id].orEmpty()
                             .filter { it.issue != SourceCheckupIssue.EMPTY_CONDITION && it.issue != SourceCheckupIssue.AI_PAUSED }
                             .forEach { finding ->
@@ -1038,6 +865,24 @@ private fun WatchSourceCard(
                     )
                 }
                 if (editing) {
+                    if (isGroup) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("屏蔽微信原通知", Modifier.weight(1f))
+                            Switch(
+                                checked = muted,
+                                onCheckedChange = { checked ->
+                                    val mode = if (checked) GroupNotificationMuteOverride.MUTE else GroupNotificationMuteOverride.KEEP
+                                    onGroupMute(setOf(source.id), mode)
+                                },
+                                modifier = Modifier.testTag("watch_mute_${source.id}"),
+                            )
+                        }
+                        if (!follows) {
+                            TextButton(onClick = {
+                                onGroupMute(setOf(source.id), GroupNotificationMuteOverride.FOLLOW_DEFAULT)
+                            }) { Text("恢复跟随默认") }
+                        }
+                    }
                     var showSmartConfig by remember(source.id) { mutableStateOf(false) }
                     if (ownerMerchant != null) {
                         TextButton(onClick = { showSmartConfig = !showSmartConfig }) {
@@ -1089,9 +934,9 @@ private fun WatchSourceCard(
             )
         }
 
-        if (watchSources.size > 3) {
-            TextButton(onClick = { all = !all; search = "" }, modifier = Modifier.testTag("watch_show_all")) {
-                Text(if (all) "收起来源" else "查看全部 ${watchSources.size} 个来源")
+        if (watchSources.size > 5 && search.isBlank()) {
+            TextButton(onClick = { all = !all }, modifier = Modifier.testTag("watch_show_all")) {
+                Text(if (all) "收起来源" else "查看全部 ${watchSources.size} 个群")
             }
         }
     }
@@ -1600,45 +1445,50 @@ private fun IgnoredSourcesCard(
 }
 
 @Composable
-internal fun GroupMuteCard(
+private fun NotificationCollapseCard(
     sources: List<WatchSource>,
     prefs: UserPreferences,
+    showMigration: Boolean,
     onGlobalMute: (Boolean) -> Unit,
     onGroupMute: (Set<String>, GroupNotificationMuteOverride) -> Unit,
+    onOpenScheduleSettings: () -> Unit,
+    onKeepLegacyMuteScope: () -> Unit,
+    onConfirmLegacyMuteScope: (Set<String>) -> Unit,
 ) {
     val groups = sources.filter { it.sourceType == WatchSourceType.GROUP_CHAT }
     var managing by remember { mutableStateOf(false) }
-    SettingsCard("微信群原通知") {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("全局默认屏蔽", Modifier.weight(1f))
-            Switch(prefs.globalGroupNotificationMuteDefault, onGlobalMute)
+    SettingsCard("通知栏收起") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("已绑定群默认屏蔽微信原通知", Modifier.weight(1f))
+            Switch(
+                prefs.globalGroupNotificationMuteDefault, onGlobalMute,
+                modifier = Modifier.testTag("global_group_mute"),
+            )
         }
-        Text("适用于新绑定和跟随默认的群。开启后会收起整群原通知，停用的来源不生效。")
-        if (groups.isEmpty()) Text("暂无已绑定微信群")
-        else TextButton(onClick = { managing = true }) { Text("批量管理") }
-        groups.forEach { group ->
-            val follows = prefs.groupMuteOverrideFor(group.id) == GroupNotificationMuteOverride.FOLLOW_DEFAULT
-            val state = if (prefs.effectiveGroupMute(group.id)) "屏蔽" else "保留"
+        Text(
+            "开启后，新绑定和跟随默认的群会收起所有微信通知，包括普通聊天。停用的群不受影响。",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Row {
+            TextButton(onClick = { managing = true }, enabled = groups.isNotEmpty()) { Text("批量设置屏蔽群") }
+            TextButton(onClick = onOpenScheduleSettings) { Text("今吃提醒设置") }
+        }
+        if (showMigration) {
+            val eligible = LegacyMuteMigrationPolicy.eligibleGroups(groups)
+            var migrating by remember { mutableStateOf(false) }
             HorizontalDivider()
-            Text(group.sourceName, fontWeight = FontWeight.Medium)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = if (follows) MaterialTheme.colorScheme.surfaceVariant
-                        else MaterialTheme.colorScheme.primaryContainer,
-                    ) {
-                        val label = if (follows) "跟随默认" else "单独设置"
-                        Text(
-                            (if (group.enabled) "" else "已停用 · ") + "$label · $state",
-                            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
+            Text("切换后，所选群的普通消息通知也会收起。", style = MaterialTheme.typography.bodySmall)
+            Row {
+                TextButton(onClick = onKeepLegacyMuteScope) { Text("继续沿用旧版") }
+                TextButton(onClick = { migrating = true }, enabled = eligible.isNotEmpty()) {
+                    Text("切到新版整群屏蔽")
                 }
-                if (!follows) TextButton(onClick = {
-                    onGroupMute(setOf(group.id), GroupNotificationMuteOverride.FOLLOW_DEFAULT)
-                }) { Text("恢复跟随默认") }
+            }
+            if (migrating) {
+                GroupMuteBatchDialog(eligible, { migrating = false }, migration = true) { ids, _ ->
+                    migrating = false
+                    onConfirmLegacyMuteScope(ids)
+                }
             }
         }
     }

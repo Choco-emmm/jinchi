@@ -45,7 +45,7 @@ internal fun LocalHelpEntry(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("三步快速上手", style = MaterialTheme.typography.titleSmall)
-                Text("① 在商家页加店或截屏导入收藏；② 回今日翻牌（长按商家可多选删除）；③ 追团再开群消息识别。")
+                Text("① 在商家页加店或截屏导入收藏；② 回今日翻牌（长按商家可多选删除）；③ 追团可到群消息管理绑定来源。")
                 Text("不配 AI 能做什么？", style = MaterialTheme.typography.titleSmall)
                 Text("加店、翻牌、记餐、管囤货全部离线可用。需要 AI 时去我的 → AI 模型设置。")
                 Text("在哪里找功能？", style = MaterialTheme.typography.titleSmall)
@@ -57,8 +57,8 @@ internal fun LocalHelpEntry(
                 Text("截图没识别出来怎么办？", style = MaterialTheme.typography.titleSmall)
                 Text("换清晰原图重试；AI 未配置或不可用时改为手动补全；图文不稳可单独点测试识图。")
                 Text("群里的开团没出现？", style = MaterialTheme.typography.titleSmall)
-                Text("确认通知显示正文且已绑定来源，详情见群消息识别 → 遇到问题？。")
-                TextButton(onClick = { open = false; onOpenNotify() }) { Text("查看群消息识别设置") }
+                Text("确认通知显示正文且已绑定来源，详情见群消息管理 → 遇到问题？。")
+                TextButton(onClick = { open = false; onOpenNotify() }) { Text("查看群消息管理") }
             }
         },
         confirmButton = {

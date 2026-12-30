@@ -89,6 +89,8 @@ fun ScheduleReminderSettingsScreen(
     cutoffIds: Set<String> = emptySet(),
     onOpenScope: (MerchantReminderScope, Set<String>) -> Unit = { _, _ -> },
     onCutoffScope: (MerchantReminderScope, Set<String>) -> Unit = { _, _ -> },
+    captureAlertsEnabled: Boolean = true,
+    onToggleCaptureAlerts: (Boolean) -> Unit = {},
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -121,6 +123,12 @@ fun ScheduleReminderSettingsScreen(
                     checked = groupBuyRemindersMasterEnabled,
                     onToggle = onToggleGroupBuyReminders,
                     switchTag = "group_buy_reminders_master_switch",
+                )
+                PreferenceToggleRow(
+                    description = "收到开团时显示横幅",
+                    checked = captureAlertsEnabled,
+                    onToggle = onToggleCaptureAlerts,
+                    switchTag = "capture_alerts_switch",
                 )
                 PreferenceToggleRow(
                     description = "有人单独 @ 我时提醒",

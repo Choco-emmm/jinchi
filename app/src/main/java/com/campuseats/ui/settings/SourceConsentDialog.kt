@@ -53,7 +53,7 @@ internal fun SourceConsentDialog(
         text = {
             Text(
                 "$scope\n\n今吃将通知正文及关联上下文（近期消息、商家规律、取餐点和活动摘要）发送至 $service。$privacy。" +
-                    "忽略来源、屏蔽词和发送人限制仍生效。\n\n在群消息识别中将此来源改回本地识别即可停止外发。",
+                    "忽略来源、屏蔽词和发送人限制仍生效。\n\n在群消息管理中将此来源改回本地识别即可停止外发。",
                 modifier = Modifier.verticalScroll(rememberScrollState()),
             )
         },

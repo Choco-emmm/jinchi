@@ -686,7 +686,7 @@ fun ModelSettingsScreen(
                     val rows = AiSettingsOverview.sourceRows(watchSources)
                     if (rows.isEmpty()) {
                         Text(
-                            "暂无已绑定的来源；在群消息识别中绑定商家群或私聊后，可在这里单独授权。",
+                            "暂无已绑定的来源；在群消息管理中绑定商家群或私聊后，可在这里单独授权。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.testTag("ai_group_empty"),

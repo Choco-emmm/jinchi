@@ -50,7 +50,7 @@ internal fun PrivacyDisclosureDialog(
         },
         confirmButton = {
             TextButton(onClick = onOpenNotifySettings, modifier = Modifier.testTag("privacy_open_notify_settings")) {
-                Text("群消息识别设置")
+                Text("群消息管理")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } },

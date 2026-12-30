@@ -19,8 +19,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.campuseats.core.AppContainer
 import com.campuseats.notify.NotificationHealthStatus
-import com.campuseats.notify.toHandlingSummary
-import com.campuseats.notify.toNotificationHostingPolicy
 import com.campuseats.parser.AiModule
 import com.campuseats.parser.TokenUsage
 import com.campuseats.storage.CaptureAuditLog
@@ -43,6 +41,7 @@ import com.campuseats.ui.taste.TasteProfileScreen
 import com.campuseats.ui.update.AppUpdateRoute
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -272,6 +271,7 @@ internal fun NavGraphBuilder.notificationSettingsDestination(
                 refresh()
             }
         }
+        val boundSources = currentWatchSources()
         NotifyCaptureSettingsScreen(
             sourcePreferences = preferences,
             smartConfig = { merchant, source, onOpenTriggerEditor ->
@@ -292,14 +292,9 @@ onOpenTriggerEditor = onOpenTriggerEditor,
             listenerConnected = connected,
             batteryOptimizationIgnored = batteryOptimizationIgnored(),
             ignoredSources = preferences.ignoredSources,
-            watchSources = currentWatchSources(),
+            watchSources = boundSources,
             merchants = currentActiveMerchants(),
             pickupPoints = currentPickupPoints(),
-            captureAlertsEnabled = preferences.captureAlertsEnabled,
-            onToggleCaptureAlerts = { enabled ->
-                scope.launch { container.preferencesRepository.setCaptureAlertsEnabled(enabled) }
-            },
-            hosting = preferences.toNotificationHostingPolicy(),
             mutePreferences = preferences,
             onGlobalMute = { enabled ->
                 scope.launch { container.preferencesRepository.setGlobalGroupNotificationMuteDefault(enabled) }
@@ -307,26 +302,22 @@ onOpenTriggerEditor = onOpenTriggerEditor,
             onGroupMute = { ids, mode ->
                 scope.launch { container.watchSourceRepository.setGroupMuteOverrides(ids, mode) }
             },
-            onToggleHosting = { enabled ->
-                scope.launch { container.preferencesRepository.setNotifyHostingEnabled(enabled) }
+            onOpenScheduleSettings = { navController.navigate(AppRoutes.SETTINGS_SCHEDULE) },
+            onKeepLegacyMuteScope = {
+                scope.launch { container.preferencesRepository.keepLegacyMuteScope() }
             },
-            onToggleHostingPaused = { paused ->
-                scope.launch { container.preferencesRepository.setNotifyHostingPaused(paused) }
-            },
-            onGlobalGroupMode = { mode ->
-                scope.launch { container.preferencesRepository.setNotifyGlobalGroupMode(mode.name) }
-            },
-            onReminderScope = { scopeValue ->
-                scope.launch { container.preferencesRepository.setNotifyReminderScope(scopeValue.name) }
-            },
-            onGroupMode = { sourceName, mode ->
+            onConfirmLegacyMuteScope = { ids ->
+                val selected = boundSources.filter { it.id in ids }.associateBy { it.id }
                 scope.launch {
-                    val key = com.campuseats.storage.BoundSourceMatcher.normalizeName(sourceName)
-                    val next = preferences.notifyPerGroupModes + (key to mode.name)
-                    container.preferencesRepository.setNotifyPerGroupModes(next)
+                    val current = container.watchSourceRepository.observeAll().first()
+                    val unchanged = current.filter { source ->
+                        val original = selected[source.id]
+                        original != null && original.merchantId == source.merchantId &&
+                            original.sourceName == source.sourceName && original.sourceType == source.sourceType
+                    }
+                    container.preferencesRepository.confirmLegacyMuteScopeMigration(ids, unchanged)
                 }
             },
-            handlingSummary = currentAuditLogs().toHandlingSummary(),
             takeoutPlatformEnabled = ChannelPlatform.MEITUAN.name in preferences.takeoutEnabledPlatforms,
             onToggleTakeoutPlatform = { enabled ->
                 scope.launch {
@@ -581,6 +572,10 @@ internal fun NavGraphBuilder.scheduleAndPreferenceDestinations(
             }
         }
         ScheduleReminderSettingsScreen(
+            captureAlertsEnabled = preferences.captureAlertsEnabled,
+            onToggleCaptureAlerts = { enabled ->
+                scope.launch { container.preferencesRepository.setCaptureAlertsEnabled(enabled) }
+            },
             deliveryPreferences = preferences,
             onTogglePersonalMention = { enabled ->
                 scope.launch { container.preferencesRepository.setPersonalMentionReminderEnabled(enabled) }
