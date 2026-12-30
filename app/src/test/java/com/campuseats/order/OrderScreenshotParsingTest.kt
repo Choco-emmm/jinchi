@@ -8,6 +8,36 @@ import java.time.LocalDate
 class OrderScreenshotParsingTest {
 
     @Test
+    fun cleansTagsAndPunctuationButKeepsSpecificationsAndNonemptyFallback() {
+        assertThat(cleanOrderItemName("【新品】、抹茶   [燕麦球]—")).isEqualTo("抹茶 燕麦球")
+        assertThat(cleanOrderItemName("[2盒]限时优惠")).isEqualTo("2盒")
+        assertThat(cleanOrderItemName("「贝果」")).isEqualTo("贝果")
+        assertThat(cleanOrderItemName("『咖啡面包』香气浓郁")).isEqualTo("咖啡面包")
+        assertThat(cleanOrderItemName("  【】  ")).isEqualTo("【】")
+    }
+
+    @Test
+    fun aiKeepsProductAndWeightWithoutTrailingCopy() {
+        val parsed = requireNotNull(OrderAiResultParser.parse(
+            """{"items":[{"name":"【黑芝麻酸奶南瓜蛋黄肉松170g】醇香黑芝麻...","quantity":2,"unitPriceCents":1500}]}""",
+            LocalDate.of(2026, 1, 1),
+        ))
+        assertThat(parsed.items).containsExactly(OrderPrefillItem("黑芝麻酸奶南瓜蛋黄肉松170g", 2, 1500))
+    }
+
+    @Test
+    fun offlineCleansBothQuantityFormatsBeforeReturningItems() {
+        val parsed = OrderOfflineParser.parse(
+            "【酸奶贝果170g】香甜可口 x2 ¥12.00\n[新品]抹茶燕麦球 1份 ￥8",
+            LocalDate.of(2026, 1, 1),
+        )
+        assertThat(parsed.items).containsExactly(
+            OrderPrefillItem("酸奶贝果170g", 2, 1200),
+            OrderPrefillItem("抹茶燕麦球", 1, 800),
+        ).inOrder()
+    }
+
+    @Test
     fun missingOrContradictorySpecDoesNotDropOrEnrichPurchaseLines() {
         val parsed = requireNotNull(OrderAiResultParser.parse(
             """{"items":[

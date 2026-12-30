@@ -33,7 +33,7 @@ class HttpUrlConnectionL2Transport(private val clock: com.campuseats.core.Clock 
                 val connection = (URL(request.endpoint).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = CONNECT_TIMEOUT_MILLIS
-                    readTimeout = READ_TIMEOUT_MILLIS
+                    readTimeout = if (request.imageDataUrl != null) VISION_READ_TIMEOUT_MILLIS else READ_TIMEOUT_MILLIS
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
                     setRequestProperty("Authorization", "Bearer ${request.apiKey}")
@@ -125,5 +125,6 @@ class HttpUrlConnectionL2Transport(private val clock: com.campuseats.core.Clock 
         const val L2_CALL_TAG = "L2CALL"
         const val CONNECT_TIMEOUT_MILLIS = 10_000
         const val READ_TIMEOUT_MILLIS = 30_000
+        const val VISION_READ_TIMEOUT_MILLIS = 90_000
     }
 }

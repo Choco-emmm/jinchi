@@ -83,17 +83,157 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
-private data class ItemRow(
+internal data class OrderEditorItemRow(
     val name: String = "",
     val quantity: String = "1",
     val price: String = "",
     val quantityExplicit: Boolean = false,
 ) {
+    val hasContent get() = name.isNotBlank() || price.isNotBlank()
+    val key get() = name.trim().lowercase() to price
+
     fun toItem(): GroupBuyOrderItem = GroupBuyOrderItem(
         name = name.trim(),
         quantity = quantity.trim().toIntOrNull()?.coerceAtLeast(1) ?: 1,
         unitPriceCents = Money.parseYuanToCents(price) ?: 0L,
     )
+}
+
+internal class OrderEditorFields(existing: GroupBuyOrder?) {
+    var rows by mutableStateOf(
+        existing?.items?.map {
+            OrderEditorItemRow(it.name, it.quantity.toString(), Money.formatYuanPlain(it.unitPriceCents), quantityExplicit = true)
+        }.orEmpty().ifEmpty { listOf(OrderEditorItemRow()) }
+    )
+    var totalText by mutableStateOf(existing?.totalPaidCents?.let { Money.formatYuanPlain(it) }.orEmpty())
+    var shipDateEpochDay by mutableStateOf(existing?.shipDateEpochDay)
+    var courier by mutableStateOf(existing?.courier)
+    var origin by mutableStateOf(existing?.origin.orEmpty())
+    var rawOcrText by mutableStateOf<String?>(null)
+    var showRawOcr by mutableStateOf(false)
+    var scanStatusHint by mutableStateOf<String?>(null)
+    var imageHint by mutableStateOf<String?>(null)
+
+    fun applyPrefill(prefill: OrderPrefill, append: Boolean = false): Int {
+        val existingRows = if (append) rows.filter { it.hasContent } else emptyList()
+        val preserve = existingRows.isNotEmpty()
+        val keys = existingRows.mapTo(mutableSetOf()) { it.key }
+        val added = prefill.items.map {
+            OrderEditorItemRow(it.name, it.quantity.toString(), Money.formatYuanPlain(it.unitPriceCents), quantityExplicit = true)
+        }.filter { !append || keys.add(it.key) }
+        if (prefill.items.isNotEmpty()) rows = existingRows + added
+
+        if (!preserve || totalText.isBlank()) {
+            prefill.totalPaidCents?.let { totalText = Money.formatYuanPlain(it) }
+        }
+        if (!preserve || shipDateEpochDay == null) prefill.shipDateEpochDay?.let { shipDateEpochDay = it }
+        if (!preserve || courier == null) prefill.courier?.let { courier = it }
+        if (!preserve || origin.isBlank()) prefill.origin?.let { origin = it }
+        return added.size
+    }
+
+    fun applyRecognition(result: OrderRecognition) {
+        rawOcrText = result.rawText
+        showRawOcr = result.aiPrefill == null && result.rawText.isNotBlank()
+        val prefill = result.aiPrefill ?: result.offline
+        val hadRows = rows.any { it.hasContent }
+        val fillsFields = (totalText.isBlank() && prefill.totalPaidCents != null) ||
+            (shipDateEpochDay == null && prefill.shipDateEpochDay != null) ||
+            (courier == null && prefill.courier != null) ||
+            (origin.isBlank() && !prefill.origin.isNullOrBlank())
+        val added = applyPrefill(prefill, append = true)
+        if (prefill.items.isEmpty() && prefill.totalPaidCents == null && prefill.shipDateEpochDay == null &&
+            prefill.courier == null && prefill.origin.isNullOrBlank()
+        ) {
+            imageHint = result.fallbackHint ?: "未识别到订单字段，请手动补充"
+            return
+        }
+        scanStatusHint = when {
+            !hadRows -> result.fallbackHint ?: "已识别并填充订单信息，请核对"
+            added == 0 && !fillsFields -> "未发现新商品（已自动去重），请核对"
+            else -> "已追加 $added 项商品，请核对"
+        }
+    }
+}
+
+@Composable
+internal fun OrderEditorItems(fields: OrderEditorFields, resolvedRows: List<OrderEditorItemRow> = fields.rows) {
+    var rows by fields::rows
+    var showRawOcr by fields::showRawOcr
+    fields.rawOcrText?.takeIf { it.isNotBlank() }?.let { raw ->
+        TextButton(
+            onClick = { showRawOcr = !showRawOcr },
+            modifier = Modifier.testTag("order_toggle_raw_ocr"),
+        ) {
+            Text(if (showRawOcr) "收起识别原文" else "展开 OCR 原文")
+        }
+        if (showRawOcr) {
+            Text(
+                raw,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("order_raw_ocr"),
+            )
+        }
+    }
+
+    Text("商品明细", style = MaterialTheme.typography.labelMedium)
+    resolvedRows.forEachIndexed { index, row ->
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            OutlinedTextField(
+                value = row.name,
+                onValueChange = { value ->
+                    rows = rows.toMutableList().also { it[index] = it[index].copy(name = value) }
+                },
+                label = { Text("品名", style = MaterialTheme.typography.labelSmall) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("order_item_name_$index"),
+            )
+            OutlinedTextField(
+                value = row.quantity,
+                onValueChange = { value ->
+                    rows = rows.toMutableList().also { it[index] = it[index].copy(quantity = value, quantityExplicit = true) }
+                },
+                label = { Text("数量", style = MaterialTheme.typography.labelSmall) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("order_item_qty_$index"),
+            )
+            OutlinedTextField(
+                value = row.price,
+                onValueChange = { value ->
+                    rows = rows.toMutableList().also { it[index] = it[index].copy(price = value) }
+                },
+                label = { Text("单价", style = MaterialTheme.typography.labelSmall) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("order_item_price_$index"),
+            )
+            if (rows.size > 1) {
+                IconButton(
+                    onClick = { rows = rows.toMutableList().also { it.removeAt(index) } },
+                    modifier = Modifier.testTag("order_remove_item_$index"),
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = "删除商品", modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+    TextButton(
+        onClick = { rows = rows + OrderEditorItemRow() },
+        modifier = Modifier.testTag("order_add_item"),
+    ) {
+        Text("＋ 添加商品")
+    }
 }
 
 /**
@@ -140,19 +280,14 @@ fun GroupBuyOrderEditorDialog(
         }.collectAsState(initial = null).value
     }
 
-    var rows by remember(activityId, existing?.id) {
-        mutableStateOf(
-            existing?.items?.map { ItemRow(it.name, it.quantity.toString(), Money.formatYuanPlain(it.unitPriceCents), quantityExplicit = true) }
-                ?.ifEmpty { listOf(ItemRow()) }
-                ?: listOf(ItemRow())
-        )
-    }
-    var totalText by remember(existing?.id) {
-        mutableStateOf(existing?.totalPaidCents?.let { Money.formatYuanPlain(it) }.orEmpty())
-    }
-    var shipDateEpochDay by remember(existing?.id) { mutableStateOf(existing?.shipDateEpochDay) }
-    var courier by remember(existing?.id) { mutableStateOf(existing?.courier) }
-    var origin by remember(existing?.id) { mutableStateOf(existing?.origin.orEmpty()) }
+    val fields = remember(activityId, existing?.id) { OrderEditorFields(existing) }
+    val rows = fields.rows
+    var totalText by fields::totalText
+    var shipDateEpochDay by fields::shipDateEpochDay
+    var courier by fields::courier
+    var origin by fields::origin
+    var scanStatusHint by fields::scanStatusHint
+    var imageHint by fields::imageHint
     var destinationProvince by remember(existing?.id) {
         mutableStateOf(existing?.destinationProvince ?: defaultDestinationProvince.orEmpty())
     }
@@ -173,28 +308,12 @@ fun GroupBuyOrderEditorDialog(
     var previewPath by remember { mutableStateOf<String?>(null) }
     var pendingRecognition by remember { mutableStateOf<OrderRecognition?>(null) }
     var confirmText by remember { mutableStateOf("") }
-    var rawOcrText by remember { mutableStateOf<String?>(null) }
-    var showRawOcr by remember { mutableStateOf(false) }
     var showVisionGuide by remember { mutableStateOf(false) }
     var scanBusy by remember { mutableStateOf(false) }
-    var scanStatusHint by remember { mutableStateOf<String?>(null) }
-    var imageHint by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    fun applyPrefill(prefill: OrderPrefill) {
-        if (prefill.items.isNotEmpty()) {
-            rows = prefill.items.map {
-                ItemRow(it.name, it.quantity.toString(), Money.formatYuanPlain(it.unitPriceCents), quantityExplicit = true)
-            }
-        }
-        prefill.totalPaidCents?.let { totalText = Money.formatYuanPlain(it) }
-        prefill.shipDateEpochDay?.let { shipDateEpochDay = it }
-        prefill.courier?.let { courier = it }
-        prefill.origin?.let { origin = it }
-    }
-
     LaunchedEffect(initialPrefill) {
-        initialPrefill?.let(::applyPrefill)
+        initialPrefill?.let { fields.applyPrefill(it, append = false) }
     }
 
     val pickScreenshot = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -220,20 +339,7 @@ fun GroupBuyOrderEditorDialog(
                         }
                         return@launch
                     }
-                rawOcrText = result.rawText
-                val prefill = result.aiPrefill ?: result.offline
-                val hasFields = prefill.items.isNotEmpty() ||
-                    prefill.totalPaidCents != null ||
-                    prefill.shipDateEpochDay != null ||
-                    prefill.courier != null ||
-                    !prefill.origin.isNullOrBlank()
-                applyPrefill(prefill)
-                if (hasFields) {
-                    scanStatusHint = result.fallbackHint ?: "已识别并填充订单信息，请核对"
-                } else {
-                    imageHint = result.fallbackHint ?: "未识别到订单字段，请手动补充"
-                }
-                if (result.aiPrefill == null && result.rawText.isNotBlank()) showRawOcr = true
+                fields.applyRecognition(result)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } finally {
@@ -414,80 +520,7 @@ fun GroupBuyOrderEditorDialog(
                     }
                 }
 
-                rawOcrText?.let { raw ->
-                    TextButton(
-                        onClick = { showRawOcr = !showRawOcr },
-                        modifier = Modifier.testTag("order_toggle_raw_ocr"),
-                    ) {
-                        Text(if (showRawOcr) "收起识别原文" else "展开 OCR 原文")
-                    }
-                    if (showRawOcr) {
-                        Text(
-                            raw,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.testTag("order_raw_ocr"),
-                        )
-                    }
-                }
-
-                Text("商品明细", style = MaterialTheme.typography.labelMedium)
-                resolvedRows.forEachIndexed { index, row ->
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = row.name,
-                            onValueChange = { value ->
-                                rows = rows.toMutableList().also { it[index] = it[index].copy(name = value) }
-                            },
-                            label = { Text("品名", style = MaterialTheme.typography.labelSmall) },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("order_item_name_$index"),
-                        )
-                        OutlinedTextField(
-                            value = row.quantity,
-                            onValueChange = { value ->
-                                rows = rows.toMutableList().also { it[index] = it[index].copy(quantity = value, quantityExplicit = true) }
-                            },
-                            label = { Text("数量", style = MaterialTheme.typography.labelSmall) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("order_item_qty_$index"),
-                        )
-                        OutlinedTextField(
-                            value = row.price,
-                            onValueChange = { value ->
-                                rows = rows.toMutableList().also { it[index] = it[index].copy(price = value) }
-                            },
-                            label = { Text("单价", style = MaterialTheme.typography.labelSmall) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("order_item_price_$index"),
-                        )
-                        if (rows.size > 1) {
-                            IconButton(
-                                onClick = { rows = rows.toMutableList().also { it.removeAt(index) } },
-                                modifier = Modifier.testTag("order_remove_item_$index"),
-                            ) {
-                                Icon(Icons.Default.Delete, contentDescription = "删除商品", modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    }
-                }
-                TextButton(
-                    onClick = { rows = rows + ItemRow() },
-                    modifier = Modifier.testTag("order_add_item"),
-                ) {
-                    Text("＋ 添加商品")
-                }
+                OrderEditorItems(fields, resolvedRows)
 
                 OutlinedTextField(
                     value = totalText,
@@ -801,7 +834,7 @@ fun GroupBuyOrderEditorDialog(
                             scope.launch {
                                 scanBusy = true
                                 recognition?.parseRedactedText(text)
-                                    ?.onSuccess { applyPrefill(it) }
+                                    ?.onSuccess { fields.applyPrefill(it) }
                                     ?.onFailure { imageHint = it.message ?: "AI 解析失败，可先用手填" }
                                 scanBusy = false
                             }

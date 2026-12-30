@@ -26,6 +26,24 @@ data class OrderPrefillItem(
     val recognizedSpec: String? = null,
 )
 
+private val nameBrackets = mapOf('【' to '】', '[' to ']', '「' to '」', '『' to '』')
+private val nameWhitespace = Regex("""\s+""")
+
+internal fun cleanOrderItemName(raw: String): String {
+    val original = raw.trim()
+    val closing = nameBrackets[original.firstOrNull() ?: return original]
+    val end = closing?.let { original.indexOf(it) } ?: -1
+    val name = if (end > 0) {
+        val inner = original.substring(1, end).trim()
+        val rest = original.substring(end + 1).trim()
+        if (inner.length <= 3 && inner.none { it.isDigit() } && rest.isNotBlank()) rest else inner
+    } else original
+    return name.filterNot { it in nameBrackets || it in nameBrackets.values }
+        .replace(nameWhitespace, " ")
+        .trim { it.isWhitespace() || it in "、，,。:：;；-—" }
+        .ifBlank { original }
+}
+
 /**
  * 本地离线订单截图解析（纯 Kotlin）：只抓显式出现的「商品 x 数量 单价」「实付 / 合计」，
  * 以及明确写出的发货日期 / 快递 / 发货地；找不到就不填。
@@ -35,11 +53,12 @@ object OrderOfflineParser {
     private val totalRegex = Regex(
         """(?:实付|合计|总计|共付|合计金额)\s*[:：]?\s*[¥￥]?\s*(\d+(?:\.\d{1,2})?)""",
     )
+    private const val ITEM_NAME = """([【\[「『][^¥￥\r\n]{1,120}?|[一-龥A-Za-z0-9（）()·\-]{2,20}?)"""
     private val itemRegex = Regex(
-        """([一-龥A-Za-z0-9（）()·\-]{2,20}?)\s*[x×*]\s*(\d{1,3})\s*[¥￥]?\s*(\d+(?:\.\d{1,2})?)""",
+        """$ITEM_NAME\s*[x×*]\s*(\d{1,3})\s*[¥￥]?\s*(\d+(?:\.\d{1,2})?)""",
     )
     private val itemRegexAlt = Regex(
-        """([一-龥A-Za-z0-9（）()·\-]{2,20}?)\s+(\d{1,3})\s*份\s*[¥￥]?\s*(\d+(?:\.\d{1,2})?)""",
+        """$ITEM_NAME\s+(\d{1,3})\s*份\s*[¥￥]?\s*(\d+(?:\.\d{1,2})?)""",
     )
     private val dateRegex = Regex(
         """(?:发货|发出|寄出)?\s*(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})""",
@@ -54,13 +73,13 @@ object OrderOfflineParser {
         val items = lines.flatMap { line ->
             itemRegex.findAll(line).map { match ->
                 OrderPrefillItem(
-                    name = match.groupValues[1].trim(),
+                    name = cleanOrderItemName(match.groupValues[1]),
                     quantity = match.groupValues[2].toIntOrNull()?.coerceAtLeast(1) ?: 1,
                     unitPriceCents = yuanToCents(match.groupValues[3]) ?: 0L,
                 )
             }.toList() + itemRegexAlt.findAll(line).map { match ->
                 OrderPrefillItem(
-                    name = match.groupValues[1].trim(),
+                    name = cleanOrderItemName(match.groupValues[1]),
                     quantity = match.groupValues[2].toIntOrNull()?.coerceAtLeast(1) ?: 1,
                     unitPriceCents = yuanToCents(match.groupValues[3]) ?: 0L,
                 )
@@ -142,7 +161,7 @@ object OrderAiResultParser {
             val spec = literal("specText")?.takeIf {
                 type != null && ("flavor" !in itemJson || flavor != null) && it == flavor.orEmpty() + type
             }
-            OrderPrefillItem(name = name, quantity = quantity, unitPriceCents = price, recognizedSpec = spec)
+            OrderPrefillItem(name = cleanOrderItemName(name), quantity = quantity, unitPriceCents = price, recognizedSpec = spec)
         }
 
         val ship = long("shipDateEpochDay")?.let { LocalDate.ofEpochDay(it) }
