@@ -300,6 +300,13 @@ onOpenTriggerEditor = onOpenTriggerEditor,
                 scope.launch { container.preferencesRepository.setCaptureAlertsEnabled(enabled) }
             },
             hosting = preferences.toNotificationHostingPolicy(),
+            mutePreferences = preferences,
+            onGlobalMute = { enabled ->
+                scope.launch { container.preferencesRepository.setGlobalGroupNotificationMuteDefault(enabled) }
+            },
+            onGroupMute = { ids, mode ->
+                scope.launch { container.watchSourceRepository.setGroupMuteOverrides(ids, mode) }
+            },
             onToggleHosting = { enabled ->
                 scope.launch { container.preferencesRepository.setNotifyHostingEnabled(enabled) }
             },

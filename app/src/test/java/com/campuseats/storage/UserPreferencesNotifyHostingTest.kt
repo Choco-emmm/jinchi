@@ -1,8 +1,6 @@
 package com.campuseats.storage
 
-import androidx.datastore.core.DataStoreFactory
-import androidx.datastore.core.okio.OkioStorage
-import androidx.datastore.preferences.core.PreferencesSerializer
+import com.campuseats.testutil.TestFixtures
 import com.campuseats.notify.NotificationGroupMode
 import com.campuseats.notify.NotificationReminderScope
 import com.campuseats.notify.toNotificationHostingPolicy
@@ -14,14 +12,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
-import okio.FileSystem
-import okio.Path.Companion.toOkioPath
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
 
 /**
  * B28 群消息托管偏好：默认关闭、持久化往返、旧数据 / 非法枚举回落、备份 DTO 往返。
@@ -38,20 +33,31 @@ class UserPreferencesNotifyHostingTest {
     fun setUp() {
         prefsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val prefsDir = tempFolder.newFolder("notify_hosting_prefs")
-        val dataStore = DataStoreFactory.create(
-            storage = OkioStorage(
-                fileSystem = FileSystem.SYSTEM,
-                serializer = PreferencesSerializer,
-                producePath = { File(prefsDir, "prefs.preferences_pb").toOkioPath() },
-            ),
-            scope = prefsScope,
-        )
+        val dataStore = TestFixtures.newTestDataStore(prefsDir, prefsScope)
         preferences = UserPreferencesRepository(dataStore)
     }
 
     @After
     fun tearDown() {
         prefsScope.cancel()
+    }
+
+    @Test
+    fun globalMuteOnlyChangesFollowingGroups() = runTest {
+        suspend fun read() = preferences.observePreferences().first()
+        assertThat(read().globalGroupNotificationMuteDefault).isFalse()
+        preferences.setGroupMuteOverride("a", GroupNotificationMuteOverride.MUTE)
+        preferences.setGroupMuteOverride("b", GroupNotificationMuteOverride.KEEP)
+        for (enabled in listOf(true, false, true)) {
+            preferences.setGlobalGroupNotificationMuteDefault(enabled)
+            val prefs = read()
+            assertThat(prefs.effectiveGroupMute("a")).isTrue()
+            assertThat(prefs.effectiveGroupMute("b")).isFalse()
+            assertThat(prefs.effectiveGroupMute("c")).isEqualTo(enabled)
+        }
+        preferences.setGroupMuteOverride("b", GroupNotificationMuteOverride.FOLLOW_DEFAULT)
+        assertThat(read().groupMuteBySourceId).containsExactly("a", "MUTE")
+        assertThat(read().effectiveGroupMute("b")).isTrue()
     }
 
     @Test

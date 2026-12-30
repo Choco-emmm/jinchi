@@ -199,10 +199,17 @@ data class UserPreferences(
     /** 上次成功导出个人全量备份的时间戳（毫秒）；失败路径不回写，仅本机状态不外传。 */
     val lastBackupEpochMillis: Long? = null,
     val groupMuteBySourceId: Map<String, String> = emptyMap(),
+    val globalGroupNotificationMuteDefault: Boolean = false,
 ) {
     fun groupMuteOverrideFor(sourceId: String): GroupNotificationMuteOverride =
         GroupNotificationMuteOverride.entries.firstOrNull { it.name == groupMuteBySourceId[sourceId] }
             ?: GroupNotificationMuteOverride.FOLLOW_DEFAULT
+
+    fun effectiveGroupMute(sourceId: String): Boolean = when (groupMuteOverrideFor(sourceId)) {
+        GroupNotificationMuteOverride.MUTE -> true
+        GroupNotificationMuteOverride.KEEP -> false
+        GroupNotificationMuteOverride.FOLLOW_DEFAULT -> globalGroupNotificationMuteDefault
+    }
 }
 
 class UserPreferencesRepository(
@@ -379,6 +386,7 @@ class UserPreferencesRepository(
             notifyGlobalGroupMode = prefs[KEY_NOTIFY_GLOBAL_GROUP_MODE] ?: "KEEP",
             notifyReminderScope = prefs[KEY_NOTIFY_REMINDER_SCOPE] ?: "CURATED",
             groupMuteBySourceId = decodeStringMap(prefs[KEY_GROUP_MUTE]),
+            globalGroupNotificationMuteDefault = prefs[KEY_GLOBAL_GROUP_MUTE] ?: false,
             notifyPerGroupModes = decodeStringMap(prefs[KEY_NOTIFY_PER_GROUP_MODES_JSON]),
             notifyCustomReminderChannels = prefs[KEY_NOTIFY_CUSTOM_REMINDER_CHANNELS].orEmpty().toSet(),
             takeoutEnabledPlatforms = prefs[KEY_TAKEOUT_ENABLED_PLATFORMS].orEmpty().toSet(),
@@ -1636,12 +1644,22 @@ class UserPreferencesRepository(
     }
 
     /** 仅按绑定记录 ID 保存，重绑同名群不会继承旧设置。 */
-    suspend fun setGroupMuteOverride(sourceId: String, override: GroupNotificationMuteOverride) {
-        require(sourceId.isNotBlank())
+    suspend fun setGlobalGroupNotificationMuteDefault(enabled: Boolean) {
+        dataStore.edit { it[KEY_GLOBAL_GROUP_MUTE] = enabled }
+    }
+
+    suspend fun setGroupMuteOverride(sourceId: String, override: GroupNotificationMuteOverride) =
+        setGroupMuteOverrides(setOf(sourceId), override)
+
+    internal suspend fun setGroupMuteOverrides(sourceIds: Set<String>, override: GroupNotificationMuteOverride) {
+        if (sourceIds.isEmpty()) return
+        require(sourceIds.none { it.isBlank() })
         dataStore.edit { prefs ->
             val modes = decodeStringMap(prefs[KEY_GROUP_MUTE]).toMutableMap()
-            if (override == GroupNotificationMuteOverride.FOLLOW_DEFAULT) modes.remove(sourceId)
-            else modes[sourceId] = override.name
+            for (sourceId in sourceIds) {
+                if (override == GroupNotificationMuteOverride.FOLLOW_DEFAULT) modes.remove(sourceId)
+                else modes[sourceId] = override.name
+            }
             if (modes.isEmpty()) prefs.remove(KEY_GROUP_MUTE)
             else prefs[KEY_GROUP_MUTE] = backupJson.encodeToString(modes)
         }
@@ -1943,6 +1961,7 @@ class UserPreferencesRepository(
         private val KEY_NOTIFY_GLOBAL_GROUP_MODE = stringPreferencesKey("notify_global_group_mode")
         private val KEY_NOTIFY_REMINDER_SCOPE = stringPreferencesKey("notify_reminder_scope")
         private val KEY_GROUP_MUTE = stringPreferencesKey("group_mute_by_source_id")
+        private val KEY_GLOBAL_GROUP_MUTE = booleanPreferencesKey("global_group_notification_mute_default")
         private val KEY_NOTIFY_PER_GROUP_MODES_JSON = stringPreferencesKey("notify_per_group_modes_json")
         private val KEY_NOTIFY_CUSTOM_REMINDER_CHANNELS = stringSetPreferencesKey("notify_custom_reminder_channels")
         private val KEY_ADVICE_AUTO_GENERATE_ENABLED = booleanPreferencesKey("advice_auto_generate_enabled")

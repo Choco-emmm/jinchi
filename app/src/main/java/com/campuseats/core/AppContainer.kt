@@ -244,6 +244,7 @@ open class AppContainer(
         com.campuseats.storage.WatchSourceRepository(
             database, clock, preferencesRepository.observeGlobalKeywords(),
             preferencesRepository.observePreferences().map { it.newSourceAtAll },
+            preferences = preferencesRepository,
         )
     }
 
