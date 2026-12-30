@@ -188,8 +188,19 @@ class GroupBuyReminderTrigger(
             GroupBuyReminderPlanner.bucketKey(it.triggerAtEpochMillis) == bucket
         }
         val byId = all.associateBy { it.id }
-        val message = GroupBuyReminderPlanner.summarize(bucket, inBucket, byId)
-        if (!GroupBuyReminderGate.canNotify(preferences.observePreferences().first())) return Result.Dismissed
+        fun key(alarm: GroupBuyAlarm) = GroupBuyReminderPlanner.alarmId(alarm.activityId, alarm.slot)
+        val claimed = preferences.claimReminders(byId.keys) { latest ->
+            inBucket.filter { alarm ->
+                val merchantId = byId.getValue(alarm.activityId).merchantId
+                when (alarm.slot) {
+                    GroupBuyReminderSlot.OPEN -> GroupBuyReminderGate.shouldNotifyOpen(latest, merchantId)
+                    GroupBuyReminderSlot.CUTOFF -> GroupBuyReminderGate.shouldNotifyCutoff(latest, merchantId)
+                }
+            }.mapTo(mutableSetOf(), ::key)
+        }
+        val pending = inBucket.filter { key(it) in claimed }
+        if (pending.isEmpty()) return Result.Dismissed
+        val message = GroupBuyReminderPlanner.summarize(bucket, pending, byId)
         reminderPort.notifyNow(message)
         return Result.Notified(bucket, message.activityIds)
     }

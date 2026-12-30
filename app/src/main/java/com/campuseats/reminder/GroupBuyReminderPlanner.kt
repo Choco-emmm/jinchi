@@ -63,7 +63,9 @@ object GroupBuyReminderPlanner {
             }
         }
 
-        activity.cutoffAtEpochMillis?.let { cutoffAt ->
+        activity.cutoffAtEpochMillis?.takeIf { cutoff ->
+            cutoff > nowMillis && (activity.openAtEpochMillis?.let { it < cutoff } ?: true)
+        }?.let { cutoffAt ->
             val lead = cutoffLeadMinutes(activity, defaultLeadMinutes)
             val triggerAt = cutoffAt - lead * 60_000L
             if (triggerAt > earliest) {
@@ -87,7 +89,7 @@ object GroupBuyReminderPlanner {
         triggers: List<GroupBuyAlarm>,
         activities: Map<String, GroupBuyActivity>,
     ): GroupBuyReminderMessage {
-        val ordered = triggers.sortedWith(
+        val ordered = triggers.distinctBy { alarmId(it.activityId, it.slot) }.sortedWith(
             compareBy({ it.urgencyAtEpochMillis }, { it.slot.ordinal })
         )
         val activityIds = ordered.map { it.activityId }.distinct()

@@ -574,6 +574,17 @@ internal fun NavGraphBuilder.scheduleAndPreferenceDestinations(
             }
         }
         ScheduleReminderSettingsScreen(
+            merchants = currentActiveMerchants(),
+            openScope = preferences.newGroupBuyReminderScope,
+            openIds = preferences.newGroupBuyReminderMerchantIds,
+            cutoffScope = preferences.cutoffSoonReminderScope,
+            cutoffIds = preferences.cutoffSoonReminderMerchantIds,
+            onOpenScope = { mode, ids ->
+                scope.launch { container.preferencesRepository.setNewGroupBuyReminderScope(mode, ids) }
+            },
+            onCutoffScope = { mode, ids ->
+                scope.launch { container.preferencesRepository.setCutoffSoonReminderScope(mode, ids) }
+            },
             groupBuyRemindersMasterEnabled = preferences.groupBuyRemindersMasterEnabled,
             onToggleGroupBuyReminders = { enabled ->
                 scope.launch { container.preferencesRepository.setGroupBuyRemindersMasterEnabled(enabled) }

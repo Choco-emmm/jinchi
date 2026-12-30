@@ -5,6 +5,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import com.campuseats.testutil.TestFixtures
+import com.campuseats.storage.MerchantReminderScope
 import androidx.compose.ui.test.performScrollTo
 import com.campuseats.storage.PriceCheckPlan
 import com.campuseats.ui.settings.ScheduleReminderSettingsScreen
@@ -95,9 +98,40 @@ class ScheduleReminderSettingsScreenUiTest {
     }
 
     @Test
-    fun disabledSectionsHideTimeRows() {
+    fun merchantPickerSearchesAndSavesOnlyTheChosenScope() {
+        var open: Pair<MerchantReminderScope, Set<String>>? = null
+        var cutoff: Pair<MerchantReminderScope, Set<String>>? = null
+        renderDisabledSettings(
+            onOpen = { scope, ids -> open = scope to ids },
+            onCutoff = { scope, ids -> cutoff = scope to ids },
+        )
+        composeRule.onNodeWithTag("即将截单提醒-全部商家").performScrollTo().performClick()
+        composeRule.onNodeWithTag("新开团提醒-指定商家").performScrollTo().performClick()
+        composeRule.onNodeWithText("全选").performClick()
+        composeRule.onNodeWithText("已选 2 家").assertExists()
+        composeRule.onNodeWithText("清空").performClick()
+        composeRule.onNodeWithText("已选 0 家").assertExists()
+        composeRule.onNodeWithTag("reminder_search").performTextInput("米饭")
+        composeRule.onNodeWithText("面馆").assertDoesNotExist()
+        composeRule.onNodeWithText("米饭铺").performScrollTo().performClick()
+        composeRule.onNodeWithText("已选 1 家").assertExists()
+        composeRule.onNodeWithText("确定").performClick()
+        assertThat(open).isEqualTo(MerchantReminderScope.SELECTED_MERCHANTS to setOf("rice"))
+        assertThat(cutoff).isEqualTo(MerchantReminderScope.ALL_MERCHANTS to emptySet<String>())
+    }
+
+    private fun renderDisabledSettings(
+        onOpen: (MerchantReminderScope, Set<String>) -> Unit = { _, _ -> },
+        onCutoff: (MerchantReminderScope, Set<String>) -> Unit = { _, _ -> },
+    ) {
         composeRule.setContent {
             ScheduleReminderSettingsScreen(
+                merchants = listOf(
+                    TestFixtures.merchantProfile("rice", "米饭铺"),
+                    TestFixtures.merchantProfile("noodles", "面馆"),
+                ),
+                onOpenScope = onOpen,
+                onCutoffScope = onCutoff,
                 groupBuyRemindersMasterEnabled = false,
                 onToggleGroupBuyReminders = {},
                 needsReminderPermission = false,
@@ -120,7 +154,11 @@ class ScheduleReminderSettingsScreenUiTest {
                 onBack = {},
             )
         }
+    }
 
+    @Test
+    fun disabledSectionsHideTimeRows() {
+        renderDisabledSettings()
         composeRule.onNodeWithTag("expiry_summary_switch").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("expiry_summary_time_button").assertDoesNotExist()
         composeRule.onNodeWithTag("advice_auto_switch").performScrollTo().assertIsDisplayed()

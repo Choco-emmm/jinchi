@@ -1,6 +1,13 @@
 package com.campuseats.reminder
 
 import android.content.Context
+import com.campuseats.storage.MerchantReminderScope
+import com.campuseats.testutil.TestFixtures
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.storage.ChannelEntryDraft
@@ -32,6 +39,11 @@ import java.time.ZoneId
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class GroupBuyPreviewReminderTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val dataStoreScope = TestScope(UnconfinedTestDispatcher())
 
     private lateinit var database: CampusEatsDatabase
     private lateinit var clock: FakeClock
@@ -57,7 +69,9 @@ class GroupBuyPreviewReminderTest {
         )
         merchants = MerchantRepository(database, clock)
         activities = GroupBuyRepository(database, clock)
-        preferences = UserPreferencesRepository.create(context)
+        preferences = UserPreferencesRepository(
+            TestFixtures.newTestDataStore(tempFolder.newFolder("prefs"), dataStoreScope),
+        )
         reminderPort = FakeGroupBuyReminderPort()
         calendarPort = FakeCalendarPort()
         scheduler = GroupBuyReminderScheduler(activities, reminderPort, calendarPort, preferences, clock)
@@ -66,6 +80,7 @@ class GroupBuyPreviewReminderTest {
 
     @After
     fun tearDown() {
+        dataStoreScope.cancel()
         database.close()
     }
 
@@ -93,6 +108,7 @@ class GroupBuyPreviewReminderTest {
 
     @Test
     fun previewStillUpcoming_triggerDismissesWithoutNotifying() = runTest {
+        preferences.setNewGroupBuyReminderScope(MerchantReminderScope.ALL_MERCHANTS, emptySet())
         merchant()
         val merchantId = merchants.observeMerchants().first().first().merchant.id
         val openAt = at(11, 30)
@@ -116,6 +132,7 @@ class GroupBuyPreviewReminderTest {
 
     @Test
     fun previewBecomesBookableAtSchedule_keepsIdentityFollowChannelAndSchedulesReminder() = runTest {
+        preferences.setCutoffSoonReminderScope(MerchantReminderScope.ALL_MERCHANTS, emptySet())
         merchant()
         val merchantId = merchants.observeMerchants().first().first().merchant.id
         val openAt = at(11, 30)

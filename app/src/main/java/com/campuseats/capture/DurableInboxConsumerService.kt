@@ -12,6 +12,7 @@ import com.campuseats.notify.NotificationDismissPort
 import com.campuseats.notify.NotificationDismissRequest
 import com.campuseats.notify.NotificationInboxEnqueuer
 import com.campuseats.notify.NoOpNotificationDismissPort
+import com.campuseats.reminder.GroupBuyReminderGate
 import com.campuseats.reminder.GroupBuyReminderPort
 import com.campuseats.reminder.NoOpGroupBuyReminderPort
 import com.campuseats.storage.BoundSourceMatch
@@ -24,6 +25,7 @@ import com.campuseats.storage.WatchSource
 import com.campuseats.storage.WatchSourceRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
@@ -101,6 +103,7 @@ class DurableInboxConsumerService(
 
     /** 单条重新解析：重置回 `PENDING` 并立即触发消费扫描。 */
     suspend fun resubmit(id: String) = processing.withLock {
+        preferences?.markReminderResubmission(id, inbox.observeAll().first().mapTo(mutableSetOf()) { it.id })
         inbox.resetPending(id)
         scheduler.scheduleScan(IMMEDIATE_SCAN_MILLIS)
     }
@@ -140,7 +143,7 @@ class DurableInboxConsumerService(
     private suspend fun ingestLocal(entry: DurableInboxEntry): GroupBuyCaptureOutcome {
         val watch = currentSource(entry.sourceKey)
         if (watchSources != null && !entry.belongsTo(watch)) return GroupBuyCaptureOutcome.Ignored
-        return sink.ingestQueuedNotification(entry, watch?.id)
+        return withManagedOpenReminder { sink.ingestQueuedNotification(entry, watch?.id) }
     }
 
     /**
@@ -174,7 +177,7 @@ class DurableInboxConsumerService(
         )
         current.forEach { inbox.markProcessing(it.id) }
         val result = try {
-            sink.ingestHostedBatchWithResults(request)
+            withManagedOpenReminder { sink.ingestHostedBatchWithResults(request) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (t: Exception) {
@@ -197,6 +200,9 @@ class DurableInboxConsumerService(
                     writeAudit(entry, outcome, rejectReason = failure?.let { "配送处理失败：$it" })
                 } else {
                     if (outcome is GroupBuyCaptureOutcome.AutoPromoted && outcome.createdCount > 0) {
+                        if (entry.retryCount == 0 && preferences != null) {
+                            GroupBuyReminderGate.notifyCreated(outcome, preferences, groupBuyReminderPort, entry.id)
+                        }
                         outcome.activities.firstOrNull()?.id?.let { firstId ->
                             runCatching { preferences?.recordFirstCapturedGroupBuyActivity(firstId) }
                         }
@@ -225,6 +231,9 @@ class DurableInboxConsumerService(
                 }
                 else -> {
                     if (outcome is GroupBuyCaptureOutcome.AutoPromoted && outcome.createdCount > 0) {
+                        if (entry.retryCount == 0 && preferences != null) {
+                            GroupBuyReminderGate.notifyCreated(outcome, preferences, groupBuyReminderPort, entry.id)
+                        }
                         outcome.activities.firstOrNull()?.id?.let { firstId ->
                             runCatching { preferences?.recordFirstCapturedGroupBuyActivity(firstId) }
                         }

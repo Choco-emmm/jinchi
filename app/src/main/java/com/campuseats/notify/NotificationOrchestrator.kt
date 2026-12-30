@@ -2,6 +2,8 @@ package com.campuseats.notify
 
 import com.campuseats.capture.GroupBuyCaptureOutcome
 import com.campuseats.delivery.DeliveryTrackingService
+import com.campuseats.capture.withManagedOpenReminder
+import com.campuseats.reminder.GroupBuyReminderGate
 import com.campuseats.reminder.GroupBuyReminderPort
 import com.campuseats.reminder.NoOpGroupBuyReminderPort
 import com.campuseats.storage.CaptureAuditLogRepository
@@ -137,13 +139,15 @@ class NotificationCaptureOrchestrator(
             return NotificationHandleResult(decision, outcome = null)
         }
         val outcome = try {
-            sink.ingestNotification(
-                groupKey = accepted.sourceKey,
-                messageId = snapshot.key,
-                text = bodyText,
-                epochMillis = snapshot.postTimeMillis,
-                channelTarget = accepted.channelTarget,
-            )
+            withManagedOpenReminder {
+                sink.ingestNotification(
+                    groupKey = accepted.sourceKey,
+                    messageId = snapshot.key,
+                    text = bodyText,
+                    epochMillis = snapshot.postTimeMillis,
+                    channelTarget = accepted.channelTarget,
+                )
+            }
         } catch (c: CancellationException) {
             throw c
         } catch (t: Throwable) {
@@ -204,6 +208,7 @@ class NotificationCaptureOrchestrator(
         }
 
         if (outcome is GroupBuyCaptureOutcome.AutoPromoted && outcome.createdCount > 0) {
+            GroupBuyReminderGate.notifyCreated(outcome, preferences, groupBuyReminderPort)
             outcome.activities.firstOrNull()?.id?.let { firstId ->
                 runCatching { preferences.recordFirstCapturedGroupBuyActivity(firstId) }
             }
