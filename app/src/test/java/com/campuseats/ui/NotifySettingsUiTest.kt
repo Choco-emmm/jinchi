@@ -14,7 +14,6 @@ import com.campuseats.parser.WatchSourceType
 import com.campuseats.storage.GroupNotificationMuteOverride
 import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.WatchSource
-import com.campuseats.ui.settings.GroupMuteCard
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.AppContainer
@@ -93,27 +92,55 @@ class NotifySettingsUiTest {
         error("审计日志未清空")
     }
 
-    @Test
-    fun batchCancelDiscardsSelectionAndConfirmOnlyChangesCheckedGroups() {
+    private fun renderGroups(
+        prefs: UserPreferences = UserPreferences(),
+        onGlobal: (Boolean) -> Unit = {},
+        onConfirm: (Set<String>) -> Unit = {},
+        onMute: (Set<String>, GroupNotificationMuteOverride) -> Unit = { _, _ -> },
+    ) {
         val groups = listOf("a", "b", "c").map {
             WatchSource(it, "merchant", "群$it", WatchSourceType.GROUP_CHAT, true, createdAtEpochMillis = 1L)
         }
-        val changes = mutableListOf<Pair<Set<String>, GroupNotificationMuteOverride>>()
         composeRule.setContent {
-            GroupMuteCard(groups, UserPreferences(groupMuteBySourceId = mapOf("a" to "MUTE")), {}) { ids, mode ->
-                changes.add(ids to mode)
-            }
+            NotifyCaptureSettingsScreen(
+                permissionGranted = false,
+                ignoredSources = emptyList(),
+                auditLogs = emptyList(),
+                zoneId = ZoneId.of("Asia/Shanghai"),
+                onBack = {},
+                onOpenPermissionSettings = {},
+                onRemoveIgnoredSource = {},
+                onClearAuditLogs = {},
+                sourcePreferences = prefs,
+                mutePreferences = prefs,
+                watchSources = groups,
+                onGlobalMute = onGlobal,
+                onGroupMute = onMute,
+                onConfirmLegacyMuteScope = onConfirm,
+            )
         }
-        composeRule.onNodeWithText("批量管理").performClick()
+    }
+
+    @Test
+    fun batchCancelDiscardsSelectionAndConfirmOnlyChangesCheckedGroups() {
+        val changes = mutableListOf<Pair<Set<String>, GroupNotificationMuteOverride>>()
+        renderGroups { ids, mode -> changes.add(ids to mode) }
+        composeRule.onNodeWithText("批量设置屏蔽群").performScrollTo().assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("mute_select_a").performClick()
         composeRule.onNodeWithText("取消").performClick()
         composeRule.runOnIdle { assertThat(changes).isEmpty() }
-        composeRule.onNodeWithText("批量管理").performClick()
+        composeRule.onNodeWithText("批量设置屏蔽群").performScrollTo().assertIsDisplayed().performClick()
         composeRule.onNodeWithText("保留").performClick()
         composeRule.onNodeWithTag("mute_select_b").performClick()
+        composeRule.onNodeWithText("屏蔽").assertExists()
+        composeRule.onNodeWithTag("mute_search").performTextInput("群c")
+        composeRule.onNodeWithTag("mute_select_b").assertDoesNotExist()
         composeRule.onNodeWithTag("mute_select_c").performClick()
         composeRule.onNodeWithText("确认保留 2 个群").performClick()
+        composeRule.onNodeWithText("批量设置屏蔽群").performScrollTo().performClick()
         composeRule.onNodeWithText("恢复跟随默认").performClick()
+        composeRule.onNodeWithTag("mute_select_a").performClick()
+        composeRule.onNodeWithText("确认恢复跟随默认 1 个群").performClick()
         composeRule.runOnIdle {
             assertThat(changes).containsExactly(
                 setOf("b", "c") to GroupNotificationMuteOverride.KEEP,
@@ -245,47 +272,45 @@ class NotifySettingsUiTest {
     }
 
     @Test
-    fun component_hostingCard_showsDefaultAndToggleFiresCallback() {
+    fun newUserSeesManagementAndGlobalMuteWithoutLegacyControls() {
         var toggled: Boolean? = null
-        composeRule.setContent {
-            NotifyCaptureSettingsScreen(
-                permissionGranted = false,
-                ignoredSources = emptyList(),
-                auditLogs = emptyList(),
-                zoneId = ZoneId.of("Asia/Shanghai"),
-                onBack = {},
-                onOpenPermissionSettings = {},
-                onRemoveIgnoredSource = {},
-                onClearAuditLogs = {},
-                hosting = com.campuseats.notify.NotificationHostingPolicy.DEFAULT,
-                onToggleHosting = { toggled = it },
-            )
-        }
-        composeRule.onNodeWithText("群消息托管").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("hosting_enabled_switch").performScrollTo().performClick()
+        renderGroups(onGlobal = { toggled = it })
+        composeRule.onNodeWithText("群消息管理").assertIsDisplayed()
+        composeRule.onNodeWithText("群消息托管").assertDoesNotExist()
+        composeRule.onNodeWithText("继续沿用旧版").assertDoesNotExist()
+        composeRule.onNodeWithText("通知栏收起").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("已绑定群默认屏蔽微信原通知").assertExists()
+        composeRule.onNodeWithTag("global_group_mute").performScrollTo().performClick()
         assertThat(toggled).isTrue()
     }
 
     @Test
-    fun component_hostingEnabled_showsGlobalModeAndScopeChips() {
-        composeRule.setContent {
-            NotifyCaptureSettingsScreen(
-                permissionGranted = false,
-                ignoredSources = emptyList(),
-                auditLogs = emptyList(),
-                zoneId = ZoneId.of("Asia/Shanghai"),
-                onBack = {},
-                onOpenPermissionSettings = {},
-                onRemoveIgnoredSource = {},
-                onClearAuditLogs = {},
-                hosting = com.campuseats.notify.NotificationHostingPolicy(
-                    enabled = true,
-                    globalMode = com.campuseats.notify.NotificationGroupMode.AUTO_COLLAPSE,
-                ),
-            )
+    fun expandedGroupCanOverrideAndRestoreMute() {
+        val changes = mutableListOf<Pair<Set<String>, GroupNotificationMuteOverride>>()
+        renderGroups(UserPreferences(groupMuteBySourceId = mapOf("a" to "MUTE"))) { ids, mode ->
+            changes.add(ids to mode)
         }
-        composeRule.onNodeWithText("自动收起").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("精选").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("原通知：屏蔽（单独设置）").assertExists()
+        composeRule.onNodeWithTag("watch_mute_a").assertDoesNotExist()
+        composeRule.onNodeWithTag("watch_manage_${"a".hashCode()}").performScrollTo().performClick()
+        composeRule.onNodeWithTag("watch_mute_a").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("恢复跟随默认").performScrollTo().performClick()
+        assertThat(changes).containsExactly(
+            setOf("a") to GroupNotificationMuteOverride.KEEP,
+            setOf("a") to GroupNotificationMuteOverride.FOLLOW_DEFAULT,
+        ).inOrder()
+    }
+
+    @Test
+    fun legacyPromptOnlyMigratesSelectedGroups() {
+        var confirmed = emptySet<String>()
+        renderGroups(UserPreferences(notifyHostingEnabled = true), onConfirm = { confirmed = it })
+        composeRule.onNodeWithText("群消息托管").assertDoesNotExist()
+        composeRule.onNodeWithText("继续沿用旧版").assertExists()
+        composeRule.onNodeWithText("切到新版整群屏蔽").performScrollTo().performClick()
+        composeRule.onNodeWithTag("mute_select_b").performClick()
+        composeRule.onNodeWithText("确认屏蔽 1 个群").performClick()
+        assertThat(confirmed).containsExactly("b")
     }
 
     @Test
@@ -331,6 +356,7 @@ class NotifySettingsUiTest {
             )
         }
 
+        composeRule.onNodeWithTag("capture_alerts_switch").assertDoesNotExist()
         composeRule.onNodeWithTag("expiry_summary_switch").assertDoesNotExist()
         composeRule.onNodeWithTag("advice_auto_switch").assertDoesNotExist()
         composeRule.onNodeWithTag("advice_notify_switch").assertDoesNotExist()

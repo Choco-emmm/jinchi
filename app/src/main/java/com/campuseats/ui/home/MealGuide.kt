@@ -420,7 +420,7 @@ internal fun MealGuide(
                                 }
                                 if (autoFollow) {
                                     OutlinedButton(onClick = onNotify, modifier = Modifier.fillMaxWidth().testTag("onboarding_notify")) {
-                                        Text("设置群消息识别")
+                                        Text("群消息管理")
                                     }
                                 }
                                 if (offerSetup) groupSetup { goTo(OnboardingStep.READY) }

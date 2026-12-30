@@ -259,7 +259,7 @@ fun ProfileTabBody(
         ProfileGroupedCard {
             if (groupsEnabled) {
                 ProfileGroupRow(
-                    title = "群消息识别",
+                    title = "群消息管理",
                     tag = "profile_notify",
                     badge = if (keepAlivePending) "后台保活待处理" else null,
                     badgeTag = "profile_keepalive_badge",
