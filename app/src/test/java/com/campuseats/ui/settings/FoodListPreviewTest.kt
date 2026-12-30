@@ -6,6 +6,15 @@ import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
 class FoodListPreviewTest {
+    @Test fun interleavedShopsRemainInTheirChaptersAndKeepAuthorOrderWithinEach() {
+        val order = listOf("shop:a", "shop:b", "rec:1", "shop:c", "shop:d")
+        val sections = mapOf("shop:a" to "正餐", "shop:b" to "面包", "shop:c" to "正餐", "rec:1" to "正餐")
+        val grouped = readerChapterOrder(order, listOf("面包", "正餐"), sections)
+        assertThat(grouped.keys).containsExactly("shop:b", "shop:a", "rec:1", "shop:c", "shop:d").inOrder()
+        assertThat(grouped["shop:d"]).isEqualTo("未分组")
+        assertThat(readerChapterOrder(order, emptyList(), emptyMap())).isEmpty()
+    }
+
     @Test fun merchantRowsPreferDishAndPreciseLocationOverDuplicateCampus() {
         val entry = CatalogEntry("m1", "小馆", canteen = "三饭", floor = "二楼",
             recommendedDish = RecommendedDish("泰式打抛饭", "¥12", "三饭二楼"))

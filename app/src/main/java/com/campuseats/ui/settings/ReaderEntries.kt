@@ -29,14 +29,29 @@ import com.campuseats.ui.components.FoodArtImage
 import com.campuseats.ui.lists.ReaderFeedbackMenu
 import com.campuseats.ui.theme.PosterPalette
 
-private data class ReaderEntry(
+internal data class ReaderEntry(
     val key: String,
     val shop: CatalogMerchant? = null,
     val recommendation: ListRecommendation? = null,
 )
 
+// Group interleaved legacy rows once, preserving the author’s order within each chapter.
+internal fun readerChapterOrder(
+    keys: List<String>,
+    chapters: List<String>,
+    assigned: Map<String, String>,
+): Map<String, String> {
+    if (keys.none { it in assigned }) return emptyMap()
+    val grouped = keys.groupBy { assigned[it] ?: "未分组" }
+    return buildMap {
+        (chapters + grouped.keys).distinct().forEach { name ->
+            grouped[name].orEmpty().forEach { key -> put(key, name) }
+        }
+    }
+}
+
 // Published order encodes merchants by position, but recommendations by stable ID.
-private fun CatalogWork.readerEntries(): List<ReaderEntry> {
+internal fun CatalogWork.readerEntries(): List<ReaderEntry> {
     val rows = linkedMapOf<String, ReaderEntry>()
     recommendations.forEach { raw ->
         val rec = raw.normalized() ?: return@forEach
@@ -53,7 +68,8 @@ internal fun ReaderEntries(
     work: CatalogWork,
     location: SavedHomeLocation,
     anchors: Map<String, BringIntoViewRequester>,
-    sections: Map<String, String>,
+    entries: List<ReaderEntry>,
+    orderedSections: Map<String, String>,
     chapter: String?,
     collapsed: MutableList<String>,
     picking: Boolean,
@@ -65,10 +81,6 @@ internal fun ReaderEntries(
     onToggle: (String) -> Unit,
     onPreview: (List<String>) -> Unit,
 ) {
-    val entries = remember(work) { work.readerEntries() }
-    val orderedSections = remember(entries, sections) {
-        entries.mapNotNull { e -> sections[e.key]?.let { e.key to it } }.toMap()
-    }
     val details = remember(work) { work.items.associateBy { it.id } }
     var expanded by remember(work.id, picking) { mutableStateOf<String?>(null) }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant

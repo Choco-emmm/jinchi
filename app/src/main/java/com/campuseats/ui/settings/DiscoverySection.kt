@@ -1306,10 +1306,18 @@ private fun GuideDetailPane(
     onEditOwnWork: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val published = remember(work) { work.readerEntries() }
     val sections = remember(work) {
-        buildMap<String, String> {
+        val assigned = buildMap<String, String> {
             work.recommendations.forEach { rec -> rec.section?.takeIf { it.isNotBlank() }?.let { put("rec:" + rec.id, it) } }
             work.items.forEach { item -> item.section?.takeIf { it.isNotBlank() }?.let { put("shop:" + item.id, it) } }
+        }
+        readerChapterOrder(published.map { it.key }, work.sections, assigned)
+    }
+    val readingOrder = remember(work) {
+        if (sections.isEmpty()) published else {
+            val entries = published.associateBy { it.key }
+            sections.keys.map { entries.getValue(it) }
         }
     }
     val anchors = remember(work) {
@@ -1473,7 +1481,7 @@ private fun GuideDetailPane(
                     }) { Text(name) }
                 }
             ReaderEntries(
-                container, work, location, anchors, sections, chapter, collapsed, picking, selected, busy,
+                container, work, location, anchors, readingOrder, sections, chapter, collapsed, picking, selected, busy,
                 allowFeedback = onEditOwnWork == null, onMessage = onMessage,
                 onReturn = { scope.launch { directory.bringIntoView() } },
                 onToggle = onToggleMerchant, onPreview = onPreview,
@@ -1501,7 +1509,7 @@ private fun GuideDetailPane(
                         choosing = true
                         scope.launch {
                             androidx.compose.runtime.withFrameNanos { }
-                            anchors["shop:" + work.merchants.first().id]?.bringIntoView()
+                            readingOrder.firstOrNull { it.shop != null }?.let { anchors[it.key]?.bringIntoView() }
                         }
                     },
                     modifier = Modifier.weight(1f).testTag("reader_pick"),

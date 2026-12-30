@@ -484,7 +484,7 @@ class CampusEatsUiTest {
         }
 
         // 五 Tab：今日 / 开团 / 囤货 / 商家 / 我的；用餐记录不再独占底部 Tab。
-        composeRule.onNodeWithTag("tab_TODAY").assertIsDisplayed()
+        composeRule.waitForTag("tab_TODAY").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_GROUP_BUYS").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_PANTRY").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_MERCHANTS").assertIsDisplayed()
