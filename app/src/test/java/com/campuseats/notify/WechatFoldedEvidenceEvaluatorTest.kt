@@ -25,6 +25,28 @@ class WechatFoldedEvidenceEvaluatorTest {
     }
 
     @Test
+    fun acceptsRealWechatSingleGroupFoldedWithoutMessagingStyle() {
+        val realWechat = NotificationSnapshot(
+            packageName = NotificationChannelPolicy.WECHAT_PACKAGE,
+            channelId = "message_channel_new_id",
+            category = "msg",
+            title = name,
+            text = "[18条]老板: 今天休息",
+            key = "k-real",
+            tag = null,
+            id = 1808422457,
+            postTimeMillis = 123L,
+            expandedText = null,
+            conversationTitle = null,
+            isGroupConversation = null,
+            groupKey = "0|com.tencent.mm|1808422457|null|10235",
+        )
+        assertThat(result(realWechat)).isInstanceOf(FoldedOwnershipResult.SingleGroupConfirmed::class.java)
+        assertThat(result(realWechat.copy(title = "WeChat")))
+            .isInstanceOf(FoldedOwnershipResult.Preserved::class.java)
+    }
+
+    @Test
     fun countLastLineAndConflictingEvidenceCannotProveOwnership() {
         val bare = single.copy(conversationTitle = null, isGroupConversation = null)
         listOf(

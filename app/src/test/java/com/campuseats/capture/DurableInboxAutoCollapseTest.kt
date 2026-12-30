@@ -303,7 +303,7 @@ class DurableInboxAutoCollapseTest {
             .isEqualTo(GroupNotificationMuteOverride.FOLLOW_DEFAULT)
         orchestrator.handle(wechatSnapshot(name, "新群消息", "rebound"))
         consumer.processDue()
-        assertThat(dismissPort.dismissed).isEmpty()
+        assertThat(dismissPort.dismissed.map { it.key }).containsExactly("folded")
     }
 
     @Test
@@ -365,13 +365,20 @@ class DurableInboxAutoCollapseTest {
         preferences.setNotifyGlobalGroupMode(NotificationGroupMode.AUTO_COLLAPSE.name)
 
         orchestrator.handle(
-            wechatSnapshot("广工煲仔饭群", "[3条]老板: 今日午餐开团，腊味煲仔饭 18 元，11:00 截单"),
+            wechatSnapshot("广工煲仔饭群", "[3条]老板: 今日午餐开团，腊味煲仔饭 18 元，11:00 截单", "mixed")
+                .copy(expandedText = "小王：你好\n广工煲仔饭群：开团"),
         )
         consumer.processDue()
 
         assertThat(dismissPort.dismissed).isEmpty()
         val logs = auditRepo.observeLogs().first()
         assertThat(logs.first().cleaned).isFalse()
+
+        orchestrator.handle(
+            wechatSnapshot("广工煲仔饭群", "[3条]老板: 今日午餐开团，腊味煲仔饭 18 元，11:00 截单", "single-plain"),
+        )
+        consumer.processDue()
+        assertThat(dismissPort.dismissed.map { it.key }).containsExactly("single-plain")
     }
 
     @Test
