@@ -1,8 +1,6 @@
 package com.campuseats.notify
 
-import androidx.datastore.core.DataStoreFactory
-import androidx.datastore.core.okio.OkioStorage
-import androidx.datastore.preferences.core.PreferencesSerializer
+import com.campuseats.testutil.TestFixtures
 import com.campuseats.parser.GroupBuyKeywords
 import com.campuseats.parser.LocalKeywordCategory
 import com.campuseats.storage.UserPreferencesRepository
@@ -13,12 +11,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
-import okio.FileSystem
-import okio.Path.Companion.toOkioPath
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NotificationPreferencesTest {
@@ -29,15 +24,24 @@ class NotificationPreferencesTest {
     private fun buildRepository(): Pair<UserPreferencesRepository, TestScope> {
         val prefsDir = tempFolder.newFolder("prefs")
         val scope = TestScope(UnconfinedTestDispatcher())
-        val dataStore = DataStoreFactory.create(
-            storage = OkioStorage(
-                fileSystem = FileSystem.SYSTEM,
-                serializer = PreferencesSerializer,
-                producePath = { File(prefsDir, "campus_eats.preferences_pb").toOkioPath() },
-            ),
-            scope = scope,
-        )
+        val dataStore = TestFixtures.newTestDataStore(prefsDir, scope)
         return UserPreferencesRepository(dataStore) to scope
+    }
+
+    @Test
+    fun storedLegacyModesRemainIndependentOfWholeGroupMute() = runTest {
+        val (repository, scope) = buildRepository()
+        try {
+            NotificationGroupMode.entries.forEach { mode ->
+                repository.setNotifyGlobalGroupMode(mode.name)
+                val prefs = repository.observePreferences().first()
+                assertThat(LegacyMuteMigrationPolicy.shouldPrompt(prefs)).isTrue()
+                assertThat(prefs.toNotificationPolicy().hosting.globalMode).isEqualTo(mode)
+                assertThat(prefs.groupMuteBySourceId).isEmpty()
+            }
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test

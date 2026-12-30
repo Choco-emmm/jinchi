@@ -2095,6 +2095,21 @@ class NotificationOrchestratorTest {
     }
 
     @Test
+    fun legacyHosting_neverDismissesUnrecognizedGroupMessages() = runTest {
+        val merchant = createMerchant()
+        watchSources.save(merchant.merchant.id, "甜品福利群", WatchSourceType.GROUP_CHAT)
+        preferences.setNotifyHostingEnabled(true)
+        val port = FakeDismissPort()
+        val orch = buildOrchestrator(port)
+        NotificationGroupMode.entries.forEachIndexed { index, mode ->
+            preferences.setNotifyGlobalGroupMode(mode.name)
+            preferences.setNotifyPerGroupModes(mapOf("甜品福利群" to mode.name))
+            orch.handle(snap(title = "甜品福利群", text = "小明：今天的云很好看 $index", id = 501 + index))
+            assertWithMessage(mode.name).that(port.requests).isEmpty()
+        }
+    }
+
+    @Test
     fun enabledAutoCollapse_boundSaved_dismissesExactNotification() = runTest {
         val merchant = createMerchant()
         watchSources.save(merchant.merchant.id, "甜品福利群", WatchSourceType.GROUP_CHAT)

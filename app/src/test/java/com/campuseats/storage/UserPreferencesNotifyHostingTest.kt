@@ -1,8 +1,11 @@
 package com.campuseats.storage
 
-import androidx.datastore.core.DataStoreFactory
-import androidx.datastore.core.okio.OkioStorage
-import androidx.datastore.preferences.core.PreferencesSerializer
+import com.campuseats.testutil.TestFixtures
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import com.campuseats.parser.WatchSourceType
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import com.campuseats.notify.NotificationGroupMode
 import com.campuseats.notify.NotificationReminderScope
 import com.campuseats.notify.toNotificationHostingPolicy
@@ -14,14 +17,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
-import okio.FileSystem
-import okio.Path.Companion.toOkioPath
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
 
 /**
  * B28 群消息托管偏好：默认关闭、持久化往返、旧数据 / 非法枚举回落、备份 DTO 往返。
@@ -33,25 +33,69 @@ class UserPreferencesNotifyHostingTest {
 
     private lateinit var prefsScope: CoroutineScope
     private lateinit var preferences: UserPreferencesRepository
+    private val group = WatchSource("g", "m", "群", WatchSourceType.GROUP_CHAT, true, createdAtEpochMillis = 1L)
 
     @Before
     fun setUp() {
         prefsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val prefsDir = tempFolder.newFolder("notify_hosting_prefs")
-        val dataStore = DataStoreFactory.create(
-            storage = OkioStorage(
-                fileSystem = FileSystem.SYSTEM,
-                serializer = PreferencesSerializer,
-                producePath = { File(prefsDir, "prefs.preferences_pb").toOkioPath() },
-            ),
-            scope = prefsScope,
-        )
+        val dataStore = TestFixtures.newTestDataStore(prefsDir, prefsScope)
         preferences = UserPreferencesRepository(dataStore)
     }
 
     @After
     fun tearDown() {
         prefsScope.cancel()
+    }
+
+    @Test
+    fun confirmationPreservesLegacyChoicesAndCannotReplayAfterRestart() = runTest {
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyHostingPaused(true)
+        preferences.setNotifyGlobalGroupMode("AUTO_COLLAPSE")
+        preferences.setNotifyPerGroupModes(mapOf("群" to "KEEP"))
+        preferences.setNotifyReminderScope("MINIMAL")
+        preferences.setGroupBuyRemindersMasterEnabled(false)
+        preferences.setAiHostingEnabled(false)
+        preferences.setGroupMuteOverride("other", GroupNotificationMuteOverride.KEEP)
+        val before = preferences.observePreferences().first()
+        preferences.confirmLegacyMuteScopeMigration(setOf("g", "missing"), listOf(group))
+        assertThat(preferences.observePreferences().first()).isEqualTo(
+            before.copy(
+                notifyMuteScopeConfirmed = true,
+                notifyMuteMigrationPrompted = true,
+                groupMuteBySourceId = mapOf("g" to "MUTE", "other" to "KEEP"),
+            ),
+        )
+        preferences.setGroupMuteOverride("g", GroupNotificationMuteOverride.FOLLOW_DEFAULT)
+        prefsScope.coroutineContext[Job]!!.cancelAndJoin()
+        prefsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        preferences = UserPreferencesRepository(
+            TestFixtures.newTestDataStore(tempFolder.root.resolve("notify_hosting_prefs"), prefsScope),
+        )
+        preferences.confirmLegacyMuteScopeMigration(setOf("g"), listOf(group))
+        assertThat(preferences.observePreferences().first()).isEqualTo(
+            before.copy(notifyMuteScopeConfirmed = true, notifyMuteMigrationPrompted = true),
+        )
+    }
+
+    @Test
+    fun missingOrCorruptLegacyFieldsDoNotGrantMuteAndKeepIsFinal() = runTest {
+        val store = TestFixtures.newTestDataStore(tempFolder.newFolder("invalid"), prefsScope)
+        val repo = UserPreferencesRepository(store)
+        repo.confirmLegacyMuteScopeMigration(setOf("g"), listOf(group))
+        assertThat(repo.observePreferences().first().groupMuteBySourceId).isEmpty()
+        store.edit {
+            it[stringPreferencesKey("notify_global_group_mode")] = "UNKNOWN"
+            it[stringPreferencesKey("notify_per_group_modes_json")] = "{"
+        }
+        val before = repo.observePreferences().first()
+        assertThat(before.notifyPerGroupModes).isEmpty()
+        assertThat(before.groupMuteBySourceId).isEmpty()
+        assertThat(before.notifyMuteScopeConfirmed).isFalse()
+        repo.keepLegacyMuteScope()
+        repo.confirmLegacyMuteScopeMigration(setOf("g"), listOf(group))
+        assertThat(repo.observePreferences().first()).isEqualTo(before.copy(notifyMuteMigrationPrompted = true))
     }
 
     @Test
