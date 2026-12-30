@@ -21,12 +21,15 @@ import com.campuseats.campus.AuthorAccount
 import com.campuseats.campus.AuthorWork
 import com.campuseats.campus.CampusListService
 import com.campuseats.campus.CampusServiceError
+import com.campuseats.campus.PartialMetadataField
 import com.campuseats.campus.PartialSubmissionSelection
 import com.campuseats.campus.PartialSubmitOutcome
 import com.campuseats.campus.Submission
 import com.campuseats.campus.computePartialRevisionDiff
+import com.campuseats.campus.rebuiltRevisionDraftAfterDiscard
 import com.campuseats.campus.submitPartialRevision
 import com.campuseats.storage.backup.CampusListDraftStore
+import com.campuseats.storage.backup.ListRecommendation
 import com.campuseats.storage.backup.RULE_PACK_VERSION
 import com.campuseats.storage.backup.RulePackContact
 import com.campuseats.storage.backup.RulePackMerchant
@@ -291,6 +294,73 @@ class PublishedRevisionSubmitUiTest {
         compose.waitForTag("revision_banner").assertIsDisplayed()
         assertThat(submitted?.modifiedKeys).containsExactly("merchant:mod:e0")
         compose.onNodeWithTag("revision_resume_edit").performScrollTo().assertIsEnabled()
+    }
+
+    @Test
+    fun recommendationOnlyChangeAndOrganizationAreListedInPlanSummary() {
+        val w = work(2)
+        val draft = editedDraft(w, 0).let {
+            it.copy(recommendations = it.recommendations + ListRecommendation(name = "回味", merchantName = "店0"))
+        }
+        val diff = computePartialRevisionDiff(w, draft)
+        val plan = planRevisionAction(diff, diff.allSelection())
+        assertThat(plan.reasonText).contains("单品推荐")
+        assertThat(plan.reasonText).doesNotContain("未选择改动")
+        val organization = planRevisionAction(diff, PartialSubmissionSelection(metadataFields = setOf(PartialMetadataField.ORGANIZATION)))
+        assertThat(organization.reasonText).isEqualTo("调整了章节与推荐排序")
+    }
+
+    @Test
+    fun staleBaselineDiscardRebuildsDraftFromLatestVersion() {
+        val latest = work(3).let { w ->
+            w.copy(content = w.content.copy(merchants = w.content.merchants.map { it.copy(ruleNote = "线上第3版规则") }))
+        }
+        val stale = editedDraft(work(3).copy(contentVersion = 2), 2).copy(
+            createdAtEpochMillis = 111L,
+            updatedAtEpochMillis = 222L,
+        )
+        val fresh = latest.rebuiltRevisionDraftAfterDiscard(stale, "o1", 999L)
+        assertThat(fresh.id).isEqualTo(stale.id)
+        assertThat(fresh.workId).isEqualTo(latest.id)
+        assertThat(fresh.baseVersion).isEqualTo(3)
+        assertThat(fresh.createdAtEpochMillis).isEqualTo(111L)
+        assertThat(fresh.updatedAtEpochMillis).isEqualTo(999L)
+        assertThat(fresh.merchants.values.map { it.ruleNote }).containsExactly("线上第3版规则", "线上第3版规则", "线上第3版规则")
+        assertThat(computePartialRevisionDiff(latest, fresh).isEmpty).isTrue()
+    }
+
+    @Test
+    fun staleDraftOffersAbandonThenRebuildsFromLatestAfterConfirm() {
+        val latest = work(3)
+        val stale = editedDraft(latest.copy(contentVersion = 2), 2)
+        var abandoned = 0
+        compose.setThemedContent {
+            var currentDraft by remember { mutableStateOf(stale) }
+            PublishedRevisionSubmitScreen(
+                baseWork = latest,
+                draft = currentDraft,
+                onSubmit = { _, _ -> PartialSubmitOutcome.Failed("旧草稿不应提交", currentDraft) },
+                onBack = {}, onResumeEdit = {}, onViewStatus = {},
+                onAbandonStaleDraft = {
+                    abandoned++
+                    currentDraft = latest.rebuiltRevisionDraftAfterDiscard(currentDraft, "o1", 1000L)
+                },
+            )
+        }
+        compose.waitForTag("revision_stale_card").assertIsDisplayed()
+        compose.onNodeWithTag("revision_submit").assertDoesNotExist()
+        compose.onNodeWithTag("revision_abandon_stale").performScrollTo().assertTextContains("放弃旧草稿，从第 3 版重新编辑").performClick()
+        compose.waitForTag("revision_abandon_cancel").performClick()
+        compose.waitForIdle()
+        assertThat(abandoned).isEqualTo(0)
+        compose.onNodeWithTag("revision_stale_card").assertIsDisplayed()
+
+        compose.onNodeWithTag("revision_abandon_stale").performScrollTo().performClick()
+        compose.waitForTag("revision_abandon_confirm").performClick()
+        compose.waitUntil(5_000L) { abandoned == 1 }
+        compose.waitForTag("revision_empty").assertIsDisplayed()
+        compose.onNodeWithTag("revision_stale_card").assertDoesNotExist()
+        compose.onNodeWithTag("revision_plan_reason").performScrollTo().assertIsDisplayed()
     }
 
     @Test

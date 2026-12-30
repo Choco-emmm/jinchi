@@ -55,6 +55,7 @@ import com.campuseats.campus.catalog
 import com.campuseats.campus.findRevisionDraft
 import com.campuseats.campus.hasUpdate
 import com.campuseats.campus.select
+import com.campuseats.campus.rebuiltRevisionDraftAfterDiscard
 import com.campuseats.campus.submitPartialRevision
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.SupplyMode
@@ -297,6 +298,31 @@ internal fun CampusListsHost(
         edit(existingRevision ?: work.correction(owner))
     }
 
+    /** 用户已确认放弃基线过期的旧修订草稿：覆盖为线上最新版的干净草稿并直接进入编辑页。 */
+    fun abandonStaleRevision(owner: String, work: AuthorWork, stale: CampusListDraft) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            runCatchingUnlessCancelled {
+                val fresh = work.rebuiltRevisionDraftAfterDiscard(stale, owner, container.clock.nowEpochMillis())
+                store.save(fresh)
+                fresh to container.backupService.rulePackCatalog()
+            }.onSuccess { (fresh, loaded) ->
+                publishingDraft = null
+                publishingWork = null
+                publishingShowStatus = false
+                drafts = store.list()
+                draftRefresh++
+                syncRefresh++
+                editing = fresh
+                catalog = fresh.resume(loaded)
+                editorSessionVersion++
+                onMessage("已放弃旧草稿，正在编辑线上第 ${work.contentVersion} 版")
+            }.onFailure { onMessage("无法保存草稿，请检查存储空间后重试") }
+            busy = false
+        }
+    }
+
     LaunchedEffect(createRequest) {
         if (createRequest > 0) {
             section = Section.CREATOR
@@ -508,7 +534,17 @@ internal fun CampusListsHost(
                             syncRefresh++
                             publicationRefresh++
                         }
-                        is PartialSubmitOutcome.Conflict, is PartialSubmitOutcome.Failed -> Unit
+                        is PartialSubmitOutcome.Conflict -> {
+                            // 服务端版本冲突时拉一次最新作品，让页面切换到线上最新版并给出放弃旧草稿入口。
+                            runCatchingUnlessCancelled { container.authorAccount.works(revisionOwner) }
+                                .onSuccess { loaded ->
+                                    myPublishedWorks = loaded
+                                    myWorksOwner = revisionOwner
+                                    publishingWork = loaded.firstOrNull { it.id == revisionBaseWork.id } ?: publishingWork
+                                    publicationRefresh++
+                                }
+                        }
+                        is PartialSubmitOutcome.Failed -> Unit
                     }
                     outcome
                 },
@@ -527,6 +563,9 @@ internal fun CampusListsHost(
                     edit(resumeDraft)
                 },
                 onViewStatus = { publishingShowStatus = true },
+                onAbandonStaleDraft = {
+                    abandonStaleRevision(revisionOwner, revisionBaseWork, activePublishingDraft)
+                },
             )
             return
         }

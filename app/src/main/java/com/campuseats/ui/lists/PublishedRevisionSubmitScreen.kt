@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -54,10 +55,17 @@ fun selectedMerchantChanges(diff: PartialRevisionDiff, selection: PartialSubmiss
         diff.modified.filter { it.changeKey in selection.modifiedKeys && it.entryType == PartialEntryType.MERCHANT } +
         diff.removed.filter { it.changeKey in selection.removedKeys && it.entryType == PartialEntryType.MERCHANT }
 
+fun selectedRecommendationChanges(diff: PartialRevisionDiff, selection: PartialSubmissionSelection): List<PartialEntryChange> =
+    diff.added.filter { it.changeKey in selection.addedKeys && it.entryType == PartialEntryType.RECOMMENDATION } +
+        diff.modified.filter { it.changeKey in selection.modifiedKeys && it.entryType == PartialEntryType.RECOMMENDATION } +
+        diff.removed.filter { it.changeKey in selection.removedKeys && it.entryType == PartialEntryType.RECOMMENDATION }
+
 fun planRevisionAction(diff: PartialRevisionDiff, selection: PartialSubmissionSelection): RevisionActionPlan {
     val merchants = selectedMerchantChanges(diff, selection)
+    val recommendations = selectedRecommendationChanges(diff, selection)
     val reasons = mutableListOf<String>()
     if (merchants.isNotEmpty()) reasons += "涉及 ${merchants.size} 家商家"
+    if (recommendations.isNotEmpty()) reasons += "涉及 ${recommendations.size} 项单品推荐"
     val contactChanged = (diff.added + diff.modified).any {
         it.entryType == PartialEntryType.MERCHANT && it.contactsChanged &&
             (it.changeKey in selection.addedKeys || it.changeKey in selection.modifiedKeys)
@@ -68,6 +76,9 @@ fun planRevisionAction(diff: PartialRevisionDiff, selection: PartialSubmissionSe
         reasons += "修改了食单名称或说明"
     }
     if (PartialMetadataField.SCOPE in selectedMeta) reasons += "修改了适用范围"
+    if (PartialMetadataField.THEMES in selectedMeta) reasons += "修改了主题"
+    if (PartialMetadataField.COVER in selectedMeta) reasons += "修改了封面"
+    if (PartialMetadataField.ORGANIZATION in selectedMeta) reasons += "调整了章节与推荐排序"
     return RevisionActionPlan(reasons.ifEmpty { listOf("未选择改动") }, merchants.size)
 }
 
@@ -104,9 +115,12 @@ fun PublishedRevisionSubmitScreen(
     onBack: () -> Unit,
     onResumeEdit: () -> Unit,
     onViewStatus: () -> Unit,
+    /** 基线过期时，用户确认放弃旧草稿后以线上最新版重新编辑。为空时不提供该入口。 */
+    onAbandonStaleDraft: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     nickname: String = draft.author,
 ) {
+    val staleBaseline = draft.workId != baseWork.id || draft.baseVersion != baseWork.contentVersion
     val diff = remember(baseWork, draft) { computePartialRevisionDiff(baseWork, draft, nickname) }
     var selection by remember(diff) { mutableStateOf(diff.allSelection()) }
     var note by remember(diff) { mutableStateOf(buildRevisionUpdateNote(diff, diff.allSelection())) }
@@ -114,6 +128,7 @@ fun PublishedRevisionSubmitScreen(
     var busy by remember { mutableStateOf(false) }
     var banner by remember { mutableStateOf<String?>(null) }
     var bannerIsError by remember { mutableStateOf(false) }
+    var showAbandonConfirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun update(next: PartialSubmissionSelection) {
@@ -175,16 +190,50 @@ fun PublishedRevisionSubmitScreen(
         item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
                 Column(Modifier.padding(12.dp).testTag("revision_local_card"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(if (diff.isEmpty) "本机草稿与线上版本一致" else "本机草稿改动 · 尚未发布", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "共 ${diff.totalChangeCount} 项改动（新增 ${diff.addedCount}、修改 ${diff.modifiedCount}、移除 ${diff.removedCount}）。" +
-                            "已勾选 ${selectedCount(diff, selection)} 项；未勾选的改动会继续保留在草稿里。",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text("涉及商家 ${plan.merchantCount} 家 · 校区：$campusText", style = MaterialTheme.typography.bodySmall)
+                    if (staleBaseline) {
+                        Text("本机草稿 · 基于第 ${draft.baseVersion} 版的旧草稿", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "线上已更新到第 ${baseWork.contentVersion} 版，旧基线草稿不能直接发布，也没有自动合并。",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else {
+                        Text(if (diff.isEmpty) "本机草稿与线上版本一致" else "本机草稿改动 · 尚未发布", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "共 ${diff.totalChangeCount} 项改动（新增 ${diff.addedCount}、修改 ${diff.modifiedCount}、移除 ${diff.removedCount}）。" +
+                                "已勾选 ${selectedCount(diff, selection)} 项；未勾选的改动会继续保留在草稿里。",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text("涉及商家 ${plan.merchantCount} 家 · 校区：$campusText", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
+        if (staleBaseline) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                    Column(Modifier.padding(12.dp).testTag("revision_stale_card"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("线上版本已变化", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "本机草稿基于第 ${draft.baseVersion} 版，线上已是第 ${baseWork.contentVersion} 版。" +
+                                "放弃旧草稿后，旧草稿里的未发布改动会被丢弃，编辑页会换成线上第 ${baseWork.contentVersion} 版重新开始。",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (onAbandonStaleDraft != null) {
+                            Button(
+                                onClick = { showAbandonConfirm = true },
+                                modifier = Modifier.fillMaxWidth().testTag("revision_abandon_stale"),
+                            ) { Text("放弃旧草稿，从第 ${baseWork.contentVersion} 版重新编辑") }
+                        }
+                    }
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    OutlinedButton(onClick = onResumeEdit, modifier = Modifier.testTag("revision_resume_edit")) { Text("继续编辑草稿") }
+                    OutlinedButton(onClick = onViewStatus, modifier = Modifier.testTag("revision_view_status")) { Text("查看发布状态") }
+                }
+            }
+        } else {
         banner?.let { text ->
             item {
                 Text(
@@ -302,6 +351,34 @@ fun PublishedRevisionSubmitScreen(
                 OutlinedButton(onClick = onViewStatus, modifier = Modifier.testTag("revision_view_status")) { Text("查看发布状态") }
             }
         }
+        }
+    }
+    if (showAbandonConfirm && onAbandonStaleDraft != null) {
+        AlertDialog(
+            onDismissRequest = { showAbandonConfirm = false },
+            title = { Text("放弃旧草稿？") },
+            text = {
+                Text(
+                    "旧草稿基于第 ${draft.baseVersion} 版，里面的未发布改动会被丢弃，无法恢复。" +
+                        "确认后编辑页会换成线上第 ${baseWork.contentVersion} 版重新开始。",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showAbandonConfirm = false
+                        onAbandonStaleDraft()
+                    },
+                    modifier = Modifier.testTag("revision_abandon_confirm"),
+                ) { Text("放弃并重新编辑") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showAbandonConfirm = false },
+                    modifier = Modifier.testTag("revision_abandon_cancel"),
+                ) { Text("取消") }
+            },
+        )
     }
 }
 

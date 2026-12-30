@@ -143,6 +143,23 @@ fun findRevisionDraft(
 }
 
 /**
+ * 基线已过期的本机修订草稿无法直接提交时，由用户明确确认「放弃旧草稿」后调用：
+ * 沿用原草稿 id 与创建时间，内容、条目与基线版本整体回到线上最新版，旧草稿里的未发布改动不再保留。
+ */
+fun AuthorWork.rebuiltRevisionDraftAfterDiscard(
+    staleDraft: CampusListDraft,
+    owner: String,
+    nowEpochMillis: Long,
+): CampusListDraft {
+    val fresh = correction(owner)
+    return fresh.copy(
+        id = staleDraft.id,
+        createdAtEpochMillis = staleDraft.createdAtEpochMillis.takeIf { it > 0L } ?: nowEpochMillis,
+        updatedAtEpochMillis = nowEpochMillis,
+    )
+}
+
+/**
  * 普通修订入口与批量规则同步共用此入口打开或复用修订草稿。
  */
 suspend fun openOrReuseRevisionDraft(
