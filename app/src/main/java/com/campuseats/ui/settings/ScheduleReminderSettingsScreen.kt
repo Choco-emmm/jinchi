@@ -1,6 +1,14 @@
 package com.campuseats.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Badge
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import com.campuseats.storage.MerchantProfile
+import com.campuseats.storage.MerchantReminderScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -67,6 +75,13 @@ fun ScheduleReminderSettingsScreen(
     onOpenPlan: (PriceCheckPlan) -> Unit,
     onTogglePlan: (PriceCheckPlan, Boolean) -> Unit,
     onBack: () -> Unit,
+    merchants: List<MerchantProfile> = emptyList(),
+    openScope: String = "OFF",
+    openIds: Set<String> = emptySet(),
+    cutoffScope: String = "OFF",
+    cutoffIds: Set<String> = emptySet(),
+    onOpenScope: (MerchantReminderScope, Set<String>) -> Unit = { _, _ -> },
+    onCutoffScope: (MerchantReminderScope, Set<String>) -> Unit = { _, _ -> },
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -108,6 +123,8 @@ fun ScheduleReminderSettingsScreen(
                     )
                 }
             }
+            MerchantReminderCard("新开团提醒", merchants, openScope, openIds, onOpenScope)
+            MerchantReminderCard("即将截单提醒", merchants, cutoffScope, cutoffIds, onCutoffScope)
             SettingsCard(title = "团餐配送提醒") {
                 val context = androidx.compose.ui.platform.LocalContext.current
                 val alerts = remember(context) { com.campuseats.delivery.DeliveryAlertPreferences(context) }
@@ -313,4 +330,84 @@ private fun AdviceAutoGenerateCard(
             }
         }
     }
+}
+
+@Composable
+private fun MerchantReminderCard(
+    title: String,
+    merchants: List<MerchantProfile>,
+    scope: String,
+    ids: Set<String>,
+    onChange: (MerchantReminderScope, Set<String>) -> Unit,
+) {
+    var picking by remember { mutableStateOf(false) }
+    SettingsCard(title) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            MerchantReminderScope.entries.forEach { option ->
+                val label = when (option) {
+                    MerchantReminderScope.OFF -> "不提醒"
+                    MerchantReminderScope.ALL_MERCHANTS -> "全部商家"
+                    MerchantReminderScope.SELECTED_MERCHANTS -> "指定商家"
+                }
+                FilterChip(
+                    selected = scope == option.name,
+                    onClick = {
+                        if (option == MerchantReminderScope.SELECTED_MERCHANTS) picking = true
+                        else onChange(option, ids)
+                    },
+                    label = { Text(label) },
+                    modifier = Modifier.testTag("$title-$label"),
+                )
+            }
+        }
+        if (scope == MerchantReminderScope.SELECTED_MERCHANTS.name) {
+            TextButton(onClick = { picking = true }) {
+                Text(if (ids.isEmpty()) "未选择商家，暂不提醒" else "已选 ${ids.size} 家，点击修改")
+            }
+        }
+    }
+    if (!picking) return
+    var query by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf(ids) }
+    val visible = merchants.map { it.merchant }.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    AlertDialog(
+        onDismissRequest = { picking = false },
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("搜索商家") },
+                    singleLine = true,
+                    modifier = Modifier.testTag("reminder_search"),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Badge { Text("已选 ${selected.size} 家") }
+                    TextButton(onClick = { selected = selected + visible.map { it.id } }) { Text("全选") }
+                    TextButton(onClick = { selected = emptySet() }) { Text("清空") }
+                }
+                if (visible.isEmpty()) Text("没有匹配的商家")
+                visible.forEach { merchant ->
+                    val checked = merchant.id in selected
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked) {
+                            selected = if (it) selected + merchant.id else selected - merchant.id
+                        },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked, onCheckedChange = null)
+                        Text(merchant.name, Modifier.padding(start = 12.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onChange(MerchantReminderScope.SELECTED_MERCHANTS, selected)
+                picking = false
+            }) { Text("确定") }
+        },
+        dismissButton = { TextButton(onClick = { picking = false }) { Text("取消") } },
+    )
 }

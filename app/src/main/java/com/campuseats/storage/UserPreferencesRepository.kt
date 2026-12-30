@@ -58,6 +58,8 @@ private val LEGACY_DELIVERY_BLOCK_WORDS: Set<String> =
 
 enum class GroupNotificationMuteOverride { FOLLOW_DEFAULT, MUTE, KEEP }
 
+enum class MerchantReminderScope { OFF, ALL_MERCHANTS, SELECTED_MERCHANTS }
+
 /**
  * Non-secret local preferences stored in Jetpack DataStore (ADR-0002).
  * API keys are NEVER stored here or in Room; they belong strictly to Android Keystore.
@@ -65,6 +67,10 @@ enum class GroupNotificationMuteOverride { FOLLOW_DEFAULT, MUTE, KEEP }
 data class UserPreferences(
     val defaultReminderLeadMinutes: Int = 10,
     val calendarSyncEnabled: Boolean = false,
+    val newGroupBuyReminderScope: String = "OFF",
+    val newGroupBuyReminderMerchantIds: Set<String> = emptySet(),
+    val cutoffSoonReminderScope: String = "OFF",
+    val cutoffSoonReminderMerchantIds: Set<String> = emptySet(),
     val groupBuyRemindersMasterEnabled: Boolean = true,
     val dndEnabled: Boolean = false,
     val l2BaseUrl: String = "",
@@ -295,10 +301,16 @@ class UserPreferencesRepository(
         dataStore.data.first()[KEY_ACTIVE_IMPORT_ACTIVITIES].orEmpty()
             .lineSequence().any { it == activityId }
 
-    fun observePreferences(): Flow<UserPreferences> = dataStore.data.map { prefs ->
-        UserPreferences(
+    fun observePreferences(): Flow<UserPreferences> = dataStore.data.map { readPreferences(it) }
+
+    private fun readPreferences(prefs: Preferences): UserPreferences {
+        return UserPreferences(
             defaultReminderLeadMinutes = prefs[KEY_REMINDER_LEAD_MINUTES] ?: 10,
             calendarSyncEnabled = prefs[KEY_CALENDAR_SYNC_ENABLED] ?: false,
+            newGroupBuyReminderScope = prefs[OPEN_SCOPE] ?: "OFF",
+            newGroupBuyReminderMerchantIds = prefs[OPEN_IDS] ?: emptySet(),
+            cutoffSoonReminderScope = prefs[CUTOFF_SCOPE] ?: "OFF",
+            cutoffSoonReminderMerchantIds = prefs[CUTOFF_IDS] ?: emptySet(),
             groupBuyRemindersMasterEnabled = prefs[KEY_GROUP_BUY_REMINDERS_MASTER_ENABLED] ?: true,
             dndEnabled = prefs[KEY_DND_ENABLED] ?: false,
             l2BaseUrl = prefs[KEY_L2_BASE_URL] ?: "",
@@ -723,6 +735,47 @@ class UserPreferencesRepository(
     suspend fun updateDefaultReminderLeadMinutes(minutes: Int) {
         require(minutes in 0..120) { "提前提醒分钟数需在 0 到 120 之间" }
         dataStore.edit { it[KEY_REMINDER_LEAD_MINUTES] = minutes }
+    }
+
+    suspend fun setNewGroupBuyReminderScope(scope: MerchantReminderScope, merchantIds: Set<String>) {
+        dataStore.edit {
+            it[OPEN_SCOPE] = scope.name
+            it[OPEN_IDS] = merchantIds
+        }
+    }
+
+    suspend fun setCutoffSoonReminderScope(scope: MerchantReminderScope, merchantIds: Set<String>) {
+        dataStore.edit {
+            it[CUTOFF_SCOPE] = scope.name
+            it[CUTOFF_IDS] = merchantIds
+        }
+    }
+
+    // 手动重新解析会清零队列重试次数，单独保留标记以跨进程恢复。
+    internal suspend fun markReminderResubmission(id: String, inboxIds: Set<String>) {
+        dataStore.edit {
+            it[RESUBMITTED_IDS] = it[RESUBMITTED_IDS].orEmpty().intersect(inboxIds) + id
+        }
+    }
+
+    // 在同一次 DataStore 事务中核对最新偏好并去重，避免同窗闹钟或批消息重复发送。
+    internal suspend fun claimReminders(
+        activeIds: Set<String>? = null,
+        inboxId: String? = null,
+        eligibleKeys: (UserPreferences) -> Set<String>,
+    ): Set<String> {
+        var claimed = emptySet<String>()
+        dataStore.edit { prefs ->
+            if (inboxId != null && inboxId in prefs[RESUBMITTED_IDS].orEmpty()) return@edit
+            val sent = prefs[SENT_REMINDERS].orEmpty()
+            claimed = eligibleKeys(readPreferences(prefs)) - sent
+            if (claimed.isEmpty()) return@edit
+            val retained = if (activeIds == null) sent else sent.filterTo(mutableSetOf()) {
+                it.substringBeforeLast(':') in activeIds
+            }
+            prefs[SENT_REMINDERS] = retained + claimed
+        }
+        return claimed
     }
 
     suspend fun setGroupBuyRemindersMasterEnabled(enabled: Boolean) {
@@ -1821,6 +1874,12 @@ class UserPreferencesRepository(
         private val KEY_LAST_UPDATE_CHECK = longPreferencesKey("last_update_check_epoch_millis")
         private val KEY_DISMISSED_UPDATE_VERSION_CODE = intPreferencesKey("dismissed_update_version_code")
         private val KEY_CACHED_UPDATE_MANIFEST = stringPreferencesKey("cached_update_manifest_json")
+        private val SENT_REMINDERS = stringSetPreferencesKey("sent_group_buy_reminders")
+        private val RESUBMITTED_IDS = stringSetPreferencesKey("resubmitted_reminder_inbox_ids")
+        private val OPEN_SCOPE = stringPreferencesKey("newGroupBuyReminderScope")
+        private val OPEN_IDS = stringSetPreferencesKey("newGroupBuyReminderMerchantIds")
+        private val CUTOFF_SCOPE = stringPreferencesKey("cutoffSoonReminderScope")
+        private val CUTOFF_IDS = stringSetPreferencesKey("cutoffSoonReminderMerchantIds")
         private val KEY_GROUP_BUY_REMINDERS_MASTER_ENABLED =
             booleanPreferencesKey("group_buy_reminders_master_enabled")
         private val KEY_EXPIRY_SUMMARY_ENABLED = booleanPreferencesKey("expiry_summary_enabled")
@@ -1905,6 +1964,8 @@ class UserPreferencesRepository(
          * 包含新版选餐/首页键，以及冷启动或后台自动写入的更新检查、通知健康、词表指纹等系统键。
          */
         private val NON_LEGACY_ONBOARDING_KEYS = setOf(
+            OPEN_SCOPE.name, OPEN_IDS.name, CUTOFF_SCOPE.name, CUTOFF_IDS.name,
+            SENT_REMINDERS.name, RESUBMITTED_IDS.name,
             "meal_planning_scenes",
             "meal_home_sections",
             "meal_home_order",

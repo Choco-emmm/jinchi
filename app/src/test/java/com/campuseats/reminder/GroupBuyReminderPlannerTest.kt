@@ -45,6 +45,15 @@ class GroupBuyReminderPlannerTest {
     }
 
     @Test
+    fun cutoffRequiresAnActualDeadlineAfterOpening() {
+        for (deadline in listOf(null, 100_000L, 200_000L)) {
+            val session = activity("a", openAt = 200_000L, cutoffAt = deadline)
+            val planned = GroupBuyReminderPlanner.triggers(session, 0, 0L)
+            assertThat(planned.any { it.slot == GroupBuyReminderSlot.CUTOFF }).isFalse()
+        }
+    }
+
+    @Test
     fun bucketKey_floorsToFiveMinuteWindow() {
         // 基准本身对齐到 5 分钟桶起点。
         val base = 1_760_000_100_000L

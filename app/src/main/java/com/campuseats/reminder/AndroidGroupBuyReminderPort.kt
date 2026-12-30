@@ -50,6 +50,9 @@ class AndroidGroupBuyReminderPort(
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
         val contentIntent = launchIntent?.let {
+            message.activityIds.firstOrNull()?.let { id ->
+                launchIntent.putExtra(com.campuseats.capture.AndroidCaptureAlertPort.EXTRA_CAPTURE_ACTIVITY_ID, id)
+            }
             PendingIntent.getActivity(
                 context,
                 requestCode(message.id),
