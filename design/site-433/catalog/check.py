@@ -109,17 +109,7 @@ class Mobile(CatalogTest):
             browser.close()
 
     def publish_contacts(self, token=None, **changes):
-        work = self.post("works/submit", token or self.author, content=dict(sample(), **changes))
-        admin_work = next(w for w in self.post("admin/works", "admin")["works"] if w["id"] == work["id"])
-        return self.post(
-            "admin/review",
-            "admin",
-            id=work["id"],
-            entryIds=work["entryIds"],
-            action="approve",
-            reviewedContacts=admin_work.get("contactReview", []),
-            reviewToken=admin_work["reviewToken"],
-        )
+        return self.post("works/submit", token or self.author, content=dict(sample(), **changes))
 
     def test_web_report_supplement_status_and_correction_guard(self):
         bob = self.login("bob@example.org")["token"]
