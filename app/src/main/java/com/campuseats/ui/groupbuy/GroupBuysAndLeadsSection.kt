@@ -1972,7 +1972,7 @@ private fun ActivityCard(
                 if (activity.summary.isNotBlank()) Text(activity.summary, color = p.muted, fontSize = 13.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (pending && ActivityStageRules.waitingForSupplement(activity)) Text("等待群里补充", color = p.muted)
-                if (joined) Text(joinedCompactSummary(activity, orders, importedOrderIds, pickupPointName),
+                if (joined) Text(joinedCompactSummary(activity, orders, importedOrderIds, today.toEpochDay(), pickupPointName),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, color = p.muted, fontSize = 12.sp)
             }
             Column(horizontalAlignment = Alignment.End) {
@@ -2228,6 +2228,7 @@ private fun joinedCompactSummary(
     activity: GroupBuyActivity,
     orders: List<GroupBuyOrder>,
     importedOrderIds: Set<String>,
+    todayEpochDay: Long,
     pickupPointName: (String?) -> String?,
 ): String {
     if (activity.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL) {
@@ -2248,7 +2249,7 @@ private fun joinedCompactSummary(
         earliestShip != null -> " · ${LocalDate.ofEpochDay(earliestShip).format(fmt)} 发货"
         else -> ""
     }
-    val states = orders.map { it.fulfillmentState(importedOrderIds) }
+    val states = orders.map { it.fulfillmentState(importedOrderIds, todayEpochDay) }
     val stateLabel = when {
         states.all { it == OrderFulfillmentState.IMPORTED } -> OrderFulfillmentState.IMPORTED.displayName
         states.any { it == OrderFulfillmentState.AWAITING_IMPORT } -> OrderFulfillmentState.AWAITING_IMPORT.displayName

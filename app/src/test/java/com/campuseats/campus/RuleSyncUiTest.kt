@@ -287,7 +287,7 @@ class RuleSyncUiTest {
     }
 
     @Test
-    fun batchReviewDialogRequiresExplicitContactConfirmationAndRoutesToManualReview(): Unit = runBlocking {
+    fun batchContactConfirmationPublishesImmediately(): Unit = runBlocking {
         val m1 = container.merchantRepository.createMerchant(
             MerchantDraft(name = "早点铺", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),
         ).merchant.id
@@ -313,15 +313,13 @@ class RuleSyncUiTest {
         compose.onNodeWithTag("sync_stage_drafts").performScrollTo().performClick()
         compose.waitForNode(hasText("批量核对并提交（1）"))
         compose.onNodeWithTag("sync_open_batch_submit").performScrollTo().performClick()
-        compose.waitForNode(hasText("本次提交将进入人工审核"))
+        compose.waitForNode(hasText("确认批量提交"))
         compose.onNode(hasText("微信号 breakfast_wx") and isToggleable()).performScrollTo().performClick()
         compose.onNodeWithTag("batch_confirm_submit").performClick()
 
-        compose.waitUntil(10_000) { fakeService.latestWork(w1.id).status == "pending" }
+        compose.waitUntil(10_000) { fakeService.currentVersion(w1.id) == 2 }
         compose.waitForIdle()
-        // Online release remains v1 while revision waits in pending review with confirmed contact.
-        assertThat(fakeService.currentVersion(w1.id)).isEqualTo(1)
-        assertThat(fakeService.latestWork(w1.id).status).isEqualTo("pending")
+        assertThat(fakeService.liveWork(w1.id).status).isEqualTo("published")
         assertThat(fakeService.latestWork(w1.id).content.merchants.single().contacts)
             .containsExactly(RulePackContact(wechatId = "breakfast_wx"))
     }
@@ -426,9 +424,8 @@ class RuleSyncUiTest {
             owner = "author-1",
         )
         val submitted = container.authorAccount.submit("author-1", draft, draft.forReview("作者甲"))
-        val approved = fakeService.approvePending(submitted.id)
-        container.campusRuleSyncService.recordSubmittedWork("author-1", draft, approved)
-        return approved
+        container.campusRuleSyncService.recordSubmittedWork("author-1", draft, submitted)
+        return submitted
     }
 
     private fun lunchRule(cutoffMinute: Int) = BookingWindowRule(
@@ -454,14 +451,6 @@ private class UiFakeWorksService : CampusListService {
         private set
     var authGate: java.util.concurrent.CountDownLatch? = null
     var catalogGate: java.util.concurrent.CountDownLatch? = null
-
-    fun approvePending(workId: String): AuthorWork {
-        val current = latest.getValue(workId)
-        val next = current.copy(status = "published", contentVersion = current.contentVersion + 1)
-        latest[workId] = next
-        published[workId] = next
-        return next
-    }
 
     fun currentVersion(workId: String): Int = published.getValue(workId).contentVersion
     fun liveWork(workId: String): AuthorWork = published.getValue(workId)
@@ -501,31 +490,24 @@ private class UiFakeWorksService : CampusListService {
             val result = if (workId == null) {
                 val id = "work-${nextId++}"
                 val entries = content.merchants.indices.map { "${id}_e$it" }
-                AuthorWork(id, "pending", "", 0, content, entries).also { latest[id] = it }
+                AuthorWork(id, "published", "", 1, content, entries).also {
+                    latest[id] = it
+                    published[id] = it
+                }
             } else {
                 val existing = latest.getValue(workId)
-                val base = published.getValue(workId)
                 val entries = body["entryIds"]?.jsonArray?.mapIndexed { idx, el ->
                     if (el is JsonPrimitive && el.isString) el.content else "${workId}_new_$idx"
                 } ?: existing.entryIds
                 check(body["baseVersion"]?.jsonPrimitive?.int == existing.contentVersion)
-                val before = base.entryIds.zip(base.content.merchants).toMap()
-                val after = entries.zip(content.merchants).toMap()
-                val needsReview = after.any { (k, m) -> m.contacts != before[k]?.contacts.orEmpty() } ||
-                    (before.keys + after.keys).count { k -> before[k] != after[k] } >= 10 ||
-                    base.content.name != content.name
-                if (needsReview) {
-                    existing.copy(status = "pending", content = content, entryIds = entries).also { latest[workId] = it }
-                } else {
-                    existing.copy(
-                        status = "published",
-                        contentVersion = existing.contentVersion + 1,
-                        content = content,
-                        entryIds = entries,
-                    ).also {
-                        latest[workId] = it
-                        published[workId] = it
-                    }
+                existing.copy(
+                    status = "published",
+                    contentVersion = existing.contentVersion + 1,
+                    content = content,
+                    entryIds = entries,
+                ).also {
+                    latest[workId] = it
+                    published[workId] = it
                 }
             }
             wire.encodeToJsonElement(result).jsonObject

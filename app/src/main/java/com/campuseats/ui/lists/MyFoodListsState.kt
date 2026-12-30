@@ -2,6 +2,10 @@ package com.campuseats.ui.lists
 
 import com.campuseats.campus.AuthorWork
 import com.campuseats.campus.CatalogWork
+import com.campuseats.campus.SCOPE_ANYWHERE
+import com.campuseats.campus.SCOPE_REGION
+import com.campuseats.campus.SavedHomeLocation
+import com.campuseats.storage.backup.CampusListDraftStore
 import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.displayTitle
 import java.util.UUID
@@ -10,7 +14,7 @@ import java.util.UUID
 enum class MyFoodListStatus(val label: String) {
     PRIVATE("私人"),
     UNSUBMITTED_CHANGES("未提交修改"),
-    PENDING_REVIEW("审核中"),
+    REMOVED("已下架"),
     NEEDS_CHANGES("需要修改"),
     PUBLISHED("已发布"),
 }
@@ -34,15 +38,43 @@ data class MyFoodListItem(
             sourceWork.contentVersion > draft.sourceVersion
 }
 
-/** 生成离线私人食单草稿（无需登录，保存不会投稿或发布）。 */
-fun newPrivateDraft(name: String, owner: String? = null): CampusListDraft = CampusListDraft(
+/** 生成离线私人食单草稿（无需登录，保存不会发布）。 */
+fun newPrivateDraft(
+    name: String,
+    owner: String? = null,
+    location: SavedHomeLocation = SavedHomeLocation.Unset,
+): CampusListDraft = CampusListDraft(
     id = UUID.randomUUID().toString(),
     name = name.trim(),
     author = "",
     note = "",
     merchants = emptyMap(),
     owner = owner,
-)
+).let { draft ->
+    when (location) {
+        is SavedHomeLocation.Campus -> draft.copy(
+            school = location.selection.school,
+            campus = location.selection.campus.orEmpty(),
+        )
+        is SavedHomeLocation.Region -> draft.copy(scopeKind = SCOPE_REGION, region = location.region)
+        SavedHomeLocation.Anywhere -> draft.copy(scopeKind = SCOPE_ANYWHERE)
+        SavedHomeLocation.Unset -> draft
+    }
+}
+
+internal suspend fun CampusListDraftStore.createPrivate(
+    name: String,
+    now: Long,
+    owner: String?,
+    location: SavedHomeLocation,
+): CampusListDraft {
+    val draft = newPrivateDraft(name, owner, location).copy(
+        createdAtEpochMillis = now,
+        updatedAtEpochMillis = now,
+    )
+    save(draft)
+    return draft
+}
 
 /**
  * 将作者云端作品与本机草稿按 `workId` 合并为单行列表。
@@ -72,16 +104,17 @@ fun mergeMyFoodLists(
         matchedWorkIds += work.id
         val localDraft = draftsByWorkId[work.id]?.firstOrNull { it.restoredFromVersion == null }
         val status = when {
-            work.status == "pending" -> MyFoodListStatus.PENDING_REVIEW
-            work.status == "returned" || work.status == "removed" -> MyFoodListStatus.NEEDS_CHANGES
+            work.removedBy != null || work.status == "removed" -> MyFoodListStatus.REMOVED
+            work.status == "returned" -> MyFoodListStatus.NEEDS_CHANGES
             localDraft != null -> MyFoodListStatus.UNSUBMITTED_CHANGES
             else -> MyFoodListStatus.PUBLISHED
         }
         val statusNote = when (status) {
-            MyFoodListStatus.PENDING_REVIEW ->
-                if (localDraft != null) "审核中，另有本机修订草稿" else "等待审核结果"
+            MyFoodListStatus.REMOVED -> if (work.removedBy == "admin_takedown") {
+                "管理员已下架 · " + work.removalReason.ifBlank { work.reason.ifBlank { "如需恢复请联系管理员" } }
+            } else "已自行下架，可随时重新发布"
             MyFoodListStatus.NEEDS_CHANGES ->
-                work.reason.trim().ifEmpty { "请按审核意见修改后重新提交" }
+                work.reason.trim().ifEmpty { "修改后可直接发布" }
             MyFoodListStatus.UNSUBMITTED_CHANGES ->
                 "已发布第 ${work.contentVersion} 版 · 本机有未提交修改"
             MyFoodListStatus.PUBLISHED ->
@@ -91,7 +124,7 @@ fun mergeMyFoodLists(
         val actionLabel = when (status) {
             MyFoodListStatus.NEEDS_CHANGES -> "修改退回稿"
             MyFoodListStatus.UNSUBMITTED_CHANGES -> "继续编辑"
-            MyFoodListStatus.PENDING_REVIEW -> if (localDraft != null) "继续编辑" else "查看修订"
+            MyFoodListStatus.REMOVED -> "查看食单"
             MyFoodListStatus.PUBLISHED -> "编辑食单"
             MyFoodListStatus.PRIVATE -> "继续编辑"
         }

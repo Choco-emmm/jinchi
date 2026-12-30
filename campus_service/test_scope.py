@@ -28,7 +28,7 @@ class ScopeTest(ServiceFixture):
 
     def publish(self, token=None, **changes):
         work = self.post("works/submit", token or self.alice, content=self.content(**changes))
-        return self.post("admin/review", "admin", id=work["id"], entryIds=work["entryIds"], action="approve")
+        return work
 
     def names(self, **query):
         return {w["name"] for w in self.post("catalog", scopeVersion=2, **query)["works"]}
@@ -97,9 +97,7 @@ class ScopeTest(ServiceFixture):
             revised = self.post("works/submit", self.alice, id=first["id"], baseVersion=current["contentVersion"],
                                 content=content, entryIds=current["entryIds"])
             self.assertEqual(first["id"], revised["id"])
-            self.assertEqual("pending", revised["status"])  # 范围变化必须重新审核
-            self.post("admin/review", "admin", id=revised["id"], entryIds=revised["entryIds"], action="approve",
-                      reviewToken=revised["reviewToken"])
+            self.assertEqual("published", revised["status"])
         mine = self.post("works/mine", self.alice)["works"]
         self.assertEqual([first["id"]], [w["id"] for w in mine])
         self.assertEqual(3, mine[0]["contentVersion"])

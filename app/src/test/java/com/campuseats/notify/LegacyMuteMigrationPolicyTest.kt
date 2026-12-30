@@ -19,6 +19,16 @@ class LegacyMuteMigrationPolicyTest {
     }
 
     @Test
+    fun globalMuteDefaultSuppressesPromptEvenWithLegacyHostingEnabled() {
+        val prefs = UserPreferences(
+            hasStoredNotifyHostingSettings = true,
+            notifyHostingEnabled = true,
+            globalGroupNotificationMuteDefault = true,
+        )
+        assertThat(LegacyMuteMigrationPolicy.shouldPrompt(prefs)).isFalse()
+    }
+
+    @Test
     fun requiresExplicitSelectionAndCurrentGroupBinding() {
         val sources = listOf(
             group, group.copy(id = "other"), group.copy(id = "orphan", merchantId = ""),

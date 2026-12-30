@@ -119,7 +119,7 @@ internal fun PaperHeader(search: () -> Unit, more: () -> Unit, add: () -> Unit) 
     }
 }
 
-internal val PantrySpaceSnapshot.pendingEntries get() = receivedOrders + inflightOrders + pendingShipmentOrders
+internal val PantrySpaceSnapshot.pendingEntries get() = receivedOrders + pendingShipmentOrders + inflightOrders
 
 @Composable
 internal fun PaperTransit(snapshot: PantrySpaceSnapshot, query: String, open: (String) -> Unit) {
@@ -142,7 +142,12 @@ internal fun PaperTransit(snapshot: PantrySpaceSnapshot, query: String, open: (S
     val dark = MaterialTheme.colorScheme.background.luminance() < .5f
     val cardBorder = if (dark) MaterialTheme.colorScheme.outlineVariant else WarmPaperPalette.InkLight
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(if (first.awaitingImport) "收到的先入柜" else "下一笔待收货", fontWeight = FontWeight.Bold)
+        val heading = when {
+            first.awaitingImport -> "收到的先入柜"
+            first.state == OrderFulfillmentState.PENDING_SHIPMENT -> "下一笔待发货"
+            else -> "下一笔待收货"
+        }
+        Text(heading, fontWeight = FontWeight.Bold)
         Surface(
             shape = RoundedCornerShape(14.dp),
             border = BorderStroke(1.5.dp, cardBorder),

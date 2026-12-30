@@ -708,7 +708,7 @@ class CampusRuleSyncService(
                 val message = if (outcome == BatchSubmitItemResult.Outcome.PUBLISHED) {
                     "已自动发布第 ${updated.contentVersion} 版"
                 } else {
-                    "已提交，等待审核"
+                    "已提交，等待同步结果"
                 }
                 results += BatchSubmitItemResult(
                     workId = work.id,
@@ -725,7 +725,7 @@ class CampusRuleSyncService(
                         recommendations = submission.recommendations,
                     )
                     409 -> "线上版本或状态已变化，请刷新后再试"
-                    else -> "提交未确认，请刷新审核进度后重试"
+                    else -> "提交未确认，请刷新状态后重试"
                 }
                 results += BatchSubmitItemResult(
                     workId = work.id,
@@ -968,7 +968,7 @@ internal fun CampusListDraft.revisionReview(
     if (metadataChanged) labels += "食单基本信息"
     val blocked = when {
         baseVersion != work.contentVersion -> "线上版本已变化，请刷新后核对草稿"
-        work.status == "pending" -> "该作品正在审核中，审核完成后才能提交新修订"
+        work.status == "pending" -> "该作品状态暂不可修订，请刷新后重试"
         work.status !in setOf("published", "returned") -> "当前作品状态不支持提交修订"
         else -> null
     }

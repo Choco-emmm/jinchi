@@ -23,6 +23,7 @@ class PantrySpaceInflightService(
     private val activities: GroupBuyRepository,
     private val merchants: MerchantRepository,
     private val preferences: UserPreferencesRepository,
+    private val clock: com.campuseats.core.Clock = com.campuseats.core.SystemClock(),
 ) : PantrySpaceSnapshotProvider {
 
     override fun observeSnapshot(): Flow<PantrySpaceSnapshot> {
@@ -79,13 +80,14 @@ class PantrySpaceInflightService(
             val activity = activitiesById[order.activityId] ?: return@filter false
             activity.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY
         }
+        val todayEpochDay = clock.today().toEpochDay()
         fun entry(order: GroupBuyOrder): InflightOrderEntry {
             val activity = activitiesById[order.activityId]!!
             val lines = order.inflightLines(stock)
             val pending = lines.sumOf { it.awaitingImport }
             val state = when {
                 pending > 0 && stock.any { it.sourceOrderId == order.id } -> OrderFulfillmentState.AWAITING_IMPORT
-                else -> order.fulfillmentState(importedOrderIds)
+                else -> order.fulfillmentState(importedOrderIds, todayEpochDay)
             }
             val awaitingImport = state == OrderFulfillmentState.AWAITING_IMPORT
             return InflightOrderEntry(
@@ -99,7 +101,7 @@ class PantrySpaceInflightService(
                 totalItemCount = if (awaitingImport) pending else if (state == OrderFulfillmentState.IMPORTED) {
                     order.itemCount
                 } else order.remainingCount,
-                shipLabel = buildShipLabel(order),
+                shipLabel = buildShipLabel(order, state),
                 awaitingImport = awaitingImport,
                 state = state,
                 notes = order.notes,
@@ -126,14 +128,17 @@ class PantrySpaceInflightService(
         }
     }
 
-    private fun buildShipLabel(order: GroupBuyOrder): String? {
+    private fun buildShipLabel(order: GroupBuyOrder, state: OrderFulfillmentState): String? {
         val parts = mutableListOf<String>()
+        val shipDay = order.shipDateEpochDay
         val eta = when {
+            state == OrderFulfillmentState.PENDING_SHIPMENT && shipDay != null ->
+                "预计 ${dayText(shipDay)} 发货"
             order.etaStartEpochDay != null -> {
                 val end = order.etaEndEpochDay ?: order.etaStartEpochDay!!
                 "预计收货 ${dayText(order.etaStartEpochDay!!)}–${dayText(end)}"
             }
-            order.shipDateEpochDay != null -> "预计发货 ${dayText(order.shipDateEpochDay!!)}"
+            shipDay != null -> "预计发货 ${dayText(shipDay)}"
             else -> null
         }
         eta?.let { parts += it }

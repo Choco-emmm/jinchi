@@ -22,17 +22,15 @@ class HistoryTakedownTest(test_auth.ServiceFixture):
         return self.post("works/submit", self.alice, status, id=self.key, baseVersion=base,
                          entryIds=self.entries, content=content, requireReview=True)
 
-    def review(self, work, action="approve"):
-        admin = self.post("admin/works", self.admin)["works"][0]
+    def review(self, work, action):
         return self.post("admin/review", self.admin, id=self.key, entryIds=work["entryIds"],
-                         action=action, reason="请修改", reviewToken=admin["reviewToken"],
-                         reviewedContacts=admin.get("contactReview", []))
+                         action=action, reason="请修改")
 
     def test_version_list_and_diff_toward_snapshot(self):
         content = dict(self.work["content"], name="新版")
         del content["merchants"][0]["pickupPoints"]
         content["merchants"][1]["ruleNote"] = "周末"
-        self.review(self.revise(content))
+        self.revise(content)
         rows = self.post("works/versions", self.alice, id=self.key)["versions"]
         self.assertEqual([2, 1], [r["version"] for r in rows])
         self.assertTrue(all(r["published"] and r["summary"] for r in rows))
@@ -41,6 +39,18 @@ class HistoryTakedownTest(test_auth.ServiceFixture):
         self.assertIn(f"merchants.{self.entries[0]}.pickupPoints", result["diff"]["added"])
         self.assertIn(f"merchants.{self.entries[1]}.ruleNote", result["diff"]["removed"])
         self.assertEqual(2, result["current"]["contentVersion"])
+        restored = self.revise(result["snapshot"]["content"], base=2)
+        self.assertEqual(("published", 3), (restored["status"], restored["contentVersion"]))
+        self.assertEqual(result["snapshot"]["content"], restored["content"])
+
+    def test_restore_deleted_entry_from_history(self):
+        original = self.post("works/version", self.alice, id=self.key, version=1)
+        reduced = dict(original["content"], merchants=original["content"]["merchants"][:1])
+        self.post("works/submit", self.alice, id=self.key, baseVersion=1,
+                  entryIds=self.entries[:1], content=reduced)
+        restored = self.revise(original["content"], base=2)
+        self.assertEqual(self.entries, restored["entryIds"])
+        self.assertEqual(("published", 3), (restored["status"], restored["contentVersion"]))
 
     def test_disabled_contact_filtered_from_both_sides_and_full_or_partial_restore(self):
         self.disable_first_contact(self.work)
@@ -54,27 +64,21 @@ class HistoryTakedownTest(test_auth.ServiceFixture):
             if base == 2:
                 content["note"] = "只恢复商家"
             content["merchants"][0]["contacts"][0]["wechatId"] = " LAOZHANG_WX "
-            pending = self.revise(content, base=base)
-            self.assertEqual("pending", pending["status"])
-            self.assertNotIn("LAOZHANG_WX", str(pending))
-            self.assertNotIn("LAOZHANG_WX", str(self.review(pending)))
+            published = self.revise(content, base=base)
+            self.assertEqual("published", published["status"])
+            self.assertNotIn("LAOZHANG_WX", str(published))
 
-    def test_author_takedown_stays_hidden_until_approved(self):
+    def test_author_takedown_can_republish_directly(self):
         removed = self.post("works/takedown", self.alice, id=self.key)
         self.assertEqual("author_takedown", removed["removed_by"])
         self.assertEqual(self.work["content"], removed["content"])
-        self.assertEqual("重新投稿审核", removed["nextStep"])
+        self.assertEqual("可随时重新发布", removed["nextStep"])
         self.assertEqual([], self.post("catalog")["works"])
-        for action in ("return", "approve"):
-            pending = self.post("works/submit", self.alice, id=self.key, baseVersion=1,
-                                entryIds=self.entries, content=removed["content"])
-            self.assertEqual("pending", pending["status"])
-            self.assertEqual([], self.post("catalog")["works"])
-            self.assertEqual(self.key, self.post("catalog", checkWorkId=self.key)["removedWorkId"])
-            reviewed = self.review(pending, action)
-            if action == "return":
-                self.assertEqual([], self.post("catalog")["works"])
-        self.assertNotIn("removed_by", reviewed)
+        self.assertEqual(self.key, self.post("catalog", checkWorkId=self.key)["removedWorkId"])
+        self.post("admin/review", self.admin, 409, id=self.key, entryIds=self.entries, action="restore")
+        republished = self.post("works/submit", self.alice, id=self.key, baseVersion=1,
+                             entryIds=self.entries, content=removed["content"])
+        self.assertNotIn("removed_by", republished)
         self.assertEqual(2, self.post("catalog")["works"][0]["contentVersion"])
 
     def test_admin_removal_cannot_be_overridden(self):
@@ -87,13 +91,19 @@ class HistoryTakedownTest(test_auth.ServiceFixture):
         self.revise(result["snapshot"]["content"], 409)
         self.revise(dict(result["current"]["content"], note="修改"), 409)
 
-    def test_takedown_withdraws_pending_revision_and_rejects_stale_approval(self):
-        pending = self.revise(dict(self.work["content"], note="待审内容"))
-        self.post("works/takedown", self.alice, 409, id=self.key, baseVersion=2)
-        removed = self.post("works/takedown", self.alice, id=self.key, baseVersion=1)
-        self.assertEqual(pending["content"], removed["content"])
-        self.post("admin/review", self.admin, 409, id=self.key, action="approve",
-                  entryIds=self.entries, reviewToken=pending["reviewToken"])
+        self.assertEqual("管理员已下架，如需恢复请联系管理员", removed["nextStep"])
+        self.now += 1
+        restored = self.review(removed, "restore")
+        self.assertEqual(("published", "", self.now, 1),
+                         (restored["status"], restored["reason"], restored["updated"], restored["contentVersion"]))
+        self.assertNotIn("removed_by", restored)
+        self.assertEqual(self.key, self.post("catalog")["works"][0]["id"])
+
+    def test_takedown_requires_current_version(self):
+        revised = self.revise(dict(self.work["content"], note="修订内容"))
+        self.post("works/takedown", self.alice, 409, id=self.key, baseVersion=1)
+        removed = self.post("works/takedown", self.alice, id=self.key, baseVersion=2)
+        self.assertEqual(revised["content"], removed["content"])
         self.assertEqual([], self.post("catalog")["works"])
 
     def test_non_owner_cannot_read_or_remove(self):

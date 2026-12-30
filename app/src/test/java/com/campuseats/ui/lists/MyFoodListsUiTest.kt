@@ -18,6 +18,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.campuseats.campus.AuthorWork
 import com.campuseats.campus.CampusListService
 import com.campuseats.campus.FavoriteMenuItem
+import com.campuseats.campus.SCOPE_ANYWHERE
+import com.campuseats.campus.SavedHomeLocation
+import com.campuseats.campus.SelectedCampus
 import com.campuseats.campus.Submission
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.UserPreferencesRepository
@@ -212,6 +215,36 @@ class MyFoodListsUiTest {
     }
 
     @Test
+    fun quickDraftUsesLastPlazaSelectionEvenWithEmptyCatalog() {
+        val container = newContainer()
+        val locations = container.preferencesRepository.browseLocations
+        val campus = SavedHomeLocation.Campus(SelectedCampus("中山大学", "南校园"))
+        runBlocking { locations.updateHomeLocation(campus) }
+        compose.setThemedContent {
+            CampusListsHost(container, startInCreator = false, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        compose.waitForText("看看其他地点").performScrollTo()
+        compose.waitForText("中山大学 · 南校园").assertExists()
+        assertThat(runBlocking { locations.open().location }).isEqualTo(campus)
+        compose.onNodeWithText("看看其他地点").performClick()
+        compose.waitForTag("location_anywhere").assertExists()
+        compose.onNodeWithText("设为常用", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("回常用").assertDoesNotExist()
+        compose.onNodeWithTag("location_anywhere").performClick()
+        compose.waitForText("不限地点").assertExists()
+        assertThat(runBlocking { locations.open().location }).isEqualTo(SavedHomeLocation.Anywhere)
+        compose.onNodeWithTag("home_my_lists").performScrollTo().performClick()
+        compose.waitForTag("my_food_lists_empty_cta").performClick()
+        compose.waitForTag("my_food_lists_quick_create_name").performTextInput("旅行清单")
+        compose.onNodeWithTag("my_food_lists_quick_create_confirm").performClick()
+        compose.waitForText("旅行清单").assertExists()
+        val saved = runBlocking { container.campusListDraftStore.list().single() }
+        assertThat(saved.scopeKind).isEqualTo(SCOPE_ANYWHERE)
+        assertThat(saved.school).isEmpty()
+        assertThat(saved.campus).isEmpty()
+    }
+
+    @Test
     fun sameNameDistinctWorksAndDraftsBothStayVisible() {
         val workA = AuthorWork(
             id = "work-a",
@@ -251,6 +284,20 @@ class MyFoodListsUiTest {
         compose.waitForTag("my_food_list_item_work:work-a").assertIsDisplayed()
         compose.waitForTag("my_food_list_item_work:work-b").assertIsDisplayed()
         compose.onAllNodesWithText("周末早茶").assertCountEquals(2)
+    }
+
+    @Test
+    fun takedownAndReturnedRowsKeepTheirReasonsAndDistinctActions() {
+        val removed = AuthorWork("admin", "removed", "", 1, sampleSubmission("早餐", "东区"), listOf("e"),
+            removedBy = "admin_takedown", removalReason = "重复广告")
+        val items = mergeMyFoodLists(drafts = emptyList(), ownerId = "author-1", works = listOf(
+            removed, removed.copy(id = "self", removedBy = "author_takedown", removalReason = ""),
+            removed.copy(id = "old", status = "returned", removedBy = null, reason = "请补充地址"),
+        )).associateBy { it.key }
+        assertThat(items.getValue("work:admin").statusNote).contains("重复广告")
+        assertThat(items.getValue("work:admin").status).isEqualTo(MyFoodListStatus.REMOVED)
+        assertThat(items.getValue("work:self").statusNote).contains("重新发布")
+        assertThat(items.getValue("work:old").statusNote).isEqualTo("请补充地址")
     }
 
     @Test

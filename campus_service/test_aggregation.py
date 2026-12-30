@@ -31,8 +31,7 @@ class AggregationTest(ServiceFixture):
         )
         content.update(changes)
         work = self.post("works/submit", token, content=content)
-        return self.post("admin/review", "admin", id=work["id"], entryIds=work["entryIds"],
-                         action="approve")
+        return work
 
     def aggregations(self, **filters):
         return self.post("catalog/aggregations", **filters)

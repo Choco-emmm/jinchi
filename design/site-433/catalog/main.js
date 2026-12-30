@@ -214,9 +214,37 @@ function renderDishes() {
   }
 }
 
-function changeSchool() {
+const locationKey = 'jinchi.catalog.location';
+
+function updateCampuses() {
   options(campus, catalog.filter(w => w.school === school.value).map(w => w.campus), '请选择校区');
   campus.disabled = !school.value;
+}
+
+function restoreLocation() {
+  let saved;
+  try {
+    saved = JSON.parse(localStorage.getItem(locationKey));
+  } catch {
+    // Storage may be unavailable or contain invalid JSON.
+  }
+  if (Array.from(school.options).some(option => option.value === saved?.school)) {
+    school.value = saved.school;
+  }
+  updateCampuses();
+  if (school.value && Array.from(campus.options).some(option => option.value === saved?.campus)) {
+    campus.value = saved.campus;
+  }
+  render();
+}
+
+function changeLocation(event) {
+  if (event.target === school) updateCampuses();
+  try {
+    localStorage.setItem(locationKey, JSON.stringify({ school: school.value, campus: campus.value }));
+  } catch {
+    // Filtering still works without storage.
+  }
   render();
 }
 
@@ -264,7 +292,7 @@ async function load() {
       retry.hidden = false;
       return;
     }
-    changeSchool();
+    restoreLocation();
     document.querySelector('.filters').hidden = false;
   } catch {
     message.textContent = navigator.onLine ? '食单加载失败，请稍后重试。' : '当前离线，请联网后重试。';
@@ -351,6 +379,6 @@ supplementForm.onsubmit = async (event) => {
 };
 
 retry.onclick = load;
-school.onchange = changeSchool;
-campus.onchange = render;
+school.onchange = changeLocation;
+campus.onchange = changeLocation;
 load();

@@ -15,24 +15,34 @@ data class WechatConversationEvidence(
     val incompleteMessageTitles: Boolean,
     val summary: Boolean,
     val folded: Boolean,
+    val singleSenderFoldedLine: Boolean = false,
 )
 
 object WechatFoldedEvidenceEvaluator {
     private val policy = NotificationChannelPolicy()
     private val contacts = Regex("""[0-9０-９]+\s*(?:个|位)\s*(?:联系人|好友|会话|群聊)""")
+    private val foldedSenderLine = Regex("""^\[[0-9０-９]+条\]\s*[^:：\r\n]{1,40}[:：]\s*\S+""")
 
     fun capture(snapshot: NotificationSnapshot): WechatConversationEvidence? {
         if (snapshot.packageName != NotificationChannelPolicy.WECHAT_PACKAGE) return null
         val title = snapshot.title?.trim()
         val expandedTitle = snapshot.bigTitle?.trim()
-        val summary = snapshot.isGroupSummary || title.isNullOrBlank() || title == "微信" ||
+        val summary = snapshot.isGroupSummary || title.isNullOrBlank() ||
+            title == "微信" || title.equals("WeChat", ignoreCase = true) ||
             (!expandedTitle.isNullOrEmpty() && expandedTitle != title) ||
             listOfNotNull(title, snapshot.text, snapshot.expandedText, snapshot.bigTitle, snapshot.subText)
                 .any(contacts::containsMatchIn)
+        val textTrimmed = snapshot.text?.trim().orEmpty()
+        val expandedLines = snapshot.expandedText?.lineSequence()
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.toList()
+            .orEmpty()
+        val singleSenderFoldedLine = foldedSenderLine.containsMatchIn(textTrimmed) && expandedLines.size <= 1
         return WechatConversationEvidence(
             title, snapshot.conversationTitle?.trim(), snapshot.isGroupConversation, snapshot.groupKey,
             snapshot.messagingConversationTitles.map { it.trim() }.toSet(), snapshot.incompleteMessageTitles,
-            summary, policy.isFolded(snapshot),
+            summary, policy.isFolded(snapshot), singleSenderFoldedLine,
         )
     }
 
@@ -46,6 +56,12 @@ object WechatFoldedEvidenceEvaluator {
         }
         if (!evidence.incompleteMessageTitles && evidence.messageTitles == setOf(evidence.title)) {
             return FoldedOwnershipResult.SingleGroupConfirmed("各消息会话标题一致")
+        }
+        if (evidence.conversationTitle == null && evidence.isGroupConversation == null &&
+            evidence.messageTitles.isEmpty() && !evidence.incompleteMessageTitles &&
+            evidence.singleSenderFoldedLine
+        ) {
+            return FoldedOwnershipResult.SingleGroupConfirmed("微信单群折叠格式一致")
         }
         return FoldedOwnershipResult.Preserved("缺少单群结构证据")
     }

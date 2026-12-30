@@ -13,12 +13,12 @@ def sample():
 
 
 class PublicationTest(test_auth.ServiceFixture):
-    def test_private_submission_restores_on_other_device(self):
+    def test_published_submission_restores_on_other_device(self):
         alice = self.login("alice@example.org")["token"]
         bob = self.login("bob@example.org")["token"]
         self.post("works/submit", status=401, content=sample())
         first = self.post("works/submit", alice, content=sample())
-        self.assertEqual("pending", first["status"])
+        self.assertEqual("published", first["status"])
         self.assertEqual(sample(), first["content"])
         self.assertEqual([], self.post("works/mine", bob)["works"])
         self.now += 61
@@ -35,23 +35,17 @@ class PublicationTest(test_auth.ServiceFixture):
         self.post("admin/works", admin, 403)
         self.server.admin_token = admin
         self.post("admin/works", alice, 403)
-        self.assertEqual([first], self.post("admin/works", admin)["works"])
-        self.post("admin/review", bob, 403, id=key, entryIds=entries, action="approve")
-        self.post("admin/review", admin, 400, id=key, entryIds=entries, action="return")
-        self.post("admin/review", admin, id=key, entryIds=entries, action="return", reason="请改名")
-        self.assertEqual("请改名", self.post("works/mine", alice)["works"][0]["reason"])
+        item = self.post("admin/works", admin)["works"][0]
+        self.assertEqual(key, item["id"])
+        self.assertFalse(item["authorBanned"])
+        self.assertEqual("", item["authorBanReason"])
+        self.post("admin/review", bob, 403, id=key, entryIds=entries, action="remove")
+        for action in ("return", "approve"):
+            result = self.post("admin/review", admin, 400, id=key, entryIds=entries, action=action, reason="请改名")
+            self.assertEqual({"error": "invalid_request"}, result)
         self.post("works/submit", bob, 404, id=key, content=sample())
-        fixed = dict(sample(), name="新午餐")
-        second = self.post("works/submit", alice, id=key, content=fixed)
-        self.post("admin/review", admin, 409, id=key, entryIds=entries, action="approve")
-        entries = second["entryIds"]
-        self.post("works/submit", alice, 409, id=key, content=fixed)
-        live = self.post("admin/review", admin, id=key, entryIds=entries, action="approve")
-        self.assertEqual(("published", 1, fixed), (live["status"], live["contentVersion"], live["content"]))
-        self.assertEqual(1, len(live["entryIds"]))
         removed = self.post("admin/review", admin, id=key, entryIds=entries, action="remove", reason="不再供应")
         self.assertEqual("removed", removed["status"])
-        self.post("admin/review", admin, 409, id=key, entryIds=entries, action="approve")
 
     def test_no_contacts_or_private_fields(self):
         token = self.login("a@example.org")["token"]
@@ -74,7 +68,7 @@ class PublicationTest(test_auth.ServiceFixture):
             open=["开团"], stop=["停接"], block=["加入了群聊", "退出了群聊"],
         )]
         submitted = self.post("works/submit", token, content=content)
-        self.assertEqual("pending", submitted["status"])
+        self.assertEqual("published", submitted["status"])
         self.assertEqual(content, submitted["content"])
 
     def test_real_contact_links_and_private_details_still_rejected(self):
@@ -101,7 +95,7 @@ class PublicationTest(test_auth.ServiceFixture):
             dict(referenceName="参考规则 1", block=["微信红包", "[微信红包]"])
         ]
         submitted = self.post("works/submit", token, content=content)
-        self.assertEqual("pending", submitted["status"])
+        self.assertEqual("published", submitted["status"])
         bad = sample()
         bad["merchants"][0]["groupTemplates"] = [
             dict(referenceName="参考规则 1", block=["加微信123"])
@@ -129,7 +123,6 @@ class PublicationTest(test_auth.ServiceFixture):
         first = self.post("works/submit", self.alice, content=self.content)
         self.key = first["id"]
         self.entries = first["entryIds"]
-        self.post("admin/review", self.admin, id=self.key, entryIds=self.entries, action="approve")
         return dict(id=self.key, baseVersion=1, entryIds=self.entries, content=self.content)
 
     def test_revision_history(self):
@@ -150,32 +143,19 @@ class PublicationTest(test_auth.ServiceFixture):
         self.content["merchants"][0]["ruleNote"] = "上午"
         self.post("works/submit", self.alice, 409, **request)
 
-    def test_pending_revision_isolated_until_approval(self):
+    def test_bulk_revision_publishes_immediately(self):
         request = self.published(10)
         for merchant in self.content["merchants"]:
             merchant["ruleNote"] = "周二开团"
         merchant["contacts"] = ["微信"]
         self.post("works/submit", self.alice, 400, **request)
         del merchant["contacts"]
-        pending = self.post("works/submit", self.alice, **request)
-        self.assertEqual(("pending", 1), (pending["status"], pending["contentVersion"]))
-        query = dict(id=self.key, contentVersion=1, entryIds=self.entries)
-        self.assertNotIn("ruleNote", self.post("catalog/select", **query)["content"]["merchants"][0])
-        review = dict(id=self.key, entryIds=self.entries, reviewToken=pending["reviewToken"])
-        self.post("admin/review", self.admin, action="return", reason="核实", **review)
-        self.now += 61
-        other = self.login("a@example.org")["token"]
-        self.assertEqual(1, self.post("catalog")["works"][0]["contentVersion"])
-        returned = self.post("works/mine", other)["works"][0]
-        self.assertEqual(("returned", "核实"), (returned["status"], returned["reason"]))
-        merchant["ruleNote"] = "周四开团"
-        fixed = self.post("works/submit", other, **request)
-        self.post("admin/review", self.admin, 409, action="approve", **review)
-        self.post("works/version", other, 404, id=self.key, version=2)
-        old = self.post("works/version", other, id=self.key, version=1)
+        live = self.post("works/submit", self.alice, **request)
+        self.assertEqual(("published", 2), (live["status"], live["contentVersion"]))
+        query = dict(id=self.key, contentVersion=2, entryIds=self.entries)
+        self.assertEqual("周二开团", self.post("catalog/select", **query)["content"]["merchants"][0]["ruleNote"])
+        old = self.post("works/version", self.alice, id=self.key, version=1)
         self.assertNotIn("ruleNote", old["content"]["merchants"][0])
-        review["reviewToken"] = fixed["reviewToken"]
-        live = self.post("admin/review", self.admin, action="approve", **review)
         self.assertEqual(2, self.post("catalog")["works"][0]["contentVersion"])
         self.assertEqual((2, self.content), (live["contentVersion"], live["content"]))
 
@@ -197,39 +177,30 @@ class PublicationTest(test_auth.ServiceFixture):
         self.assertEqual(1, unchanged["contentVersion"])
         self.assertEqual(20, unchanged["content"]["senderAppVersion"]["code"])
 
-    def test_mixed_revision_needs_each_contact_review_and_stays_private(self):
+    def test_contact_revision_publishes_with_private_refs(self):
         request = self.published(2)
         shop = self.content["merchants"][0]
         shop["ruleNote"] = "周三"
         shop["contacts"] = [dict(wechatId="owner_1", joinInstructions="请报学校"), dict(phone="13800000000")]
-        pending = self.post("works/submit", self.alice, **request)
-        self.assertEqual("pending", pending["status"])
-        self.assertNotIn("contactReview", pending)
-        self.assertEqual(1, self.post("catalog")["works"][0]["contentVersion"])
+        published = self.post("works/submit", self.alice, **request)
+        self.assertEqual("published", published["status"])
+        self.assertNotIn("contactReview", published)
+        self.assertEqual(2, self.post("catalog")["works"][0]["contentVersion"])
         review = self.post("admin/works", self.admin)["works"][0]["contactReview"]
         self.assertEqual([0, 1], [item["index"] for item in review])
-        args = dict(id=self.key, entryIds=self.entries, reviewToken=pending["reviewToken"])
-        self.post("admin/review", self.admin, 400, action="approve", reviewedContacts=review[:1], **args)
-        self.post("admin/review", self.admin, action="return", reason="核对电话", **args)
-        self.assertEqual("核对电话", self.post("works/mine", self.alice)["works"][0]["reason"])
-        shop["contacts"][1]["phone"] = "138-0000-0000"
-        fixed = self.post("works/submit", self.alice, **request)
-        self.assertEqual(review, self.post("admin/works", self.admin)["works"][0]["contactReview"])
-        args["reviewToken"] = fixed["reviewToken"]
-        self.post("admin/review", self.admin, action="approve", reviewedContacts=review, **args)
         overview = self.post("catalog")["works"][0]
         self.assertEqual(1, overview["contactMerchantCount"])
         self.assertTrue(overview["merchants"][0]["hasContacts"])
         self.assertFalse(overview["merchants"][1].get("hasContacts"))
         selected = self.post("catalog/select", id=self.key, contentVersion=2, entryIds=self.entries)
-        for private in ("owner_1", "请报学校", "138-0000", "contacts", "refs"):
+        for private in ("owner_1", "请报学校", "1380000", "contacts", "refs"):
             self.assertNotIn(private, str([overview, selected]))
         request["baseVersion"] = 2
         shop["ruleNote"] = "周五"
         self.assertEqual("published", self.post("works/submit", self.alice, **request)["status"])
         request["baseVersion"] = 3
         shop["contacts"][0]["joinInstructions"] = "请报校区"
-        self.assertEqual("pending", self.post("works/submit", self.alice, **request)["status"])
+        self.assertEqual("published", self.post("works/submit", self.alice, **request)["status"])
         old = self.post("works/version", self.alice, id=self.key, version=2)
         self.assertEqual("请报学校", old["content"]["merchants"][0]["contacts"][0]["joinInstructions"])
 
@@ -257,9 +228,6 @@ class PublicationTest(test_auth.ServiceFixture):
         self.assertEqual(first["contactReview"][0]["refs"], second["contactReview"][0]["refs"])
         self.assertEqual(first["contactReview"][1]["refs"], second["contactReview"][1]["refs"])
         self.assertEqual(["phone"], list(first["contactReview"][1]["refs"]))
-        for item in (first, second):
-            self.post("admin/review", "admin", id=item["id"], entryIds=item["entryIds"],
-                      action="approve", reviewedContacts=item["contactReview"], reviewToken=item["reviewToken"])
         # Ordinary rule revision on first work preserves contact linkage in release v2.
         v2 = dict(first["content"])
         v2["merchants"] = [dict(first["content"]["merchants"][0], ruleNote="周五开团")]
@@ -287,7 +255,7 @@ class PublicationTest(test_auth.ServiceFixture):
                                                        entryIds=first["entryIds"])))
 
 
-    def test_disguised_text_rejected_with_valid_contacts_and_contact_removal_requires_review(self):
+    def test_disguised_text_rejected_with_valid_contacts_and_contact_removal_publishes(self):
         request = self.published(2)
         shop = self.content["merchants"][0]
         shop["contacts"] = [dict(wechatId="owner_valid", joinInstructions="请报学校")]
@@ -295,16 +263,12 @@ class PublicationTest(test_auth.ServiceFixture):
             bad = dict(shop, **{field: value})
             bad_content = dict(self.content, merchants=[bad, self.content["merchants"][1]])
             self.post("works/submit", self.alice, 400, **dict(request, content=bad_content))
-        pending = self.post("works/submit", self.alice, **request)
-        self.assertEqual("pending", pending["status"])
-        review = self.post("admin/works", self.admin)["works"][0]["contactReview"]
-        self.post("admin/review", self.admin, id=self.key, entryIds=self.entries,
-                  action="approve", reviewedContacts=review, reviewToken=pending["reviewToken"])
-        # Removing the contact from a published merchant still requires review.
+        published = self.post("works/submit", self.alice, **request)
+        self.assertEqual("published", published["status"])
         request["baseVersion"] = 2
         shop["contacts"] = []
         removed = self.post("works/submit", self.alice, **request)
-        self.assertEqual("pending", removed["status"])
+        self.assertEqual("published", removed["status"])
 
     def test_selective_multi_work_rule_sync_preserves_unselected_work_and_keywords(self):
         alice = self.login("sync-author@example.org")["token"]
@@ -325,8 +289,7 @@ class PublicationTest(test_auth.ServiceFixture):
                 ],
             )
             first = self.post("works/submit", alice, content=content)
-            live = self.post("admin/review", "admin", id=first["id"], entryIds=first["entryIds"], action="approve")
-            works.append(live)
+            works.append(first)
 
         # Sync ONLY cutoff time (660 -> 630) to work 0 and work 1; leave block keywords empty and work 2 untouched.
         for target in works[:2]:
@@ -412,8 +375,7 @@ class MixedListContentTest(test_auth.ServiceFixture):
     def publish(self, **changes):
         content = dict(sample(), **changes)
         work = self.post("works/submit", self.author, content=content)
-        return self.post("admin/review", "admin", id=work["id"], entryIds=work["entryIds"],
-                         action="approve")
+        return work
 
     def test_revision_integrity(self):
         first = dict(id="item1", kind="ITEM", name="豆花", reason="少糖")

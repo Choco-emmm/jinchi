@@ -1,5 +1,6 @@
 """Campus list API. Run behind an HTTPS reverse proxy on the same host."""
 import publication
+import work_reports
 import catalog
 import private_shares
 import share_overview
@@ -40,7 +41,8 @@ def token_hash(token):
 
 
 class Request:
-    def __init__(self, server, db, token):
+    def __init__(self, server, db, token, client_ip=""):
+        self.client_ip = client_ip
         self.server = server
         self.db = db
         self.has_token = bool(token)
@@ -103,13 +105,26 @@ class Request:
                             (token_hash(token), author["id"], self.now + 30 * 86400))
             return dict(author, token=token)
 
+        if route == "work-reports/submit":
+            return work_reports.submit(self.db, data, self.now, self.client_ip)
         if route.startswith("admin/"):
             if not self.server.admin_token or not hmac.compare_digest(
                 self.token, token_hash(self.server.admin_token)
             ):
                 raise ApiError(403, "admin_required")
+            if route in ("admin/authors/ban", "admin/authors/unban"):
+                return publication.set_ban(self.db, data, self.now, route == "admin/authors/ban")
+            if route == "admin/authors/bans":
+                return publication.bans(self.db)
+            if route == "admin/work-reports":
+                return work_reports.list_admin(self.db, data)
+            if route == "admin/work-reports/handle":
+                return work_reports.handle(self.db, data, self.now)
             if route == "admin/works":
-                rows = self.db.execute("SELECT * FROM works ORDER BY updated DESC")
+                rows = self.db.execute("""
+                    SELECT w.*, b.reason AS ban_reason FROM works w
+                    LEFT JOIN author_bans b ON w.author_id=b.author_id ORDER BY w.updated DESC, w.rowid DESC
+                """)
                 return {"works": [publication.work(row, admin=True, db=self.db) for row in rows]}
             if route == "admin/location-suggestions":
                 return locations.admin_list(self.db, data)
@@ -261,7 +276,7 @@ class Handler(BaseHTTPRequestHandler):
                 db.execute("BEGIN IMMEDIATE")
                 if self.path == "/v1/shares/private":
                     private_shares.cleanup(db, int(self.server.clock()))
-                request = Request(self.server, db, token)
+                request = Request(self.server, db, token, self.client_address[0])
                 body = request.dispatch(self.path[4:], data)
             for to, subject, content in request.outbox:
                 try:
@@ -310,8 +325,12 @@ def make_server(database, send_code, clock=time.time, port=8787, host="127.0.0.1
         db.executescript(
             SCHEMA + publication.SCHEMA + import_counts.SCHEMA + reports.SCHEMA
             + restrictions.SCHEMA + catalog.SCHEMA + feedback.SCHEMA + private_shares.SCHEMA + share_reports.SCHEMA
-            + locations.SCHEMA
+            + locations.SCHEMA + work_reports.SCHEMA
         )
+        db.row_factory = sqlite3.Row
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            publication.migrate_pending(db, int(clock()))
     server = _CampusHTTPServer((host, port), Handler)
     server.database = database
     server.download_stats_path = download_stats_path

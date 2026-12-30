@@ -2204,7 +2204,7 @@ class NotificationOrchestratorTest {
         val port = FakeDismissPort()
         val orch = buildOrchestrator(port)
 
-        orch.handle(snap(title = "甜品福利群", text = "[3条] 阿莉：这个多少钱", id = 50))
+        orch.handle(snap(title = "甜品福利群", text = "[3条]2个联系人发来3条消息", id = 50))
 
         assertThat(port.requests).isEmpty()
     }

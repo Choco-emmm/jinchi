@@ -18,16 +18,8 @@ class AdminUi(CatalogTest):
     def publish_contacts(self, token=None, **changes):
         content = dict(sample(), **changes)
         work = self.post("works/submit", token or self.author, content=content)
-        admin_work = next(w for w in self.post("admin/works", "admin")["works"] if w["id"] == work["id"])
-        return self.post(
-            "admin/review",
-            "admin",
-            id=work["id"],
-            entryIds=work["entryIds"],
-            reviewToken=admin_work["reviewToken"],
-            action="approve",
-            reviewedContacts=admin_work.get("contactReview", []),
-        )
+        self.assertEqual("published", work["status"])
+        return work
 
     def open_admin(self, page, origin):
         assets = (
@@ -74,19 +66,14 @@ class AdminUi(CatalogTest):
             browser.close()
 
     def test_token_gate_local_storage_and_protected_review_flow(self):
-        # Pending work with a contact to exercise contact confirmation.
-        pending_with_contacts = self.post("works/submit", self.author, content=dict(
-            sample(),
-            name="待审联系方式食单",
+        self.publish_contacts(
+            name="联系方式食单",
             merchants=[dict(
                 name="老张轻食",
                 supplyMode="CAMPUS_GROUP_MEAL",
                 contacts=[dict(wechatId="wx_admin_secret", joinInstructions="备注东区")],
             )],
-        ))
-        pending_without_contacts = self.post("works/submit", self.author, content=dict(
-            sample(), name="待退回空白说明食单",
-        ))
+        )
         published = self.publish_contacts(
             name="已公开举报对象",
             merchants=[dict(
@@ -114,7 +101,7 @@ class AdminUi(CatalogTest):
             # Gate is shown and no data is loaded without a token.
             expect(page.locator("#gate")).to_be_visible()
             expect(page.locator("#console")).to_be_hidden()
-            expect(page.locator("body")).not_to_contain_text("待审联系方式食单")
+            expect(page.locator("body")).not_to_contain_text("联系方式食单")
             assert page.evaluate("localStorage.getItem('jinchi.admin.token') === null")
             assert page.evaluate("sessionStorage.getItem('jinchi.admin.token') === null")
 
@@ -132,7 +119,7 @@ class AdminUi(CatalogTest):
             page.locator("#remember-token").check()
             page.locator("#gate-submit").click()
             expect(page.locator("#console")).to_be_visible()
-            expect(page.locator("#works-list")).to_contain_text("待审联系方式食单")
+            expect(page.locator("#works-list")).to_contain_text("联系方式食单")
             expect(page.locator("#gate")).to_be_hidden()
             assert page.locator("#admin-token").input_value() == ""
             assert "admin" not in page.evaluate("location.search + location.hash")
@@ -154,8 +141,8 @@ class AdminUi(CatalogTest):
             expect(page.locator("#install-btn")).to_be_hidden()
             assert page.evaluate("window.__installPrompted === true")
 
-            # On a narrow phone screen, pending cards are collapsed by default with a compact summary.
-            card = page.locator("article", has_text="待审联系方式食单")
+            # On a narrow phone screen, work cards are collapsed by default with a compact summary.
+            card = page.locator("article", has_text="联系方式食单")
             toggle = card.get_by_role("button", name="展开核对")
             expect(toggle).to_be_visible()
             expect(card.locator(".card-body")).to_be_hidden()
@@ -166,29 +153,14 @@ class AdminUi(CatalogTest):
             expect(card.locator(".card-toggle")).to_have_text("收起")
             expect(card).to_contain_text("wx_admin_secret")
 
-            # Review pending contacts work: approve requires explicit contact confirmation.
-            approve = card.get_by_role("button", name="通过并发布")
-            expect(approve).to_be_disabled()
-            card.locator("input[data-role=work-contact-confirm]").check()
-            expect(approve).to_be_enabled()
-            approve.click()
-            expect(page.locator("#global-message")).to_contain_text("已通过《待审联系方式食单》")
-            card = page.locator("article", has_text="待审联系方式食单")
+            expect(page).to_have_title("管理台 · 今吃")
+            expect(page.locator("#console h1")).to_have_text("管理台")
+            expect(page.locator("#tab-works")).to_contain_text("食单管理")
+            expect(page.locator("#works-list h2")).to_have_text(["已公开举报对象", "联系方式食单"])
             expect(card).to_contain_text("已发布")
-            expect(card.get_by_role("button", name="通过并发布")).to_have_count(0)
-            assert any(w["id"] == pending_with_contacts["id"] and w["status"] == "published"
-                       for w in self.post("admin/works", "admin")["works"])
-
-            # Return requires a reason; after filling it succeeds.
-            card = page.locator("article", has_text="待退回空白说明食单")
-            card.get_by_role("button", name="展开核对").click()
-            card.get_by_role("button", name="退回修改").click()
-            expect(card.locator(".error")).to_contain_text("必须填写处理原因")
-            card.locator("textarea[data-role=work-reason]").fill("简介缺少有效说明")
-            card.get_by_role("button", name="退回修改").click()
-            expect(page.locator("#global-message")).to_contain_text("已退回《待退回空白说明食单》")
-            returned = next(w for w in self.post("admin/works", "admin")["works"] if w["id"] == pending_without_contacts["id"])
-            self.assertEqual(("returned", "简介缺少有效说明"), (returned["status"], returned["reason"]))
+            for label in ("通过并发布", "退回修改"):
+                expect(page.get_by_role("button", name=label, include_hidden=True)).to_have_count(0)
+            expect(page.locator("[data-role=work-contact-confirm], [data-role=work-next]")).to_have_count(0)
 
             # Report review: require reason/nextStep; request supplement then verify with selected ref.
             page.locator("#tab-reports").click()
@@ -296,16 +268,90 @@ class AdminUi(CatalogTest):
             # Desktop keeps cards expanded and hides the phone-only collapse control.
             expect(card.locator(".card-body")).to_be_visible()
             expect(card.locator(".card-toggle")).to_be_hidden()
-            card.get_by_role("button", name="确认下架并停止公开").click()
+            card.get_by_role("button", name="下架", exact=True).click()
             expect(card.locator(".error")).to_contain_text("必须填写处理原因")
             card.locator("textarea[data-role=work-reason]").fill("商家申请下架")
-            card.get_by_role("button", name="确认下架并停止公开").click()
+            card.get_by_role("button", name="下架", exact=True).click()
             expect(page.locator("#global-message")).to_contain_text("已下架《待下架作品》")
             row = next(w for w in self.post("admin/works", "admin")["works"] if w["id"] == work["id"])
             self.assertEqual(("removed", "商家申请下架"), (row["status"], row["reason"]))
+            card.get_by_role("button", name="恢复上架").click()
+            expect(card.locator(".status")).to_have_text("已发布")
+            row = next(w for w in self.post("admin/works", "admin")["works"] if w["id"] == work["id"])
+            self.assertEqual(("published", ""), (row["status"], row["reason"]))
             # Page source/scripts never contain the admin token.
             for name in ("index.html", "main.js", "style.css", "manifest.webmanifest", "sw.js"):
                 self.assertNotIn("CAMPUS_ADMIN_TOKEN=", (root / "admin" / name).read_text(encoding="utf-8"))
+            browser.close()
+
+    def login_admin(self, browser):
+        page = browser.new_page()
+        self.open_admin(page, "http://127.0.0.1:%d/" % self.server.server_port)
+        page.locator("#admin-token").fill("admin")
+        page.locator("#gate-submit").click()
+        expect(page.locator("#console")).to_be_visible()
+        return page
+
+    def test_author_ban_with_and_without_takedown(self):
+        self.publish_contacts(name="早餐推荐")
+        self.publish_contacts(name="午餐推荐")
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
+            page = self.login_admin(browser)
+            card = page.locator("#works-list article", has_text="早餐推荐")
+            bans = page.locator("#bans-list")
+            page.locator("summary", has_text="已封禁作者").click()
+            card.get_by_role("button", name="封禁作者").click()
+            expect(card.locator(".error")).to_contain_text("必须填写处理原因")
+            for remove in (False, True):
+                card.locator("[data-role=ban-reason]").fill("反复发布广告")
+                card.get_by_label("同时下架该作者所有已发布食单").set_checked(remove)
+                card.get_by_role("button", name="封禁作者").click()
+                expect(bans).to_contain_text("反复发布广告")
+                expect(bans).to_contain_text("已发布 0 · 已下架 2" if remove else "已发布 2 · 已下架 0")
+                ban, = self.post("admin/authors/bans", "admin")["bans"]
+                for field in ("nickname", "authorId"):
+                    expect(bans).to_contain_text(ban[field])
+                expect(card).to_contain_text(ban["authorId"])
+                expect(card).to_contain_text("作者已封禁")
+                expect(card).to_contain_text("反复发布广告")
+                (bans if remove else card).get_by_role("button", name="解除封禁").click()
+                expect(bans).to_contain_text("暂无已封禁作者")
+                works = self.post("admin/works", "admin")["works"]
+                self.assertEqual(["removed" if remove else "published"] * 2, [w["status"] for w in works])
+                self.assertFalse(any(w["authorBanned"] for w in works))
+            browser.close()
+
+    def test_anonymous_work_reports_dismiss_and_takedown(self):
+        work = self.publish_contacts(name="被举报食单")
+        for code in ("spam", "irrelevant", "inappropriate_media", "other"):
+            result = self.post("work-reports/submit", workId=work["id"], reasonCode=code,
+                               installation=code, note="广告说明" if code == "spam" else "")
+            self.assertEqual("pending", result["status"])
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
+            page = self.login_admin(browser)
+            page.locator("summary", has_text="违规举报").click()
+            queue = page.locator("#violations-list")
+            for text in ("被举报食单", "已发布", "垃圾广告", "内容无关", "违规图文", "其他", "广告说明"):
+                expect(queue).to_contain_text(text)
+            queue.locator("article", has_text="内容无关").get_by_role("button", name="忽略举报").click()
+            expect(queue.locator("article")).to_have_count(3)
+            expect(queue).not_to_contain_text("内容无关")
+            self.assertEqual("published", self.post("admin/works", "admin")["works"][0]["status"])
+            queue.locator("article", has_text="垃圾广告").get_by_role("button", name="下架该食单").click()
+            expect(queue).to_contain_text("暂无待处理的违规举报")
+            row = self.post("admin/works", "admin")["works"][0]
+            self.assertEqual(("removed", "垃圾广告"), (row["status"], row["reason"]))
+            import http.client
+            conn = http.client.HTTPConnection(*self.server.server_address, timeout=5)
+            try:
+                conn.request("POST", "/v1/admin/work-reports", json.dumps({"status": "all"}),
+                             {"Content-Type": "application/json", "Authorization": "Bearer admin"})
+                reports = json.load(conn.getresponse())["reports"]
+            finally:
+                conn.close()
+            self.assertCountEqual(["dismiss"] + ["takedown"] * 3, [r["handleAction"] for r in reports])
             browser.close()
 
     def test_download_stats_tab_renders_per_version_website_and_app_counts(self):
@@ -375,7 +421,7 @@ class AdminUi(CatalogTest):
     def test_pwa_manifest_icons_and_service_worker_boundary(self):
         admin = root / "admin"
         manifest = json.loads((admin / "manifest.webmanifest").read_text(encoding="utf-8"))
-        self.assertEqual("今吃审核台", manifest["name"])
+        self.assertEqual("今吃管理台", manifest["name"])
         self.assertEqual("standalone", manifest["display"])
         self.assertEqual("./index.html", manifest["start_url"])
         self.assertEqual("./", manifest["scope"])

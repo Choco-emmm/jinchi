@@ -18,12 +18,7 @@ class FeedbackTest(ServiceFixture):
         if merchants is not None:
             content["merchants"] = merchants
         submitted = self.post("works/submit", token, content=content)
-        admin_work = next(w for w in self.post("admin/works", self.admin)["works"] if w["id"] == submitted["id"])
-        return self.post(
-            "admin/review", self.admin, id=submitted["id"], entryIds=submitted["entryIds"],
-            action="approve", reviewedContacts=admin_work.get("contactReview", []),
-            reviewToken=admin_work["reviewToken"],
-        )
+        return submitted
 
     def submit(self, work, message="截单时间应为 20:30，不是 19:30", **extra):
         payload = dict(workId=work["id"], entryId=work["entryIds"][0], kind="correction", message=message)
@@ -76,8 +71,9 @@ class FeedbackTest(ServiceFixture):
         # Unknown, unpublished, and entry-mismatched targets are rejected.
         self.post("feedback/submit", status=404, workId="missing", entryId="x", message="你好")
         self.post("feedback/submit", status=404, workId=alice_work["id"], entryId="missing", message="你好")
-        pending = self.post("works/submit", self.alice, **dict(content=sample()))
-        self.post("feedback/submit", status=404, workId=pending["id"], entryId=pending["entryIds"][0], message="你好")
+        hidden = self.publish(self.alice)
+        self.post("works/takedown", self.alice, id=hidden["id"])
+        self.post("feedback/submit", status=404, workId=hidden["id"], entryId=hidden["entryIds"][0], message="你好")
         self.post("feedback/submit", status=400, workId=alice_work["id"], entryId=alice_work["entryIds"][0], message="  ")
         self.post("feedback/submit", status=400, workId=alice_work["id"], entryId=alice_work["entryIds"][0], message="x", kind="report")
         self.post("feedback/submit", status=400, workId=alice_work["id"], entryId=alice_work["entryIds"][0], message="x" * 501)

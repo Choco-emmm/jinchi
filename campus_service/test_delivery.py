@@ -15,12 +15,7 @@ class DeliveryTest(ServiceFixture):
 
     def publish(self, token, content):
         submitted = self.post("works/submit", token, content=content)
-        admin_work = next(w for w in self.post("admin/works", "admin")["works"] if w["id"] == submitted["id"])
-        return self.post(
-            "admin/review", "admin", id=submitted["id"], entryIds=submitted["entryIds"],
-            action="approve", reviewedContacts=admin_work.get("contactReview", []),
-            reviewToken=admin_work["reviewToken"],
-        )
+        return submitted
 
     def content(self, name="北区合集", merchants=None, author="小林"):
         value = sample()
@@ -146,10 +141,6 @@ class DeliveryTest(ServiceFixture):
         def revise(base, merchant):
             self.post("works/submit", self.alice, id=work["id"], baseVersion=base,
                       entryIds=[entry], content=self.content(merchants=[merchant]))
-            review = next(w for w in self.post("admin/works", "admin")["works"] if w["id"] == work["id"])
-            if review["status"] == "pending":
-                self.post("admin/review", "admin", id=work["id"], entryIds=[entry], action="approve",
-                          reviewToken=review["reviewToken"], reviewedContacts=review.get("contactReview", []))
             return self.preview(work, version=base + 1)
 
         updated = revise(1, dict(shop, bookingWindowRules=[dict(id="r0", slot="LUNCH", cutoffMinuteOfDay=600)]))
@@ -459,13 +450,7 @@ class DeliveryTest(ServiceFixture):
             entryIds=[original["entryIds"][0]],
             content=dict(original["content"], merchants=rewritten_merchants),
         )
-        self.assertEqual("pending", rewritten["status"])
-        admin_work = next(w for w in self.post("admin/works", "admin")["works"] if w["id"] == original["id"])
-        self.post(
-            "admin/review", "admin", id=original["id"], entryIds=[original["entryIds"][0]],
-            action="approve", reviewToken=admin_work["reviewToken"],
-            reviewedContacts=admin_work.get("contactReview", []),
-        )
+        self.assertEqual("published", rewritten["status"])
         v2_preview = self.preview(original, [original["entryIds"][0]], version=2)
         v2_delivered = self.deliver(original, v2_preview, version=2)
         self.assertNotIn("wechatId", v2_delivered["content"]["merchants"][0]["contacts"][0])

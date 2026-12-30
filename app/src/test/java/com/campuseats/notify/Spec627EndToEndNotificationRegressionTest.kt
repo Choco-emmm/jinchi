@@ -374,7 +374,7 @@ class Spec627EndToEndNotificationRegressionTest {
         send(direct)
         assertThat(reminders.notified.single().id).startsWith("mention-")
         assertThat(dismissals.cancelled.last()).isEqualTo(direct.key)
-        assertThat(confirmed()).hasSize(4)
+        assertThat(confirmed()).hasSize(5)
     }
 
     @Test
@@ -436,17 +436,19 @@ class Spec627EndToEndNotificationRegressionTest {
         val other = bind("甜品群")
         val single = message("面包群", "[20条]店主: 今天休息")
             .copy(isGroupConversation = true, conversationTitle = "面包群")
+        val realWechat = message("面包群", "[18条]店主: 今天休息")
         send(single)
+        send(realWechat)
         send(message("面包群", "[20条]"))
-        send(message("面包群", "[20条]店主: 今天休息"))
+        send(message("面包群", "[20条]店主: 今天休息").copy(expandedText = "小王：你好\n面包群：今天休息"))
         send(message("面包群", "[20条]消息").copy(messagingConversationTitles = listOf("面包群", "甜品群")))
         send(message("面包群", "[20条]两个会话").copy(isGroupSummary = true))
         // 正常绑定入口拒绝同名群，通过旧库行重现历史歧义。
         val dao = db.watchSourceDao()
         dao.upsert(requireNotNull(dao.get(other.id)).copy(sourceName = source.sourceName))
         send("面包群", "店主: 群公告")
-        assertThat(dismissals.cancelled).containsExactly(single.key)
-        assertThat(confirmed()).hasSize(1)
+        assertThat(dismissals.cancelled).containsExactly(single.key, realWechat.key)
+        assertThat(confirmed()).hasSize(2)
     }
 
     @Test

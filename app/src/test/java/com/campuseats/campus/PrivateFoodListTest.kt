@@ -5,6 +5,8 @@ import com.campuseats.storage.backup.CampusListDraftStore
 import com.campuseats.storage.backup.ListRecommendation
 import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.storage.backup.backupJson
+import com.campuseats.ui.lists.createPrivate
+import com.campuseats.ui.lists.newPrivateDraft
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
@@ -16,6 +18,36 @@ class PrivateFoodListTest {
     @get:Rule val temp = TemporaryFolder()
     private fun store() = CampusListDraftStore(temp.root)
     private val shop = RulePackMerchant("老张轻食", "CAMPUS_GROUP_MEAL")
+
+    @Test fun newDraftScopesFollowPlazaOnlyAtCreation() = runBlocking<Unit> {
+        val blank = newPrivateDraft("空白", location = SavedHomeLocation.Unset)
+        assertThat(blank.school).isEmpty()
+        assertThat(blank.campus).isEmpty()
+        val campus = SavedHomeLocation.Campus(SelectedCampus("中山大学", "南校园"))
+        val school = SavedHomeLocation.Campus(SelectedCampus("中山大学", null))
+        val region = SavedHomeLocation.Region(REGION_GZ_UNIVERSITY_TOWN)
+        for (location in listOf(campus, school, region, SavedHomeLocation.Anywhere, SavedHomeLocation.Unset)) {
+            val created = store().createPrivate("清单", 100L, owner = null, location = location)
+            val saved = store().list().single { it.id == created.id }
+            assertThat(saved.isPrivateList).isTrue()
+            when (location) {
+                is SavedHomeLocation.Campus -> {
+                    assertThat(saved.school).isEqualTo(location.selection.school)
+                    assertThat(saved.campus).isEqualTo(location.selection.campus.orEmpty())
+                }
+                is SavedHomeLocation.Region -> {
+                    assertThat(saved.scopeKind).isEqualTo(SCOPE_REGION)
+                    assertThat(saved.region).isEqualTo(location.region)
+                }
+                SavedHomeLocation.Anywhere -> assertThat(saved.scopeKind).isEqualTo(SCOPE_ANYWHERE)
+                SavedHomeLocation.Unset -> {
+                    assertThat(saved.school).isEmpty()
+                    assertThat(saved.campus).isEmpty()
+                    assertThat(saved.scopeKind).isEqualTo(blank.scopeKind)
+                }
+            }
+        }
+    }
 
     @Test fun offlineNameOnlyCreationAndRename() = runBlocking<Unit> {
         val s = store()

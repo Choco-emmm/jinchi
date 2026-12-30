@@ -464,6 +464,40 @@ class GroupBuyOrderRepositoryTest {
         assertThat(saved.pickupPointId).isEqualTo("pp-1")
     }
 
+    private fun shipmentOrder(shipDay: Long, receivedQuantity: Int = 0) = GroupBuyOrder(
+        id = "order",
+        activityId = "activity",
+        items = listOf(GroupBuyOrderItem("吐司", quantity = 2, receivedQuantity = receivedQuantity)),
+        totalPaidCents = null,
+        totalManuallyOverridden = false,
+        shipDateEpochDay = shipDay,
+        courier = null,
+        origin = null,
+        createdAtEpochMillis = 0L,
+        updatedAtEpochMillis = 0L,
+    )
+
+    @Test
+    fun fulfillmentState_futureShipmentWithEta_waitsForShipment() {
+        val order = shipmentOrder(20_001L).copy(etaStartEpochDay = 20_003L)
+        assertThat(order.fulfillmentState(emptySet(), 20_000L)).isEqualTo(OrderFulfillmentState.PENDING_SHIPMENT)
+        assertThat(order.nextActionLabel(emptySet(), 20_000L)).isEqualTo("等待发货")
+    }
+
+    @Test
+    fun fulfillmentState_onShipDay_isInTransit() {
+        val order = shipmentOrder(20_000L)
+        assertThat(order.fulfillmentState(emptySet(), 20_000L)).isEqualTo(OrderFulfillmentState.IN_TRANSIT)
+        assertThat(order.nextActionLabel(emptySet(), 20_000L)).isEqualTo("等待收货")
+    }
+
+    @Test
+    fun fulfillmentState_partialReceiptOverridesFutureShipDay() {
+        val order = shipmentOrder(20_001L, receivedQuantity = 1)
+        assertThat(order.partiallyReceived).isTrue()
+        assertThat(order.fulfillmentState(emptySet(), 20_000L)).isEqualTo(OrderFulfillmentState.IN_TRANSIT)
+    }
+
     @Test
     fun fulfillmentState_derivedFromRealEvidenceWithoutForwardJump() = runTest {
         val target = activity()

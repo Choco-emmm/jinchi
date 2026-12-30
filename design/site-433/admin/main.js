@@ -3,7 +3,6 @@
 
   const TOKEN_KEY = 'jinchi.admin.token';
   const STATUS_LABELS = {
-    pending: '待审核',
     returned: '已退回',
     published: '已发布',
     removed: '已下架',
@@ -193,12 +192,12 @@
 
   function describeError(error) {
     if (!error) return '操作失败，请稍后重试。';
-    if (error.network) return '无法连接审核服务，请检查网络后重试。';
+    if (error.network) return '无法连接管理服务，请检查网络后重试。';
     if (error.status === 403) return '管理员令牌无效，或云服务器尚未配置 CAMPUS_ADMIN_TOKEN。';
     if (error.status === 409) return '数据已变化或版本已过期，请刷新后重新核对。';
     if (error.status === 404) return '目标不存在或已下架，请刷新列表。';
     if (error.status === 400) return '提交内容不完整或不符合要求，请检查原因、后续建议和勾选项。';
-    if (error.status === 503) return '审核服务暂不可用，请稍后重试。';
+    if (error.status === 503) return '管理服务暂不可用，请稍后重试。';
     return '操作失败，请稍后重试。';
   }
 
@@ -223,6 +222,7 @@
   function setConsoleVisible(visible) {
     $('gate').hidden = visible;
     $('console').hidden = !visible;
+    if (!visible) renderGovernance([], []);
   }
 
   async function loadAll(successMessage) {
@@ -230,8 +230,10 @@
     state.loading = true;
     $('refresh-btn').disabled = true;
     try {
-      const [works, reports, restrictionsData, downloads] = await Promise.all([
+      const [works, bans, violations, reports, restrictionsData, downloads] = await Promise.all([
         adminPost('admin/works', {}, state.token),
+        adminPost('admin/authors/bans', {}, state.token),
+        adminPost('admin/work-reports', {}, state.token),
         adminPost('admin/reports', {}, state.token),
         adminPost('admin/contact-restrictions', {}, state.token),
         adminPost('admin/download-stats', {}, state.token),
@@ -241,7 +243,8 @@
       state.restrictions = Array.isArray(restrictionsData.restrictions) ? restrictionsData.restrictions : [];
       state.appeals = Array.isArray(restrictionsData.appeals) ? restrictionsData.appeals : [];
       state.downloads = downloads || null;
-      renderCounts();
+      renderGovernance(bans.bans, violations.reports);
+      renderCounts(violations.reports.length);
       renderWorks();
       renderReports();
       renderRestrictions();
@@ -278,8 +281,10 @@
     submit.textContent = '正在验证令牌…';
     showGateError('');
     try {
-      const [works, reports, restrictionsData, downloads] = await Promise.all([
+      const [works, bans, violations, reports, restrictionsData, downloads] = await Promise.all([
         adminPost('admin/works', {}, trimmed),
+        adminPost('admin/authors/bans', {}, trimmed),
+        adminPost('admin/work-reports', {}, trimmed),
         adminPost('admin/reports', {}, trimmed),
         adminPost('admin/contact-restrictions', {}, trimmed),
         adminPost('admin/download-stats', {}, trimmed),
@@ -297,7 +302,8 @@
       showGlobalMessage('');
       updateSessionNote();
       setConsoleVisible(true);
-      renderCounts();
+      renderGovernance(bans.bans, violations.reports);
+      renderCounts(violations.reports.length);
       renderWorks();
       renderReports();
       renderRestrictions();
@@ -308,12 +314,11 @@
       showGateError(describeError(error));
     } finally {
       submit.disabled = false;
-      submit.textContent = '验证并进入审核台';
+      submit.textContent = '验证并进入管理台';
     }
   }
 
-  function renderCounts() {
-    const pendingWorks = state.works.filter((work) => work.status === 'pending').length;
+  function renderCounts(violationCount) {
     const pendingReports = state.reports.filter((report) => report.status === 'submitted' || report.status === 'needs_supplement').length;
     const pendingAppeals = state.appeals.filter((appeal) => appeal.status === 'pending').length;
     const setCount = (id, tabId, count, label) => {
@@ -323,7 +328,7 @@
       node.hidden = !count;
       tab.title = count ? (label + ' ' + count + ' 项待处理') : (label + '，暂无待处理');
     };
-    setCount('works-count', 'tab-works', pendingWorks, '食单投稿');
+    setCount('works-count', 'tab-works', violationCount, '违规举报');
     setCount('reports-count', 'tab-reports', pendingReports, '商家举报');
     setCount('restrictions-count', 'tab-restrictions', pendingAppeals, '作者复核');
   }
@@ -467,17 +472,91 @@
     });
   }
 
+  function reasonField(parent, text, role) {
+    const label = make('label', '', text);
+    const input = make('textarea');
+    input.dataset.role = role;
+    input.maxLength = 500;
+    label.appendChild(input);
+    parent.appendChild(label);
+    return input;
+  }
+
+  function requireReason(card, input) {
+    if (input.value.trim()) return true;
+    card.querySelector('.error').textContent = '必须填写处理原因。';
+    input.focus();
+    return false;
+  }
+
+  async function govern(card, path, payload, message) {
+    if (state.busy || state.loading) return;
+    const errorNode = card.querySelector('.error');
+    errorNode.textContent = '';
+    setCardBusy(card, true);
+    try {
+      await adminPost(path, payload, state.token);
+      await loadAll(message);
+    } catch (error) {
+      if (error.status === 409) await loadAll('数据已变化，请重新核对。');
+      else errorNode.textContent = describeError(error);
+    } finally {
+      setCardBusy(card, false);
+    }
+  }
+
+  function unbanButton(card, authorId) {
+    return button('解除封禁', 'secondary', () =>
+      govern(card, 'admin/authors/unban', { authorId }, '已解除封禁，已下架食单不会自动恢复。'));
+  }
+
+  const VIOLATION_LABELS = {
+    spam: '垃圾广告', irrelevant: '内容无关', inappropriate_media: '违规图文', other: '其他',
+  };
+
+  function renderGovernance(bans, reports) {
+    const authors = $('bans-list');
+    const queue = $('violations-list');
+    $('bans-count').textContent = bans.length;
+    $('violations-count').textContent = reports.length;
+    authors.replaceChildren();
+    queue.replaceChildren();
+    if (!bans.length) authors.appendChild(make('p', 'empty', '暂无已封禁作者。'));
+    for (const ban of bans) {
+      const card = make('article');
+      card.append(make('h3', '', ban.nickname), row('作者 ID', ban.authorId), row('封禁原因', ban.reason),
+        make('p', 'meta', '已发布 ' + ban.publishedCount + ' · 已下架 ' + ban.removedCount),
+        unbanButton(card, ban.authorId), make('p', 'error'));
+      authors.appendChild(card);
+    }
+    if (!reports.length) queue.appendChild(make('p', 'empty', '暂无待处理的违规举报。'));
+    for (const report of reports) {
+      const card = make('article');
+      card.append(make('h3', '', report.workName), row('食单 ID', report.workId),
+        make('p', 'meta', [report.school, report.campus, report.authorNickname,
+          STATUS_LABELS[report.workStatus] || report.workStatus].filter(Boolean).join(' · ')),
+        row('举报原因', VIOLATION_LABELS[report.reasonCode] || report.reasonCode),
+        row('举报时间', formatTime(report.createdAt)));
+      if (report.note) card.appendChild(row('举报说明', report.note));
+      const reason = reasonField(card, '下架原因（选填，默认使用举报原因）', 'violation-reason');
+      const actions = make('div', 'actions');
+      const path = 'admin/work-reports/handle';
+      actions.append(
+        button('下架该食单', 'danger', () => govern(card, path,
+          { id: report.id, action: 'takedown', reason: reason.value.trim() }, '已下架食单并处理其所有待处理举报。')),
+        button('忽略举报', 'secondary', () => govern(card, path,
+          { id: report.id, action: 'dismiss' }, '已忽略该条举报。')),
+      );
+      card.append(actions, make('p', 'error'));
+      queue.appendChild(card);
+    }
+  }
+
   function renderWorks() {
     const list = $('works-list');
     list.replaceChildren();
     const filter = state.workFilter;
-    const filtered = state.works
-      .filter((work) => filter === 'all' || work.status === filter)
-      .slice()
-      .sort((a, b) => {
-        const pending = (x) => (x.status === 'pending' ? 0 : 1);
-        return pending(a) - pending(b) || (Number(b.updated) || 0) - (Number(a.updated) || 0);
-      });
+    const filtered = state.works.filter((work) => filter === 'all' || work.status === filter);
     if (!filtered.length) {
       list.appendChild(make('p', 'empty', '当前筛选下没有作品。'));
       return;
@@ -492,17 +571,14 @@
     const body = make('div', 'card-body');
     const merchants = Array.isArray(content.merchants) ? content.merchants : [];
     const entryIds = Array.isArray(work.entryIds) ? work.entryIds : [];
-    const reviewItems = Array.isArray(work.contactReview) ? work.contactReview : [];
     const contactCount = merchants.reduce((total, merchant) => total + (Array.isArray(merchant.contacts) ? merchant.contacts.length : 0), 0);
 
-    const subtitle = (work.status === 'pending' && Number(work.contentVersion) > 0)
-      ? '待审修订（当前公开第 ' + work.contentVersion + ' 版）'
-      : (STATUS_LABELS[work.status] || work.status);
+    const subtitle = STATUS_LABELS[work.status] || work.status;
     const badge = make('span', 'status ' + work.status, subtitle);
     const summary = [
       merchants.length + ' 家商家',
       contactCount + ' 条联系方式',
-      reviewItems.length ? reviewItems.length + ' 条引用待核对' : '无需核对引用',
+      work.authorBanned ? '作者已封禁' : '作者未封禁',
       formatTime(work.updated),
     ].join(' · ');
     card.appendChild(makeCardHead(make('h2', '', content.name || '未命名食单'), badge, summary, card));
@@ -515,7 +591,8 @@
       (work.importCount || 0) + ' 次导入',
       '更新 ' + formatTime(work.updated),
     ].join(' · ')));
-    body.appendChild(make('p', 'meta', '作品 ID：' + work.id + ' · 审核令牌版本：' + (work.reviewToken || '').slice(0, 10) + '…'));
+    body.append(row('作品 ID', work.id), row('作者 ID', work.authorId));
+    if (work.authorBanned) body.appendChild(row('封禁原因', work.authorBanReason));
     if (work.status === 'returned' || work.status === 'removed') {
       body.appendChild(make('p', 'notice', (work.status === 'returned' ? '退回原因：' : '下架原因：') + (work.reason || '无')));
     }
@@ -581,198 +658,38 @@
       body.appendChild(box);
     });
 
-    body.appendChild(make('h3', '', '联系方式引用核对（' + reviewItems.length + ' 条）'));
-    if (!reviewItems.length) {
-      body.appendChild(make('p', 'muted small', '本稿没有附带联系方式。'));
+    const box = make('div', 'action-box');
+    const version = Number(work.contentVersion ?? work.version);
+    const target = { id: work.id, entryIds };
+    const title = '《' + (content.name || '未命名食单') + '》';
+    if (version > 0 && work.status !== 'removed') {
+      const reason = reasonField(box, '下架原因（必填）', 'work-reason');
+      box.appendChild(button('下架', 'danger', () => {
+        if (!requireReason(card, reason)) return;
+        govern(card, 'admin/review', { ...target, action: 'remove', reason: reason.value.trim() },
+          '已下架' + title + '。');
+      }));
+    } else if (version > 0 && work.status === 'removed' && work.removed_by === 'admin_takedown') {
+      box.appendChild(button('恢复上架', '', () =>
+        govern(card, 'admin/review', { ...target, action: 'restore' }, '已恢复上架' + title + '。')));
+    }
+
+    if (work.authorBanned) {
+      box.appendChild(unbanButton(card, work.authorId));
     } else {
-      reviewItems.forEach((item, index) => {
-        const contactBox = make('div', 'contact');
-        contactBox.appendChild(make('strong', '', '核对项 ' + (index + 1) + ' · 联系人 ' + (Number(item.index) + 1) + ' · 条目 ' + (item.entryId || '')));
-        Object.entries(item.refs || {}).forEach(([field, ref]) => {
-          const line = make('div', 'detail-row');
-          line.appendChild(make('span', 'detail-label', (FIELD_LABELS[field] || field) + '引用：'));
-          const code = make('code', 'ref', shortRef(ref));
-          code.title = String(ref || '');
-          line.appendChild(code);
-          contactBox.appendChild(line);
-        });
-        body.appendChild(contactBox);
-      });
+      const reason = reasonField(box, '封禁作者原因（必填）', 'ban-reason');
+      const check = make('label', 'check');
+      const all = make('input');
+      all.type = 'checkbox';
+      check.append(all, '同时下架该作者所有已发布食单');
+      box.append(check, button('封禁作者', 'danger', () => {
+        if (!requireReason(card, reason)) return;
+        govern(card, 'admin/authors/ban', {
+          authorId: work.authorId, reason: reason.value.trim(), takedownPublished: all.checked,
+        }, all.checked ? '已封禁作者并下架其所有已发布食单。' : '已封禁作者。');
+      }));
     }
-
-    const status = work.status;
-    if (status === 'pending' || (status !== 'removed' && status !== 'pending')) {
-      const actionBox = make('div', 'action-box');
-      const errorNode = make('p', 'error');
-      errorNode.hidden = true;
-      const showError = (message) => { errorNode.textContent = message; errorNode.hidden = !message; };
-
-      let pendingReasonInput = null;
-      if (status === 'pending') {
-        let contactConfirmed = reviewItems.length === 0;
-        if (reviewItems.length) {
-          const confirmWrap = make('label', 'check');
-          const confirm = make('input');
-          confirm.type = 'checkbox';
-          confirm.dataset.role = 'work-contact-confirm';
-          confirm.addEventListener('change', () => {
-            contactConfirmed = confirm.checked;
-            approveBtn.disabled = !contactConfirmed && !state.busy;
-          });
-          confirmWrap.appendChild(confirm);
-          confirmWrap.appendChild(document.createTextNode(' 我已逐项核对以上 ' + reviewItems.length + ' 条联系方式及自由文本，确认没有不应公开的隐私或联系方式。'));
-          actionBox.appendChild(confirmWrap);
-        }
-
-        const grid = make('div', 'action-grid');
-        const reasonLabel = make('label', '', '处理原因（退回 / 下架必填，最多 500 字）');
-        const reasonInput = make('textarea');
-        reasonInput.dataset.role = 'work-reason';
-        reasonInput.maxLength = 500;
-        reasonLabel.appendChild(reasonInput);
-        pendingReasonInput = reasonInput;
-        grid.appendChild(reasonLabel);
-
-        const nextLabel = make('label', '', '给作者的修改建议（退回时建议填写）');
-        const nextInput = make('textarea');
-        nextInput.dataset.role = 'work-next';
-        nextInput.maxLength = 500;
-        nextLabel.appendChild(nextInput);
-        grid.appendChild(nextLabel);
-        actionBox.appendChild(grid);
-
-        const actions = make('div', 'actions');
-        const approveBtn = button('通过并发布', '', async () => {
-          if (state.busy) return;
-          if (!contactConfirmed) {
-            showError('请先勾选已逐项核对全部联系方式。');
-            return;
-          }
-          showError('');
-          setCardBusy(card, true);
-          try {
-            const result = await adminPost('admin/review', {
-              id: work.id,
-              entryIds: work.entryIds,
-              reviewToken: work.reviewToken,
-              action: 'approve',
-              reviewedContacts: reviewItems,
-            }, state.token);
-            await loadAll('已通过《' + (content.name || '未命名食单') + '》，当前发布第 ' + (result.contentVersion || '') + ' 版。');
-          } catch (error) {
-            showError(describeError(error));
-            if (error.status === 409) await loadAll('作品已变化，已刷新列表，请重新核对。');
-          } finally {
-            setCardBusy(card, false);
-          }
-        });
-        approveBtn.dataset.alwaysDisabled = reviewItems.length ? 'true' : 'false';
-        if (reviewItems.length) approveBtn.disabled = true;
-        actions.appendChild(approveBtn);
-
-        const returnBtn = button('退回修改', 'secondary', async () => {
-          if (state.busy) return;
-          const reason = reasonInput.value.trim();
-          if (!reason) {
-            showError('退回必须填写处理原因。');
-            reasonInput.focus();
-            return;
-          }
-          showError('');
-          setCardBusy(card, true);
-          try {
-            await adminPost('admin/review', {
-              id: work.id,
-              entryIds: work.entryIds,
-              reviewToken: work.reviewToken,
-              action: 'return',
-              reason,
-            }, state.token);
-            await loadAll('已退回《' + (content.name || '未命名食单') + '》，作者可修改后重新投稿。');
-          } catch (error) {
-            showError(describeError(error));
-            if (error.status === 409) await loadAll('作品已变化，已刷新列表，请重新核对。');
-          } finally {
-            setCardBusy(card, false);
-          }
-        });
-        actions.appendChild(returnBtn);
-        actionBox.appendChild(actions);
-      }
-
-      if (status !== 'removed') {
-        if (status !== 'pending') {
-          const grid = make('div', 'action-grid');
-          const reasonLabel = make('label', '', '下架原因（必填，最多 500 字）');
-          const reasonInput = make('textarea');
-          reasonInput.dataset.role = 'work-reason';
-          reasonInput.maxLength = 500;
-          reasonLabel.appendChild(reasonInput);
-          grid.appendChild(reasonLabel);
-          actionBox.appendChild(grid);
-          const actions = make('div', 'actions');
-          const removeBtn = button('确认下架并停止公开', 'danger', async () => {
-            if (state.busy) return;
-            const reason = reasonInput.value.trim();
-            if (!reason) {
-              showError('下架必须填写处理原因。');
-              reasonInput.focus();
-              return;
-            }
-            showError('');
-            setCardBusy(card, true);
-            try {
-              await adminPost('admin/review', {
-                id: work.id,
-                entryIds: work.entryIds,
-                reviewToken: work.reviewToken,
-                action: 'remove',
-                reason,
-              }, state.token);
-              await loadAll('已下架《' + (content.name || '未命名食单') + '》。');
-            } catch (error) {
-              showError(describeError(error));
-              if (error.status === 409) await loadAll('作品已变化，已刷新列表，请重新核对。');
-            } finally {
-              setCardBusy(card, false);
-            }
-          });
-          actions.appendChild(removeBtn);
-          actionBox.appendChild(actions);
-        } else {
-          const actions = actionBox.querySelector('.actions');
-          const removeBtn = button('下架此作品', 'danger', async () => {
-            if (state.busy) return;
-            const reason = pendingReasonInput ? pendingReasonInput.value.trim() : '';
-            if (!reason) {
-              showError('下架必须填写处理原因。');
-              if (pendingReasonInput) pendingReasonInput.focus();
-              return;
-            }
-            showError('');
-            setCardBusy(card, true);
-            try {
-              await adminPost('admin/review', {
-                id: work.id,
-                entryIds: work.entryIds,
-                reviewToken: work.reviewToken,
-                action: 'remove',
-                reason,
-              }, state.token);
-              await loadAll('已下架《' + (content.name || '未命名食单') + '》。');
-            } catch (error) {
-              showError(describeError(error));
-              if (error.status === 409) await loadAll('作品已变化，已刷新列表，请重新核对。');
-            } finally {
-              setCardBusy(card, false);
-            }
-          });
-          actions.appendChild(removeBtn);
-        }
-      }
-      actionBox.appendChild(errorNode);
-      body.appendChild(actionBox);
-    }
+    body.append(box, make('p', 'error'));
     card.appendChild(body);
     return card;
   }
@@ -1184,7 +1101,7 @@
       event.preventDefault();
       connect($('admin-token').value, $('remember-token').checked, false);
     });
-    $('refresh-btn').addEventListener('click', () => loadAll('审核数据已刷新。'));
+    $('refresh-btn').addEventListener('click', () => loadAll('管理数据已刷新。'));
     $('forget-btn').addEventListener('click', () => {
       clearStoredToken();
       state.token = '';

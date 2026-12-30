@@ -113,10 +113,8 @@ internal fun FoodListPrototypeHome(
     schoolOptions: List<String>,
     onPickLocation: (String?, String?) -> Unit,
     currentLocation: SavedHomeLocation,
-    homeLocation: SavedHomeLocation?,
     regions: List<SavedHomeLocation.Region>,
     onBrowse: (SavedHomeLocation) -> Unit,
-    onSaveLocation: () -> Unit,
     openSource: (CatalogRecommendation) -> Unit,
     searchResults: @Composable () -> Unit,
     selectedCategory: String?,
@@ -168,6 +166,7 @@ internal fun FoodListPrototypeHome(
                 val options = pickingSchool?.let { campusOptionsFor(it, works) }.orEmpty()
                 FoodListLocationPicker(
                     school = pickingSchool,
+                    anywhereSelected = pickingSchool == null && currentLocation !is SavedHomeLocation.Region,
                     campus = if (pickingSchool == school) campus else null,
                     schoolOptions = schoolOptions,
                     campusOptions = options,
@@ -184,20 +183,6 @@ internal fun FoodListPrototypeHome(
                 regions.forEach { region ->
                     TextButton({ onBrowse(region); showLocation = false }, Modifier.padding(horizontal = 12.dp)) {
                         Text(regionLabel(region))
-                    }
-                }
-                if (homeLocation != null && currentLocation != homeLocation) {
-                    Row(Modifier.padding(horizontal = 12.dp)) {
-                        if (homeLocation != SavedHomeLocation.Unset) {
-                            TextButton({ onBrowse(homeLocation); showLocation = false }, Modifier.testTag("browse_home")) {
-                                Text("回常用")
-                            }
-                        }
-                        if (currentLocation != SavedHomeLocation.Unset) {
-                            TextButton({ onSaveLocation(); showLocation = false }, Modifier.testTag("browse_save")) {
-                                Text("将$locationLabel 设为常用")
-                            }
-                        }
                     }
                 }
             }
@@ -358,8 +343,13 @@ internal fun FoodListPrototypeHome(
             }
             CatalogStatus.Loaded -> {
                 if (query.isNotBlank()) searchResults()
-                if (works.isEmpty()) {
-                    EmptyHomeState(ink = ink, muted = muted, onOpenDraft = onOpenDraft, onOpenMyLists = onOpenMyLists)
+                if (campusWorks.isEmpty()) {
+                    if (works.isEmpty()) {
+                        EmptyHomeState(ink = ink, muted = muted, onOpenDraft = onOpenDraft, onOpenMyLists = onOpenMyLists)
+                    } else {
+                        Text("这个地点暂时没有食单。", color = muted)
+                    }
+                    TextButton(onClick = { showLocation = true }) { Text("看看其他地点") }
                 } else if (query.isNotBlank() && mode != DiscoveryMode.LISTS) {
                     // 上方已经按实际命中对象展示结果。
                 } else if (mode == DiscoveryMode.MERCHANTS || mode == DiscoveryMode.PLACES) {
@@ -489,6 +479,7 @@ private fun EmptyHomeState(ink: Color, muted: Color, onOpenDraft: () -> Unit, on
 
 @Composable
 private fun FoodListLocationPicker(
+    anywhereSelected: Boolean,
     school: String?,
     campus: String?,
     schoolOptions: List<String>,
@@ -505,10 +496,10 @@ private fun FoodListLocationPicker(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("切换地点", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = ink)
-        Text("只是看看哪里的食单，不会改你的常用地点。", style = MaterialTheme.typography.bodySmall, color = muted)
+        Text("选择后会记为广场默认地点，新建食单时自动填入。", style = MaterialTheme.typography.bodySmall, color = muted)
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = if (school == null) HomeYellow else Color.Transparent,
+            color = if (anywhereSelected) HomeYellow else ink.copy(alpha = 0f),
             border = BorderStroke(1.dp, line),
             modifier = Modifier
                 .fillMaxWidth()
@@ -531,7 +522,7 @@ private fun FoodListLocationPicker(
                     val selected = school == name
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = if (selected) HomeYellow else Color.Transparent,
+                        color = if (selected) HomeYellow else ink.copy(alpha = 0f),
                         border = BorderStroke(1.dp, if (selected) HomeYellow else line),
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
@@ -555,7 +546,7 @@ private fun FoodListLocationPicker(
                     val selected = campus == name
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = if (selected) HomeYellow else Color.Transparent,
+                        color = if (selected) HomeYellow else ink.copy(alpha = 0f),
                         border = BorderStroke(1.dp, if (selected) HomeYellow else line),
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
@@ -623,7 +614,7 @@ private fun FoodListCategories(
                         .size(54.dp)
                         .clip(CircleShape)
                         .background(category.tint)
-                        .border(if (selected) 2.dp else 0.dp, if (selected) ink else Color.Transparent, CircleShape),
+                        .border(if (selected) 2.dp else 0.dp, if (selected) ink else ink.copy(alpha = 0f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (category.art != null) {

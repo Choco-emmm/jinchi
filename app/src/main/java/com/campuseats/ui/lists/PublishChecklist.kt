@@ -20,12 +20,6 @@ import com.campuseats.storage.backup.ListRecommendation
 import com.campuseats.storage.backup.RulePackContact
 import com.campuseats.storage.backup.displayTitle
 
-/**
- * 首次公开投稿需要审核的原因说明（C05 · #647）。
- */
-const val FIRST_SUBMISSION_REVIEW_EXPLANATION =
-    "首次公开投稿需要人工审核：审核会核对适用范围、商家信息与公开联系方式是否符合规范，确认不含私人群聊或未授权信息后再向其他同学公开。审核期间本机草稿会完整保留，你可以随时回来查看进度。"
-
 /** 稳定检查项分类代码；禁止使用 `::class.simpleName` 持久化或序列化。 */
 enum class PublishCheckKind(val code: String) {
     DUPLICATE_RECOMMENDATION("DUPLICATE_RECOMMENDATION"),
@@ -43,7 +37,7 @@ enum class PublishCheckSeverity(val code: String) {
     BLOCKER("BLOCKER"),
 }
 
-/** 投稿前检查清单单项；不含任何数字评分。 */
+/** 发布前检查清单单项；不含任何数字评分。 */
 data class PublishCheckItem(
     val id: String,
     val kind: PublishCheckKind,
@@ -54,7 +48,7 @@ data class PublishCheckItem(
     val actionLabel: String,
 )
 
-/** 投稿前检查结果汇总；刻意不提供数值分数。 */
+/** 发布前检查结果汇总；刻意不提供数值分数。 */
 data class PublishChecklistReport(
     val items: List<PublishCheckItem>,
 ) {
@@ -71,16 +65,15 @@ data class PublishChecklistReport(
         get() = blockers.isEmpty()
 }
 
-/** 作品审核/发布阶段稳定代码。 */
+/** 作品发布阶段稳定代码。 */
 enum class PublishWorkStage(val code: String, val label: String) {
-    DRAFT("DRAFT", "未投稿"),
-    PENDING("PENDING", "审核中"),
+    DRAFT("DRAFT", "未发布"),
     PUBLISHED("PUBLISHED", "已发布"),
     RETURNED("RETURNED", "已退回"),
     REMOVED("REMOVED", "已下架"),
 }
 
-/** 面向作者的审核进度与后续操作摘要。 */
+/** 面向作者的发布状态与后续操作摘要。 */
 data class PublishStatusSummary(
     val stage: PublishWorkStage,
     val workId: String?,
@@ -93,7 +86,7 @@ data class PublishStatusSummary(
     val canResumeReturnEdit: Boolean = false,
 )
 
-/** 公开投稿脱敏投影与摘要预览。 */
+/** 公开发布脱敏投影与摘要预览。 */
 data class PublicSubmissionPreview(
     val submission: Submission,
     val scopeSummary: String,
@@ -107,7 +100,7 @@ data class PublicSubmissionPreview(
 )
 
 /**
- * 生成严格脱敏后的公开投稿投影：
+ * 生成严格脱敏后的公开发布投影：
  * - 严格剥离私人群聊/渠道（`channels = emptyList()`）
  * - 严格剥离联系人二维码（`qrBase64 = ""`）
  * - 仅保留本次勾选的公开文字联系方式
@@ -127,7 +120,7 @@ fun buildPublicSubmissionPreview(
         nickname = authorNickname,
         selectedContacts = selectedByIndex,
     )
-    // forReview 已按投稿协议移除本机渠道、二维码与私有回链。切换范围后不能发送旧校区。
+    // forReview 已按发布协议移除本机渠道、二维码与私有回链。切换范围后不能发送旧校区。
     val sanitizedSubmission = rawSubmission.copy(
         school = rawSubmission.school.trim().takeIf { draft.scopeKind == SCOPE_SINGLE_CAMPUS }.orEmpty(),
         campus = rawSubmission.campus.trim().takeIf { draft.scopeKind == SCOPE_SINGLE_CAMPUS }.orEmpty(),
@@ -163,7 +156,7 @@ fun buildPublicSubmissionPreview(
     )
 }
 
-/** 首投不预选本机资料。修订仅沿用本作品同一条目已经明确投稿的文字联系方式。 */
+/** 首投不预选本机资料。修订仅沿用本作品同一条目已经明确发布的文字联系方式。 */
 fun defaultSelectedContacts(
     draft: CampusListDraft,
     work: AuthorWork? = null,
@@ -177,14 +170,14 @@ fun defaultSelectedContacts(
 }
 
 /**
- * 纯函数投稿前检查清单：
+ * 纯函数发布前检查清单：
  * 1. 重复推荐（提醒，不阻断）
  * 2. 缺少取餐点（提醒，不阻断）
  * 3. 缺少公开联系方式（提醒，不阻断）
  * 4. 未处理的读者反馈（提醒，不阻断）
  * 5. 本机未同步差异（提醒，不阻断）
  * 6. 已停用的联系方式（阻断，绝不允许绕过）
- * 7. 公开投稿必要基础字段（标题、署名、有效适用范围、至少一条内容；阻断）
+ * 7. 公开发布必要基础字段（标题、署名、有效适用范围、至少一条内容；阻断）
  */
 fun evaluatePublishChecklist(
     draft: CampusListDraft,
@@ -204,7 +197,7 @@ fun evaluatePublishChecklist(
             kind = PublishCheckKind.MISSING_REQUIRED_FIELDS,
             severity = PublishCheckSeverity.BLOCKER,
             title = "需要填写公开食单名称",
-            detail = "公开投稿需要一个明确的食单标题，方便其他同学辨认。",
+            detail = "公开发布需要一个明确的食单标题，方便其他同学辨认。",
             jumpTargetId = "meta",
             actionLabel = "去填写",
         )
@@ -215,7 +208,7 @@ fun evaluatePublishChecklist(
             kind = PublishCheckKind.MISSING_REQUIRED_FIELDS,
             severity = PublishCheckSeverity.BLOCKER,
             title = "需要填写公开署名",
-            detail = "公开投稿将展示你的作者署名，可先填写署名或登录后使用昵称。",
+            detail = "公开发布将展示你的作者署名，可先填写署名或登录后使用昵称。",
             jumpTargetId = "meta",
             actionLabel = "去填写",
         )
@@ -226,7 +219,7 @@ fun evaluatePublishChecklist(
             kind = PublishCheckKind.MISSING_REQUIRED_FIELDS,
             severity = PublishCheckSeverity.BLOCKER,
             title = "食单里还没有推荐条目",
-            detail = "请至少添加一家商家或一条单品/场所推荐后再公开投稿。",
+            detail = "请至少添加一家商家或一条单品/场所推荐后再公开发布。",
             jumpTargetId = "editor",
             actionLabel = "去添加",
         )
@@ -239,9 +232,9 @@ fun evaluatePublishChecklist(
             severity = PublishCheckSeverity.BLOCKER,
             title = "请完善适用范围",
             detail = when (currentScope.kind) {
-                SCOPE_SINGLE_CAMPUS -> "单校区投稿需填写学校全称和校区。"
-                SCOPE_MULTI_CAMPUS -> "多校区投稿至少需要选择 2 个有效校区。"
-                SCOPE_REGION -> "地域投稿需选择所属地域。"
+                SCOPE_SINGLE_CAMPUS -> "单校区发布需填写学校全称和校区。"
+                SCOPE_MULTI_CAMPUS -> "多校区发布至少需要选择 2 个有效校区。"
+                SCOPE_REGION -> "地域发布需选择所属地域。"
                 else -> "请选择有效的适用范围。"
             },
             jumpTargetId = "scope",
@@ -298,7 +291,7 @@ fun evaluatePublishChecklist(
                     kind = PublishCheckKind.DUPLICATE_RECOMMENDATION,
                     severity = PublishCheckSeverity.REMINDER,
                     title = "发现重复商家「${merchant.name.trim()}」",
-                    detail = "同一份食单里出现了同名商家，建议合并或去重；不处理也可继续投稿。",
+                    detail = "同一份食单里出现了同名商家，建议合并或去重；不处理也可继续发布。",
                     jumpTargetId = "merchant:$localKey",
                     actionLabel = "去核对",
                 )
@@ -343,7 +336,7 @@ fun evaluatePublishChecklist(
                 kind = PublishCheckKind.MISSING_PICKUP_POINTS,
                 severity = PublishCheckSeverity.REMINDER,
                 title = "「${merchant.name}」未填写取餐点",
-                detail = "补充常见取餐点能帮同学更快拿餐；暂不填写也可以直接投稿。",
+                detail = "补充常见取餐点能帮同学更快拿餐；暂不填写也可以直接发布。",
                 jumpTargetId = "merchant:$localKey",
                 actionLabel = "去补充",
             )
@@ -356,7 +349,7 @@ fun evaluatePublishChecklist(
                 kind = PublishCheckKind.MISSING_CONTACTS,
                 severity = PublishCheckSeverity.REMINDER,
                 title = "「${merchant.name}」未勾选公开联系方式",
-                detail = "不附带联系方式也可以投稿；如需方便同学联系可勾选微信号、电话或入群文字说明。",
+                detail = "不附带联系方式也可以发布；如需方便同学联系可勾选微信号、电话或入群文字说明。",
                 jumpTargetId = "contact:$localKey:all",
                 actionLabel = "去查看",
             )
@@ -374,7 +367,7 @@ fun evaluatePublishChecklist(
             kind = PublishCheckKind.PENDING_FEEDBACK,
             severity = PublishCheckSeverity.REMINDER,
             title = "还有 ${openFeedback.size} 条待处理的读者反馈",
-            detail = "例如「${first.merchantName.ifBlank { first.workName }}」：${first.message.take(40)}。可先采纳后再提交，也可直接投稿。",
+            detail = "例如「${first.merchantName.ifBlank { first.workName }}」：${first.message.take(40)}。可先采纳后再提交，也可直接发布。",
             jumpTargetId = "feedback:${first.id}",
             actionLabel = "去查看",
         )
@@ -401,7 +394,7 @@ fun evaluatePublishChecklist(
                         if (diff.metadataChangeCount > 0) add("基本信息 ${diff.metadataChangeCount} 处")
                     }
                     append(parts.joinToString("、"))
-                    append("。本次提交会按当前草稿内容送审。")
+                    append("。本次将按当前草稿内容发布。")
                 },
                 jumpTargetId = "diff:${existingWork.id}",
                 actionLabel = "去核对",
@@ -423,7 +416,7 @@ fun evaluatePublishChecklist(
     return PublishChecklistReport(items = items)
 }
 
-/** 将云端作品状态映射为作者可读的审核进度与动作指引。 */
+/** 将云端作品状态映射为作者可读的发布状态与动作指引。 */
 fun mapWorkToPublishStatus(
     draft: CampusListDraft,
     work: AuthorWork?,
@@ -435,32 +428,18 @@ fun mapWorkToPublishStatus(
             workId = draft.workId,
             contentVersion = draft.baseVersion,
             title = title,
-            headline = "尚未公开投稿",
-            explanation = FIRST_SUBMISSION_REVIEW_EXPLANATION,
+            headline = "尚未公开发布",
+            explanation = "确认发布后，食单将立即向适用范围内的同学公开。",
         )
     }
-    return when (work.status) {
-        "pending" -> PublishStatusSummary(
-            stage = PublishWorkStage.PENDING,
-            workId = work.id,
-            contentVersion = work.contentVersion,
-            title = work.content.name.ifBlank { title },
-            headline = if (work.contentVersion == 0) "首次投稿审核中" else "修订稿审核中",
-            explanation = if (work.removedBy != null) {
-                "作品仍处于下架状态，审核通过后才会重新公开。"
-            } else if (work.contentVersion == 0) {
-                FIRST_SUBMISSION_REVIEW_EXPLANATION
-            } else {
-                "审核通过后将更新公开版本；审核期间原有第 ${work.contentVersion} 版仍保持公开，本机草稿也已完整保留。"
-            },
-        )
+    return when (if (work.removedBy != null) "removed" else work.status) {
         "published" -> PublishStatusSummary(
             stage = PublishWorkStage.PUBLISHED,
             workId = work.id,
             contentVersion = work.contentVersion,
             title = work.content.name.ifBlank { title },
             headline = "已发布 · 第 ${work.contentVersion} 版",
-            explanation = "这份食单已审核通过并向对应范围的同学公开。你可以直接打开查看已发布内容，或继续在本机编辑后提交修订。",
+            explanation = "食单已公开，你可以查看已发布内容或继续编辑。",
             canOpenPublished = true,
         )
         "returned" -> PublishStatusSummary(
@@ -468,9 +447,9 @@ fun mapWorkToPublishStatus(
             workId = work.id,
             contentVersion = work.contentVersion,
             title = work.content.name.ifBlank { title },
-            headline = "审核已退回，请修改后重新提交",
-            explanation = "返回原草稿修改后重新提交会更新同一份投稿，不会重复生成新作品。",
-            returnReason = work.reason.trim().ifEmpty { "审核未通过，请按提示调整内容后重新提交。" },
+            headline = "已退回，修改后可直接发布",
+            explanation = "返回原草稿修改后发布，将更新同一份食单。",
+            returnReason = work.reason.trim().ifEmpty { "请按提示调整内容后发布。" },
             canResumeReturnEdit = true,
         )
         "removed" -> PublishStatusSummary(
@@ -479,22 +458,26 @@ fun mapWorkToPublishStatus(
             contentVersion = work.contentVersion,
             title = work.content.name.ifBlank { title },
             headline = if (work.removedBy == null) "作品已下架" else work.takedownLabel.orEmpty(),
-            explanation = work.nextStep.ifBlank { work.reason.trim().ifEmpty { "该作品已从公共食单下架。" } },
-            returnReason = work.reason.trim().ifEmpty { null },
+            explanation = when (work.removedBy) {
+                "admin_takedown" -> "管理员已下架，如需恢复请联系管理员"
+                "author_takedown" -> "可随时重新发布"
+                else -> "该作品已从公共食单下架。"
+            },
+            returnReason = work.removalReason.ifBlank { work.reason }.trim().ifEmpty { null },
         )
         else -> PublishStatusSummary(
             stage = PublishWorkStage.DRAFT,
             workId = work.id,
             contentVersion = work.contentVersion,
             title = work.content.name.ifBlank { title },
-            headline = "状态未知，请刷新审核进度",
-            explanation = "未能识别当前状态，请点击刷新获取最新审核进度。",
+            headline = "状态未知",
+            explanation = "未能识别当前状态，请重新打开食单。",
         )
     }
 }
 
 /**
- * 退回后恢复编辑原草稿：始终沿用原草稿 ID 与 `workId`，确保重新提交更新同一份投稿而不产生重复投稿。
+ * 退回后沿用原草稿 ID 与 workId，避免发布时重复创建食单。
  */
 fun attachReturnedWorkToDraft(
     draft: CampusListDraft,
