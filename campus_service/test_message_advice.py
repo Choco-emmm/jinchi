@@ -10,12 +10,7 @@ class MessageAdviceTest(ServiceFixture):
 
     def publish(self, content):
         submitted = self.post("works/submit", self.alice, content=content)
-        admin = next(w for w in self.post("admin/works", self.admin)["works"] if w["id"] == submitted["id"])
-        return self.post(
-            "admin/review", self.admin, id=submitted["id"], entryIds=submitted["entryIds"],
-            action="approve", reviewedContacts=admin.get("contactReview", []),
-            reviewToken=admin["reviewToken"],
-        )
+        return submitted
 
     def test_public_overview_hides_advice_but_selected_delivery_carries_only_selected_merchants(self):
         content = sample()

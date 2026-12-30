@@ -18,12 +18,7 @@ class RestrictionTest(ServiceFixture):
         content["name"] = name
         content["merchants"] = merchants
         submitted = self.post("works/submit", token, content=content)
-        admin_work = next(w for w in self.post("admin/works", self.admin)["works"] if w["id"] == submitted["id"])
-        return self.post(
-            "admin/review", self.admin, id=submitted["id"], entryIds=submitted["entryIds"],
-            action="approve", reviewedContacts=admin_work.get("contactReview", []),
-            reviewToken=admin_work["reviewToken"],
-        )
+        return submitted
 
     def default_merchants(self):
         return [

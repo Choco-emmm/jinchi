@@ -10,10 +10,9 @@ class CatalogTest(ServiceFixture):
 
     def publish(self, token=None, **changes):
         work = self.post("works/submit", token or self.author, content=dict(sample(), **changes))
-        return self.post("admin/review", "admin", id=work["id"], entryIds=work["entryIds"], action="approve")
+        return work
 
     def test_catalog(self):
-        self.post("works/submit", self.author, content=sample())
         self.publish(campus="南区")
         self.publish(school="其他大学")
         self.publish(name="旧版")
@@ -117,11 +116,8 @@ class CatalogTest(ServiceFixture):
 
         # New content version published: same installs remain counted once, not per version.
         updated = dict(work["content"], name="计数清单", note="第二版说明")
-        pending = self.post("works/submit", self.author, id=work["id"], baseVersion=1,
+        live = self.post("works/submit", self.author, id=work["id"], baseVersion=1,
                             entryIds=work["entryIds"], content=dict(updated, merchants=work["content"]["merchants"]))
-        live = self.post("admin/review", "admin", id=work["id"], entryIds=work["entryIds"],
-                         action="approve", reviewToken=pending["reviewToken"],
-                         reviewedContacts=self.post("admin/works", "admin")["works"][0].get("contactReview", []))
         self.assertEqual(2, live["contentVersion"])
         self.assertEqual(2, live["importCount"])
         self.assertEqual(2, self.post("catalog/import", workId=work["id"], deviceToken="device-alpha-0001")["importCount"])
