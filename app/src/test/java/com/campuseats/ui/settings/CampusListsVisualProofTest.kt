@@ -15,6 +15,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import com.campuseats.ui.place.DirectoryHeader
 import com.campuseats.core.AppContainer
@@ -166,7 +169,14 @@ class CampusListsVisualProofTest {
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("campus_detail_back").fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.onNodeWithTag("reader_import_all").assertIsDisplayed()
         capture(view, "work-detail-light-360")
+        composeRule.onNodeWithText("排队快").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("campus_detail_back").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_import_all").assertIsDisplayed()
+        capture(view, "work-detail-scrolled-light-360")
+        composeRule.onNodeWithText("青禾好食").performScrollTo().performClick()
+        composeRule.onNodeWithText("预览差异（1 家）").assertIsDisplayed()
     }
 
     @Test

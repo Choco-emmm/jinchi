@@ -171,6 +171,26 @@ class CampusListDraftStore(private val directory: File) {
         }
     }
 
+    /** 先备份，再替换同一份修订。读写期间不允许其他编辑插入。 */
+    internal suspend fun saveRecoveredRevision(original: CampusListDraft, recovered: CampusListDraft) =
+        withContext(Dispatchers.IO) {
+            synchronized(lock) {
+                require(original.id == recovered.id && original.workId == recovered.workId && original.owner == recovered.owner)
+                val all = listLocked(strict = true)
+                check(all.firstOrNull { it.id == original.id } == original) { "草稿已变化，请重新打开" }
+                check(all.none { it.id != original.id && it.workId == recovered.workId &&
+                    it.owner == recovered.owner && it.baseVersion == recovered.baseVersion && it.restoredFromVersion == null
+                }) { "新版已有修订草稿，请先处理" }
+                val backup = original.copy(
+                    id = java.util.UUID.randomUUID().toString(),
+                    name = "第 ${original.baseVersion} 版备份 · ${original.name}",
+                    workId = null, baseVersion = 0, entryIds = emptyMap(), hasRevisionDetails = false,
+                )
+                write(backup)
+                write(recovered)
+            }
+        }
+
     suspend fun save(draft: CampusListDraft) = withContext(Dispatchers.IO) {
         synchronized(lock) { write(draft) }
         Unit

@@ -384,8 +384,6 @@ class FoodListEditorUiTest {
 
         // 4. 分享与发布可用。
         compose.waitForTag("food_list_editor_share_publish").performClick()
-        compose.waitForTag("food_list_editor_share_dialog").assertIsDisplayed()
-        compose.waitForTag("food_list_editor_open_export").performClick()
         compose.waitForCondition("share callback triggered") { shareTriggered }
         assertThat(shareTriggered).isTrue()
 

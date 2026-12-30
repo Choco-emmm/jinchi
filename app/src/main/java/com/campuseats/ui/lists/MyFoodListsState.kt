@@ -116,7 +116,9 @@ fun mergeMyFoodLists(
             MyFoodListStatus.NEEDS_CHANGES ->
                 work.reason.trim().ifEmpty { "修改后可直接发布" }
             MyFoodListStatus.UNSUBMITTED_CHANGES ->
-                "已发布第 ${work.contentVersion} 版 · 本机有未提交修改"
+                if (localDraft != null && localDraft.baseVersion > 0 && localDraft.baseVersion < work.contentVersion) {
+                    "草稿基于第 ${localDraft.baseVersion} 版，线上已到第 ${work.contentVersion} 版"
+                } else "已发布第 ${work.contentVersion} 版"
             MyFoodListStatus.PUBLISHED ->
                 "第 ${work.contentVersion} 版"
             MyFoodListStatus.PRIVATE -> null
@@ -177,12 +179,14 @@ fun mergeMyFoodLists(
         val statusNote = when {
             draft.restoredFromVersion != null -> "来自第 ${draft.restoredFromVersion} 版 · 待核对修订草稿"
             isUnsubmittedRevision -> "基于第 ${draft.baseVersion} 版的本机修订"
-            draft.sourceWorkId != null && draft.sourceVersion > 0 && sourceWork != null &&
-                sourceWork.contentVersion > draft.sourceVersion ->
-                "原食单《${sourceWork.name}》有更新：第${draft.sourceVersion}版 → 第${sourceWork.contentVersion}版"
-            draft.sourceWorkId != null && draft.sourceVersion > 0 && sourceWork != null &&
-                draft.sourceBaseline != null ->
-                "派生自《${draft.sourceName.orEmpty()}》· 第${draft.sourceVersion}版"
+            draft.isDerivedCopy -> buildList {
+                add("私人副本")
+                draft.sourceName?.takeIf { it.isNotBlank() && it != title }?.let { add("《$it》") }
+                if (draft.sourceVersion > 0) add("原作第 ${draft.sourceVersion} 版")
+                if (sourceWork != null && draft.sourceVersion > 0 && sourceWork.contentVersion > draft.sourceVersion) {
+                    add("已更新至第 ${sourceWork.contentVersion} 版")
+                }
+            }.joinToString(" · ")
             else -> null
         }
         mergedItems += MyFoodListItem(
@@ -199,7 +203,12 @@ fun mergeMyFoodLists(
         )
     }
 
-    return mergedItems
+    val counts = mergedItems.groupingBy { it.title }.eachCount()
+    return mergedItems.map { item ->
+        if (item.statusNote == null && counts.getValue(item.title) > 1) {
+            item.copy(statusNote = "本机草稿")
+        } else item
+    }
 }
 
 /** 根据搜索关键词过滤食单条目。 */

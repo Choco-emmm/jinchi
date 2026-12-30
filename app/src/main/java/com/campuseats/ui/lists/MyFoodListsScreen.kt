@@ -700,6 +700,53 @@ internal fun WorkActions(
     }
 }
 
+/** 双列缩略图上下排版，标题可使用完整宽度。 */
+@Composable
+private fun MyListThumbnail(title: String, themeCode: String, drawables: List<Int>) {
+    val palette = coverPaletteFor(themeCode, MaterialTheme.colorScheme.surface.luminance() < 0.4f)
+    val choices = LocalFoodArt.current
+    val art = remember(title, drawables, choices, themeCode) {
+        val key = choices.resolve(FoodArtInput(item = title)).id
+        val titleArt = foodPictures[key]?.drawable?.takeUnless {
+            key == "food_g01_plate" || themeCode == FoodListCoverTheme.JUBAO_THEME
+        }
+        (listOfNotNull(titleArt) + drawables).distinct().take(2)
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth().testTag("food_list_cover_card"),
+        shape = RoundedCornerShape(14.dp),
+        color = palette.background,
+        border = androidx.compose.foundation.BorderStroke(1.dp, palette.border),
+    ) {
+        Column(Modifier.padding(top = 10.dp)) {
+            Text(
+                title,
+                modifier = Modifier.padding(horizontal = 10.dp),
+                fontWeight = FontWeight.ExtraBold,
+                color = palette.content,
+                fontSize = 18.sp,
+                lineHeight = 22.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Box(Modifier.fillMaxWidth().height(78.dp).padding(horizontal = 8.dp)) {
+                art.getOrNull(1)?.let {
+                    Image(painterResource(it), null, Modifier.align(Alignment.BottomStart).size(52.dp))
+                }
+                art.firstOrNull()?.let {
+                    Image(painterResource(it), null, Modifier.align(Alignment.CenterEnd).size(78.dp))
+                }
+            }
+            Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+                val side = size.height
+                for (index in 0..(size.width / side).toInt() step 2) {
+                    drawRect(palette.stripeAccent, Offset(index * side, 0f), Size(side, side))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun MyFoodListGridCard(
     item: MyFoodListItem,
@@ -738,27 +785,7 @@ private fun MyFoodListGridCard(
             .testTag("my_food_list_item_${item.key}"),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (draft != null) {
-            FoodListCoverCard(
-                title = item.title,
-                authorLabel = "",
-                itemCountLabel = "",
-                themeCode = themeCode,
-                drawables = drawables,
-                compact = true,
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(88.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(HomeYellow)
-                    .padding(10.dp),
-            ) {
-                Text(item.title, fontWeight = FontWeight.ExtraBold, color = HomeInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
+        MyListThumbnail(item.title, themeCode, drawables)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             val cardCaption = item.subtitle.split(" · ").firstOrNull().orEmpty().ifBlank { "私人食单" }
             Text(
@@ -779,7 +806,7 @@ private fun MyFoodListGridCard(
                 note,
                 style = MaterialTheme.typography.labelSmall,
                 color = if (item.status == MyFoodListStatus.NEEDS_CHANGES) MaterialTheme.colorScheme.error else muted,
-                maxLines = 1,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
         }

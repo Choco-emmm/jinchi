@@ -301,6 +301,23 @@ class MyFoodListsUiTest {
     }
 
     @Test
+    fun staleRevisionAndSameNameCopiesKeepDistinctLabelsOffline() {
+        val work = AuthorWork(
+            id = "original", status = "published", reason = "", contentVersion = 3,
+            content = sampleSubmission("广工团餐"), entryIds = listOf("e1"),
+        )
+        val local = newPrivateDraft("广工团餐", "author-1")
+        val copy = local.copy(id = "copy", sourceWorkId = work.id, sourceVersion = 3)
+        val revision = local.copy(id = "revision", workId = work.id, baseVersion = 2)
+        val items = mergeMyFoodLists(listOf(local, copy, revision), listOf(work), "author-1")
+        val notes = items.associate { it.key to it.statusNote }
+        assertThat(notes["work:original"]).isEqualTo("草稿基于第 2 版，线上已到第 3 版")
+        assertThat(notes["draft:copy"]).isEqualTo("私人副本 · 原作第 3 版")
+        assertThat(notes["draft:${local.id}"]).isEqualTo("本机草稿")
+        assertThat(items.single { it.work != null }.draft).isEqualTo(revision)
+    }
+
+    @Test
     fun publishedWorkAndLocalRevisionDraftMergeIntoSingleRow() {
         val work = AuthorWork(
             id = "work-unified",

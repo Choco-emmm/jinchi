@@ -117,16 +117,22 @@ fun PublishedRevisionSubmitScreen(
     onViewStatus: () -> Unit,
     /** 基线过期时，用户确认放弃旧草稿后以线上最新版重新编辑。为空时不提供该入口。 */
     onAbandonStaleDraft: (() -> Unit)? = null,
+    onRecover: (suspend (PartialSubmissionSelection) -> Unit)? = null,
     modifier: Modifier = Modifier,
     nickname: String = draft.author,
 ) {
     val staleBaseline = draft.workId != baseWork.id || draft.baseVersion != baseWork.contentVersion
     val diff = remember(baseWork, draft) { computePartialRevisionDiff(baseWork, draft, nickname) }
-    var selection by remember(diff) { mutableStateOf(diff.allSelection()) }
+    val canRecover = onRecover != null && draft.baseVersion in 1 until baseWork.contentVersion &&
+        draft.workId == baseWork.id && baseWork.removedBy == null
+    var recovering by remember(baseWork, draft) { mutableStateOf(false) }
+    var selection by remember(baseWork, draft) {
+        mutableStateOf(if (staleBaseline) PartialSubmissionSelection() else diff.allSelection())
+    }
     var note by remember(diff) { mutableStateOf(buildRevisionUpdateNote(diff, diff.allSelection())) }
     var noteEdited by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var banner by remember { mutableStateOf<String?>(null) }
+    var banner by remember(staleBaseline) { mutableStateOf<String?>(null) }
     var bannerIsError by remember { mutableStateOf(false) }
     var showAbandonConfirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -147,7 +153,7 @@ fun PublishedRevisionSubmitScreen(
 
     val listState = rememberLazyListState()
     androidx.compose.runtime.LaunchedEffect(banner) {
-        if (banner != null) listState.scrollToItem(3)
+        if (banner != null) listState.scrollToItem(if (recovering) 4 else 3)
     }
     LazyColumn(
         state = listState,
@@ -157,7 +163,7 @@ fun PublishedRevisionSubmitScreen(
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onBack, modifier = Modifier.testTag("revision_back")) { Text("返回") }
+                TextButton(enabled = !busy, onClick = onBack, modifier = Modifier.testTag("revision_back")) { Text("返回") }
                 Text("发布食单更新", style = MaterialTheme.typography.titleLarge)
             }
         }
@@ -190,12 +196,14 @@ fun PublishedRevisionSubmitScreen(
         item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
                 Column(Modifier.padding(12.dp).testTag("revision_local_card"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (staleBaseline) {
+                    if (staleBaseline && !recovering) {
                         Text("本机草稿 · 基于第 ${draft.baseVersion} 版的旧草稿", style = MaterialTheme.typography.titleSmall)
                         Text(
                             "线上已更新到第 ${baseWork.contentVersion} 版，旧基线草稿不能直接发布，也没有自动合并。",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                    } else if (recovering) {
+                        Text("已选 ${selectedCount(diff, selection)} 项 · 共 ${diff.totalChangeCount} 项差异")
                     } else {
                         Text(if (diff.isEmpty) "本机草稿与线上版本一致" else "本机草稿改动 · 尚未发布", style = MaterialTheme.typography.titleSmall)
                         Text(
@@ -208,18 +216,22 @@ fun PublishedRevisionSubmitScreen(
                 }
             }
         }
-        if (staleBaseline) {
+        if (staleBaseline && !recovering) {
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                     Column(Modifier.padding(12.dp).testTag("revision_stale_card"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("线上版本已变化", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "本机草稿基于第 ${draft.baseVersion} 版，线上已是第 ${baseWork.contentVersion} 版。" +
-                                "放弃旧草稿后，旧草稿里的未发布改动会被丢弃，编辑页会换成线上第 ${baseWork.contentVersion} 版重新开始。",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        if (onAbandonStaleDraft != null) {
+                        if (canRecover && !diff.isEmpty) {
+                            Text("选出要带到新版的修改，旧稿会另存为本机备份。")
                             Button(
+                                onClick = { recovering = true; banner = null },
+                                modifier = Modifier.fillMaxWidth().testTag("revision_recover"),
+                            ) { Text("对照新版，保留修改") }
+                        } else if (diff.isEmpty) {
+                            Text("内容与线上版一致，无需重复发布。")
+                        }
+                        if (onAbandonStaleDraft != null) {
+                            TextButton(
                                 onClick = { showAbandonConfirm = true },
                                 modifier = Modifier.fillMaxWidth().testTag("revision_abandon_stale"),
                             ) { Text("放弃旧草稿，从第 ${baseWork.contentVersion} 版重新编辑") }
@@ -234,123 +246,158 @@ fun PublishedRevisionSubmitScreen(
                 }
             }
         } else {
-        banner?.let { text ->
-            item {
-                Text(
-                    text,
-                    color = if (bannerIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.testTag("revision_banner"),
-                )
+            if (recovering) {
+                item {
+                    Text("勾选要沿用的旧稿内容。未选项保留线上第 ${baseWork.contentVersion} 版，勾选移除会从新草稿中删去该项。")
+                }
             }
-        }
-        if (diff.isEmpty) {
-            item { Text("草稿与线上版本一致，没有可提交的改动。", modifier = Modifier.testTag("revision_empty")) }
-        }
-        changeSection("新增", "added", diff.added, selection.addedKeys, draft, baseWork,
-            onToggle = { update(selection.copy(addedKeys = toggle(selection.addedKeys, it))) })
-        changeSection("修改", "modified", diff.modified, selection.modifiedKeys, draft, baseWork,
-            onToggle = { update(selection.copy(modifiedKeys = toggle(selection.modifiedKeys, it))) })
-        changeSection("移除", "removed", diff.removed, selection.removedKeys, draft, baseWork,
-            onToggle = { update(selection.copy(removedKeys = toggle(selection.removedKeys, it))) })
-        if (diff.metadataChanges.isNotEmpty()) {
-            item { Text("食单信息修改", style = MaterialTheme.typography.titleSmall) }
-            items(diff.metadataChanges, key = { "meta:" + it.field.code }) { change ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
-                        checked = change.field in selection.metadataFields,
-                        onCheckedChange = {
-                            val next = if (change.field in selection.metadataFields) {
-                                selection.metadataFields - change.field
-                            } else {
-                                selection.metadataFields + change.field
-                            }
-                            update(selection.copy(metadataFields = next))
-                        },
-                        modifier = Modifier.testTag("revision_check_meta_${change.field.code}"),
+            banner?.let { text ->
+                item {
+                    Text(
+                        text,
+                        color = if (bannerIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("revision_banner"),
                     )
-                    Column {
-                        Text(change.field.label)
-                        Text(change.summary, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            if (diff.isEmpty) {
+                item { Text("草稿与线上版本一致，没有可提交的改动。", modifier = Modifier.testTag("revision_empty")) }
+            }
+            changeSection("新增", "added", diff.added, selection.addedKeys, draft, baseWork,
+                onToggle = { update(selection.copy(addedKeys = toggle(selection.addedKeys, it))) })
+            changeSection("修改", "modified", diff.modified, selection.modifiedKeys, draft, baseWork,
+                onToggle = { update(selection.copy(modifiedKeys = toggle(selection.modifiedKeys, it))) })
+            changeSection("移除", "removed", diff.removed, selection.removedKeys, draft, baseWork,
+                onToggle = { update(selection.copy(removedKeys = toggle(selection.removedKeys, it))) })
+            if (diff.metadataChanges.isNotEmpty()) {
+                item { Text("食单信息修改", style = MaterialTheme.typography.titleSmall) }
+                items(diff.metadataChanges, key = { "meta:" + it.field.code }) { change ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = change.field in selection.metadataFields,
+                            onCheckedChange = {
+                                val next = if (change.field in selection.metadataFields) {
+                                    selection.metadataFields - change.field
+                                } else {
+                                    selection.metadataFields + change.field
+                                }
+                                update(selection.copy(metadataFields = next))
+                            },
+                            modifier = Modifier.testTag("revision_check_meta_${change.field.code}"),
+                        )
+                        Column {
+                            Text(change.field.label)
+                            Text(change.summary, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             }
-        }
-        item {
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it; noteEdited = true },
-                label = { Text("更新说明（可选）") },
-                modifier = Modifier.fillMaxWidth().testTag("revision_note"),
-            )
-            Row {
-                TextButton(
-                    onClick = { note = ""; noteEdited = true },
-                    modifier = Modifier.testTag("revision_note_clear"),
-                ) { Text("清空") }
-                TextButton(
-                    onClick = { note = buildRevisionUpdateNote(diff, selection); noteEdited = false },
-                    modifier = Modifier.testTag("revision_note_regen"),
-                ) { Text("重新生成") }
-            }
-        }
-        item {
-            Card {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("提交方式：${plan.actionLabel}", style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.testTag("revision_plan_label"))
-                    Text("改动：${plan.reasonText}", style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.testTag("revision_plan_reason"))
-                    Text("确认后立即发布所选改动。", style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        }
-        item {
-            Button(
-                onClick = {
-                    busy = true
-                    banner = null
-                    val chosen = selection
-                    val text = note.trim()
-                    scope.launch {
-                        val outcome = try {
-                            onSubmit(chosen, text)
-                        } catch (failure: com.campuseats.campus.CampusServiceError) {
-                            PartialSubmitOutcome.Failed(failure.publishMessage ?: "发布失败，请稍后重试", draft)
-                        } finally {
-                            busy = false
-                        }
-                        when (outcome) {
-                            is PartialSubmitOutcome.Published -> {
-                                bannerIsError = false
-                                banner = if (outcome.rebase.draftCleared) {
-                                    "已发布更新，草稿已清理。"
-                                } else {
-                                    "已发布更新；其余 ${outcome.rebase.remainingDiff.totalChangeCount} 项改动保留在草稿中。"
+            if (recovering) {
+                item {
+                    Button(
+                        enabled = !busy && !selection.isEmpty,
+                        modifier = Modifier.fillMaxWidth().testTag("revision_save_recovered"),
+                        onClick = {
+                            busy = true
+                            val chosen = selection
+                            scope.launch {
+                                try {
+                                    requireNotNull(onRecover)(chosen)
+                                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                                    throw cancel
+                                } catch (failure: Exception) {
+                                    bannerIsError = true
+                                    banner = when (failure) {
+                                        is IllegalArgumentException -> "无法合并，请检查选择，至少保留一条推荐"
+                                        is IllegalStateException -> "草稿已变化或新版已有草稿，请返回我的食单核对"
+                                        else -> "保存失败，请检查存储空间后重试"
+                                    }
+                                } finally {
+                                    busy = false
                                 }
                             }
-                            is PartialSubmitOutcome.PendingReview -> {
-                                bannerIsError = true
-                                banner = "暂未确认发布结果，本机草稿已保留。"
-                            }
-                            is PartialSubmitOutcome.Conflict -> {
-                                bannerIsError = true
-                                banner = outcome.message
-                            }
-                            is PartialSubmitOutcome.Failed -> {
-                                bannerIsError = true
-                                banner = outcome.message
-                            }
+                        },
+                    ) { Text("保存为新版草稿") }
+                    TextButton(enabled = !busy, onClick = { recovering = false; banner = null }) { Text("取消核对") }
+                }
+            } else {
+                item {
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it; noteEdited = true },
+                        label = { Text("更新说明（可选）") },
+                        modifier = Modifier.fillMaxWidth().testTag("revision_note"),
+                    )
+                    Row {
+                        TextButton(
+                            onClick = { note = ""; noteEdited = true },
+                            modifier = Modifier.testTag("revision_note_clear"),
+                        ) { Text("清空") }
+                        TextButton(
+                            onClick = { note = buildRevisionUpdateNote(diff, selection); noteEdited = false },
+                            modifier = Modifier.testTag("revision_note_regen"),
+                        ) { Text("重新生成") }
+                    }
+                }
+                item {
+                    Card {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("提交方式：${plan.actionLabel}", style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.testTag("revision_plan_label"))
+                            Text("改动：${plan.reasonText}", style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.testTag("revision_plan_reason"))
+                            Text("确认后立即发布所选改动。", style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                },
-                enabled = !busy && baseWork.removedBy != "admin_takedown" && !selection.isEmpty,
-                modifier = Modifier.fillMaxWidth().testTag("revision_submit"),
-            ) { Text(if (busy) "发布中…" else plan.actionLabel) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                OutlinedButton(onClick = onResumeEdit, modifier = Modifier.testTag("revision_resume_edit")) { Text("继续编辑草稿") }
-                OutlinedButton(onClick = onViewStatus, modifier = Modifier.testTag("revision_view_status")) { Text("查看发布状态") }
+                }
+                item {
+                    Button(
+                        onClick = {
+                            busy = true
+                            banner = null
+                            val chosen = selection
+                            val text = note.trim()
+                            scope.launch {
+                                val outcome = try {
+                                    onSubmit(chosen, text)
+                                } catch (failure: com.campuseats.campus.CampusServiceError) {
+                                    PartialSubmitOutcome.Failed(failure.publishMessage ?: "发布失败，请稍后重试", draft)
+                                } finally {
+                                    busy = false
+                                }
+                                when (outcome) {
+                                    is PartialSubmitOutcome.Published -> {
+                                        bannerIsError = false
+                                        banner = if (outcome.rebase.draftCleared) {
+                                            "已发布更新，草稿已清理。"
+                                        } else {
+                                            "已发布更新；其余 ${outcome.rebase.remainingDiff.totalChangeCount} 项改动保留在草稿中。"
+                                        }
+                                    }
+                                    is PartialSubmitOutcome.PendingReview -> {
+                                        bannerIsError = true
+                                        banner = "暂未确认发布结果，本机草稿已保留。"
+                                    }
+                                    is PartialSubmitOutcome.Conflict -> {
+                                        bannerIsError = true
+                                        banner = outcome.message
+                                    }
+                                    is PartialSubmitOutcome.Failed -> {
+                                        bannerIsError = true
+                                        banner = outcome.message
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !busy && baseWork.removedBy != "admin_takedown" && !selection.isEmpty,
+                        modifier = Modifier.fillMaxWidth().testTag("revision_submit"),
+                    ) { Text(if (busy) "发布中…" else plan.actionLabel) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                        OutlinedButton(onClick = onResumeEdit, modifier = Modifier.testTag("revision_resume_edit")) { Text("继续编辑草稿") }
+                        OutlinedButton(onClick = onViewStatus, modifier = Modifier.testTag("revision_view_status")) { Text("查看发布状态") }
+                    }
+                }
             }
-        }
         }
     }
     if (showAbandonConfirm && onAbandonStaleDraft != null) {
