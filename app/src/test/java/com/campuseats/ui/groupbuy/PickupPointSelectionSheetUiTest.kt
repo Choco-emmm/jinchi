@@ -151,7 +151,7 @@ class PickupPointSelectionSheetUiTest {
             )
         }
 
-        rule.onNodeWithTag("activity_detail_campus_join").performScrollTo().performClick()
+        rule.onNodeWithTag("activity_detail_campus_join").assertIsDisplayed().performClick()
         rule.waitForTag("campus_join_sheet").assertIsDisplayed()
         rule.onNodeWithTag("campus_join_point_pp-1").assertIsSelected()
         rule.onNodeWithTag("campus_join_point_pp-out").assertDoesNotExist()

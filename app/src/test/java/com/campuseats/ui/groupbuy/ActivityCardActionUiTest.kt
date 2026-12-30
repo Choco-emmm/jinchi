@@ -1,6 +1,9 @@
 package com.campuseats.ui.groupbuy
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -124,17 +127,15 @@ class ActivityCardActionUiTest {
             ),
         )
 
-        // 待开订预告不在默认可订段，切到「全部」再核对卡片主操作与溢出菜单。
-        rule.onNodeWithTag("segment_ALL").performScrollTo().performClick()
-        shown("card_main_preview_follow_a-preview")
-        shown("activity_channel_a-preview")
-        shown("skip_activity_a-preview")
-        // 删除收进更多菜单，菜单展开前不可见。
-        rule.onNodeWithTag("delete_activity_a-preview").assertDoesNotExist()
-
-        rule.onNodeWithTag("activity_overflow_a-preview").performClick()
-        rule.waitForTag("delete_activity_a-preview").assertIsDisplayed()
-        rule.onNodeWithTag("delete_activity_a-preview").performClick()
+        searchPreviews()
+        rule.waitForTag("card_main_preview_reminder_a-preview").performScrollTo()
+            .assertTextEquals("关注").performClick()
+        assertThat(followedIds).containsExactly("a-preview" to true)
+        rule.onNodeWithText("删除活动").assertDoesNotExist()
+        rule.onNodeWithTag("activity_overflow_a-preview").performScrollTo().performClick()
+        rule.waitForText("打开下单入口").assertIsDisplayed()
+        rule.waitForText("跳过").performScrollTo().assertIsDisplayed()
+        rule.waitForText("删除活动").performScrollTo().assertIsDisplayed().performClick()
         assertThat(deletedIds).containsExactly("a-preview")
     }
 
@@ -189,8 +190,8 @@ class ActivityCardActionUiTest {
         val ended = activity("a-end", GroupBuyDisposition.PENDING, BookingState.UNKNOWN, now - 3_600_000L)
             .copy(isClosed = true, cutoffAtEpochMillis = now - 3_600_000L)
         val cutoffWithPickup = activity(
-            "a-cut-pick", GroupBuyDisposition.PENDING, BookingState.UNKNOWN, now - 4 * 3_600_000L,
-        ).copy(cutoffAtEpochMillis = now - 3_600_000L, pickupAtEpochMillis = now + 3_600_000L)
+            "a-cut-pick", GroupBuyDisposition.JOINED, BookingState.UNKNOWN, now - 4 * 3_600_000L,
+        ).copy(activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY, cutoffAtEpochMillis = now - 3_600_000L, pickupAtEpochMillis = now + 3_600_000L)
 
         val receiptIds: MutableList<String> = mutableListOf()
         rule.setScrollableThemedContent {
@@ -213,16 +214,14 @@ class ActivityCardActionUiTest {
             )
         }
 
-        // 默认可订段：收货按钮不出现。
-        rule.onNodeWithTag("confirm_receipt_a-cut-nopick").assertDoesNotExist()
-
-        // 切全部并展开已截单分区：只有缺收货时刻的截单团出现按钮。
-        rule.onNodeWithTag("segment_ALL").performScrollTo().performClick()
-        rule.onNodeWithTag("cutoff_section").performScrollTo().performClick()
-        rule.waitForTag("confirm_receipt_a-cut-nopick").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("confirm_receipt_a-cut-pick").assertDoesNotExist()
-
-        rule.onNodeWithTag("confirm_receipt_a-cut-nopick").performClick()
+        // 收货在「我跟的」行菜单中；有取货时刻的场次不提供该操作。
+        rule.onNodeWithTag("activity_overflow_a-cut-nopick").assertDoesNotExist()
+        rule.onNodeWithTag("segment_JOINED").performScrollTo().performClick()
+        rule.waitForTag("activity_overflow_a-cut-pick").performScrollTo().performClick()
+        rule.onNodeWithText("已收到货").assertDoesNotExist()
+        rule.waitForText("打开下单入口").performClick()
+        rule.waitForTag("activity_overflow_a-cut-nopick").performScrollTo().performClick()
+        rule.waitForText("已收到货").performScrollTo().assertIsDisplayed().performClick()
         assertThat(receiptIds).containsExactly("a-cut-nopick")
     }
 
@@ -277,9 +276,14 @@ class ActivityCardActionUiTest {
             ),
         )
 
-        // 待开订预告不在默认可订段，切到「全部」再核对已关注预告的提醒主操作。
-        rule.onNodeWithTag("segment_ALL").performScrollTo().performClick()
-        shown("card_main_preview_reminder_a-followed")
-        rule.onNodeWithTag("card_main_preview_follow_a-followed").assertDoesNotExist()
+        searchPreviews()
+        rule.waitForTag("card_main_preview_reminder_a-followed").performScrollTo()
+            .assertTextEquals("设提醒").performClick()
+        rule.waitForTag("reminder_absolute_a-followed").assertIsDisplayed()
+    }
+
+    private fun searchPreviews() {
+        rule.waitForTag("group_filter_toggle").performScrollTo().performClick()
+        rule.waitForTag("activity_search").performScrollTo().performTextInput("贝果")
     }
 }

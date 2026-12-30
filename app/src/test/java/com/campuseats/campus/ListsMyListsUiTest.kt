@@ -21,10 +21,8 @@ import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
-import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -35,28 +33,18 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w360dp-h900dp")
 class ListsMyListsUiTest {
-    @get:Rule val tempFolder = TemporaryFolder()
-    @get:Rule val compose = createComposeRule()
-    @get:Rule val resources = UiResourceLifecycleRule()
+    private val tempFolder = TemporaryFolder()
+    private val compose = createComposeRule()
+    private val resources = UiResourceLifecycleRule()
+    @get:Rule val rules = uiTestRuleChain(resources, compose, tempFolder)
 
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
-    private val dbs = mutableListOf<com.campuseats.storage.db.CampusEatsDatabase>()
-    private val scopes = mutableListOf<CoroutineScope>()
     private lateinit var pendingDir: java.io.File
-
-    @After
-    fun closeExtras() {
-        scopes.forEach { it.cancel() }
-        dbs.forEach { it.close() }
-        scopes.clear()
-        dbs.clear()
-    }
 
     private fun newContainer(service: CampusListService): AppContainer {
         val db = TestFixtures.newInMemoryDb(context)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        dbs += db
-        scopes += scope
+        resources.register(db, scope)
         pendingDir = tempFolder.newFolder("pending")
         return AppContainer(
             clock = FakeClock(1_760_000_000_000L),
@@ -213,7 +201,9 @@ class ListsMyListsUiTest {
         assertThat(runBlocking { container.backupService.exportFull().merchants }).isEmpty()
         assertThat(runBlocking { container.pendingListImports.entries() }).hasSize(1)
         compose.waitForTag("campus_lists_back").performClick()
-        compose.onNodeWithText("继续导入 rules.json", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        compose.waitForText("已导入与更新").assertIsDisplayed()
+        // 返回后 ImportedLists 重新从磁盘读取待处理条目。
+        compose.waitForText("继续导入 rules.json").performScrollTo().assertIsDisplayed()
     }
 
     /**

@@ -567,7 +567,7 @@ class GroupBuyActivityDetailUiTest {
         }
 
         composeRule.waitForTag("activity_detail_pending_bar")
-        composeRule.onNodeWithTag("activity_detail_confirm_ok").performClick()
+        composeRule.onNodeWithTag("activity_detail_confirm_ok").performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitForText("已确认无误")
 
         composeRule.onNodeWithTag("activity_detail_pending_bar").assertDoesNotExist()
@@ -903,6 +903,7 @@ class GroupBuyActivityDetailUiTest {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 GroupBuysAndLeadsSection(
                     activities = listOf(campusJoined, onlineJoined),
+                    todayEpochDay = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toEpochDay().toInt(),
                     leads = emptyList(),
                     merchants = listOf(campusMerchant, onlineMerchant),
                     zoneId = zone,
@@ -923,7 +924,7 @@ class GroupBuyActivityDetailUiTest {
         composeRule.onNodeWithText("已跟团 · 三饭 · 少辣", useUnmergedTree = true)
             .performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(
-            "已跟团 · 1 笔 2 件 ¥24.00 · 运输中 · 10/12 发货 · 备注：放自提柜",
+            "已跟团 · 1 笔 2 件 ¥24.00 · 待发货 · 10/12 发货 · 备注：放自提柜",
             useUnmergedTree = true,
         ).performScrollTo().assertIsDisplayed()
 

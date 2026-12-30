@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -178,7 +179,7 @@ class NavigationBaselineUiTest {
         composeRule.onNodeWithTag("activity_merchant_picker_chip_${merchant.merchant.id}").performClick()
         composeRule.onNodeWithTag("activity_summary").performScrollTo().performTextReplacement("改后摘要")
         composeRule.onNodeWithTag("save_activity_button").performClick()
-        composeRule.waitForTag("activity_detail_edit")
+        composeRule.waitForTag("activity_detail_more").assertIsDisplayed()
         val saved = runBlocking { container.groupBuyRepository.observeActivities().first() }.single()
         assertThat(saved.summary).isEqualTo("改后摘要")
         assertThat(saved.merchantId).isEqualTo(merchant.merchant.id)
@@ -194,7 +195,7 @@ class NavigationBaselineUiTest {
         composeRule.onNodeWithTag("save_activity_button").performClick()
         composeRule.waitForTag("merge_SUMMARY").performClick()
         composeRule.onNodeWithTag("merge_confirm").performClick()
-        composeRule.waitForTag("activity_detail_edit")
+        composeRule.waitForTag("activity_detail_more").assertIsDisplayed()
         val updated = runBlocking { container.groupBuyRepository.getAllActivities() }.single()
         assertThat(updated.id).isEqualTo(saved.id)
         assertThat(updated.summary).isEqualTo("测试餐厅")
@@ -257,13 +258,11 @@ class NavigationBaselineUiTest {
         composeRule.waitForTag("topbar_meal_ledger").performClick()
         composeRule.waitForTag("meal_tab_add").performClick()
         composeRule.waitForTag("meal_merchant_picker_skip").assertIsDisplayed().performClick()
-        // #587 记一餐新建时默认折叠商家栏，先点「展开」再填快照店名。
-        val expandMerchant = hasText("商家", substring = true) and hasText("展开", substring = true)
-        composeRule.waitForNode(expandMerchant)
-        composeRule.onNode(expandMerchant).performScrollTo().performClick()
+        composeRule.waitForTag("meal_merchant_toggle").performScrollTo().performClick()
         composeRule.waitForTag("meal_merchant_snapshot").performScrollTo().performTextInput("校门口糖水铺")
+        composeRule.onNodeWithText("完成").performScrollTo().performClick()
         composeRule.onNodeWithTag("meal_items_input").performScrollTo().performTextInput("绿豆沙")
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_meal_button").assertIsDisplayed().performClick()
         composeRule.waitForNode(hasText("拒绝记餐", substring = true))
         composeRule.runOnIdle { assertThat(nav.currentDestination?.route).isEqualTo(AppRoutes.MEAL_NEW_UNBOUND) }
         composeRule.onNodeWithTag("meal_item_chip_0").assertExists()
@@ -271,7 +270,7 @@ class NavigationBaselineUiTest {
         assertThat(records()).isEmpty()
 
         db.execSQL("DROP TRIGGER fail_meal")
-        composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("save_meal_button").assertIsDisplayed().performClick()
         composeRule.waitForTag("ledger_back")
         val saved = records().single()
         assertThat(saved.merchantId).isNull()
@@ -306,7 +305,8 @@ class NavigationBaselineUiTest {
         val db = resources.database!!.openHelper.writableDatabase
         db.execSQL("CREATE TRIGGER fail_insert BEFORE INSERT ON merchants BEGIN SELECT RAISE(ABORT, '拒绝写入'); END")
         launch()
-        composeRule.onNodeWithText("添加第一家商家").performScrollTo().performClick()
+        composeRule.waitForTag("home_today_action_list").performScrollToNode(hasText("添加第一家商家"))
+        composeRule.waitForText("添加第一家商家").performScrollTo().performClick()
         composeRule.waitForTag("merchant_name_input").performTextInput("午餐店")
         composeRule.onNodeWithTag("save_merchant_button").performClick()
         composeRule.waitForNode(hasText("拒绝写入", substring = true))

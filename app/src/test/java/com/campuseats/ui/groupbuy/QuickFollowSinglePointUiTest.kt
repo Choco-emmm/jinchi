@@ -280,7 +280,7 @@ class QuickFollowSinglePointUiTest {
             )
         }
 
-        rule.onNodeWithTag("activity_detail_campus_join").performScrollTo().performClick()
+        rule.onNodeWithTag("activity_detail_campus_join").assertIsDisplayed().performClick()
         rule.waitForTag("quick_follow_snackbar").assertIsDisplayed()
         rule.onNodeWithTag("campus_join_save").assertDoesNotExist()
         assertThat(joinCalls).isEqualTo(1)
@@ -294,7 +294,7 @@ class QuickFollowSinglePointUiTest {
         assertThat(current.disposition).isEqualTo(GroupBuyDisposition.PENDING)
 
         // Tap again -> immediate follow -> Edit opens dialog
-        rule.onNodeWithTag("activity_detail_campus_join").performScrollTo().performClick()
+        rule.onNodeWithTag("activity_detail_campus_join").assertIsDisplayed().performClick()
         rule.waitForTag("quick_follow_edit").performClick()
         rule.waitForTag("campus_join_save").assertIsDisplayed()
     }

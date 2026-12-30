@@ -2,6 +2,7 @@ package com.campuseats.ui.groupbuy
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
@@ -270,7 +271,8 @@ class ActivityChannelEntryUiTest {
     }
 
     @Test
-    fun card_customEntry_showsDedicatedEntryRow() {
+    fun card_customEntry_opensConfiguredTargetFromOverflow() {
+        var opened: GroupBuyActivity? = null
         rule.setScrollableThemedContent {
             GroupBuysAndLeadsSection(
                 activities = listOf(
@@ -295,10 +297,12 @@ class ActivityChannelEntryUiTest {
                 onDeleteActivity = {},
                 onFollow = { _, _ -> },
                 onSetReminder = { _, _, _ -> },
-                onLaunchChannel = {},
+                onLaunchChannel = { opened = it },
             )
         }
 
-        rule.onNodeWithTag("activity_channel_a-custom").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("activity_overflow_a-custom").performScrollTo().assertIsDisplayed().performClick()
+        rule.onNodeWithText("打开下单入口").assertIsDisplayed().performClick()
+        assertThat(opened?.customEntry?.rawTarget).isEqualTo("tt://group/789")
     }
 }

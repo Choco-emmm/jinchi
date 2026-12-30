@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -154,7 +155,8 @@ class OrderPickupPointSelectionUiTest {
         )
 
         composeRule.onNodeWithTag("activity_pickup_label_a-1", useUnmergedTree = true)
-            .assertTextEquals("截单以群通知为准 · 三饭、南门、东门")
+            .assertTextEquals("团餐 · 三饭、南门、东门")
+        composeRule.onNodeWithText("截单以群通知为准").assertExists()
     }
 
     @Test

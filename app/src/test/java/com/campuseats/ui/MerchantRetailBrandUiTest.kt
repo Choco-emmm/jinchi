@@ -4,8 +4,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -51,8 +50,10 @@ class MerchantRetailBrandUiTest {
         }
 
         composeRule.onNodeWithTag("merchant_name_input").performTextInput("农心")
-        composeRule.onNodeWithTag("supply_mode_RETAIL_BRAND").performScrollTo().performClick()
+        composeRule.onNodeWithText("商家类型").performScrollTo().performClick()
+        composeRule.waitForTag("supply_mode_RETAIL_BRAND").performScrollTo().performClick()
 
+        composeRule.onNodeWithText("渠道入口").performScrollTo().performClick()
         // 新渠道预设在编辑器平台芯片行中可见。
         composeRule.waitForTag("channel_0_platform_TAOBAO_TMALL").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("channel_0_platform_JD").performScrollTo().assertIsDisplayed()
@@ -105,7 +106,7 @@ class MerchantRetailBrandUiTest {
 
         composeRule.onNodeWithTag("merchant_card_retail-1").assertExists()
 
-        composeRule.onAllNodesWithText("零售品牌").onFirst().performScrollTo().performClick()
+        composeRule.onNodeWithTag("merchant_mode_RETAIL_BRAND").performScrollTo().performClick()
 
         assertThat(filterState.value.supplyMode).isEqualTo(SupplyMode.RETAIL_BRAND)
         composeRule.onNodeWithTag("merchant_card_retail-1").assertExists()

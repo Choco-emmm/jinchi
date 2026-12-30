@@ -391,6 +391,7 @@ class MerchantDetailOperatingProfileUiTest {
         composeRule.onNodeWithContentDescription("返回").performClick()
         composeRule.waitForTag("merchant_card_$merchantId")
         composeRule.waitForTag("merchant_card_$merchantId").performScrollTo().performClick()
+        composeRule.waitForTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.waitForTag("merchant_default_pickup_points")
 
         composeRule.onNodeWithTag("merchant_default_point_chip_${pp1.id}").performScrollTo().assertIsSelected()

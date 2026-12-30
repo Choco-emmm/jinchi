@@ -440,6 +440,7 @@ class Spec627EndToEndNotificationRegressionTest {
         send(single)
         send(realWechat)
         send(message("面包群", "[20条]"))
+        send(message("面包群", "[19条]甲: 你好\n甜品群: 其他消息"))
         send(message("面包群", "[20条]店主: 今天休息").copy(expandedText = "小王：你好\n面包群：今天休息"))
         send(message("面包群", "[20条]消息").copy(messagingConversationTitles = listOf("面包群", "甜品群")))
         send(message("面包群", "[20条]两个会话").copy(isGroupSummary = true))

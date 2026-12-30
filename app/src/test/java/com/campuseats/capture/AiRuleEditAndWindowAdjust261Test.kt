@@ -200,6 +200,7 @@ class AiRuleEditAndWindowAdjust261Test {
             )
         }
 
+        composeRule.onNodeWithTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.onNodeWithTag("detail_suspected_rules_section").performScrollTo().performClick()
         composeRule.onNodeWithTag("detail_suspected_edit_sr-1").performScrollTo().performClick()
         composeRule.onNodeWithTag("suspected_rule_edit_input").performTextReplacement("二饭外卖柜")

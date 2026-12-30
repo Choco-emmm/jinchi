@@ -237,7 +237,8 @@ class A10InflightReceiptVisualProofTest {
         val merchants = listOf(profile("m-online", "线上面包房", SupplyMode.ONLINE_BAKERY))
         mountDetail(merchants, "线上面包房", dark = false)
         composeRule.onNodeWithTag("detail_order_card_0").assertExists()
-        composeRule.onNodeWithText("运输中").assertExists()
+        // 发货日在两天后，按待发货展示。
+        composeRule.onNodeWithText("待发货").assertExists()
         composeRule.onNodeWithText("已收货 · 待入库").assertExists()
         capture("detail-light-360")
     }

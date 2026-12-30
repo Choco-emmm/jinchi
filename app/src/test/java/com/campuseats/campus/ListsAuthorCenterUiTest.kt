@@ -199,8 +199,10 @@ class ListsAuthorCenterUiTest {
     fun myListsAndCreatorEntriesReturnToProfileAfterBack() {
         mountApp()
 
-        // 「我的」仅保留「我的食单」入口，不再重复展示「食单广场」。
-        compose.onAllNodesWithTag("profile_my_lists").assertCountEquals(0)
+        // 广场与私人食单均从「我的」进入，返回时都要保留个人页。
+        compose.waitForTag("profile_my_lists").performScrollTo().performClick()
+        compose.waitForTag("home_my_lists").assertIsDisplayed()
+        compose.waitForTag("campus_lists_back").performClick()
         compose.waitForTag("profile_creator").performScrollTo().performClick()
         compose.waitForText("我的食单").assertIsDisplayed()
         compose.waitForTag("my_food_lists_more").performClick()
@@ -209,6 +211,6 @@ class ListsAuthorCenterUiTest {
         compose.waitForTag("campus_lists_back").performClick()
         compose.waitForText("我的食单").assertIsDisplayed()
         compose.waitForTag("my_food_lists_back").performClick()
-        compose.waitForTag("profile_greeting").assertIsDisplayed()
+        compose.waitForTag("profile_greeting").performScrollTo().assertIsDisplayed()
     }
 }

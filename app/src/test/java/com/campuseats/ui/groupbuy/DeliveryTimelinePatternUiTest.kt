@@ -1,6 +1,7 @@
 package com.campuseats.ui.groupbuy
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -158,11 +159,11 @@ class DeliveryTimelinePatternUiTest {
         composeRule.onNodeWithTag("activity_detail_delivery_pattern").assertIsDisplayed()
         composeRule.onNodeWithText("通常规律 · 仅供参考").assertIsDisplayed()
         composeRule.onNodeWithText("常见路线：三饭 → 南门").assertIsDisplayed()
-        composeRule.onNodeWithText("历史间隔约 10 分钟").assertIsDisplayed()
+        composeRule.onNodeWithText("历史间隔约 10 分钟").performScrollTo().assertIsDisplayed()
 
         // 第三层：实选取餐点（独立于配送时间线）。
         composeRule.onNodeWithTag("activity_detail_actual_point").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("实选取餐点：三饭").assertIsDisplayed()
+            .assertTextEquals("三饭")
     }
 
     @Test

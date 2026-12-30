@@ -51,6 +51,10 @@ class WechatFoldedEvidenceEvaluatorTest {
         val bare = single.copy(conversationTitle = null, isGroupConversation = null)
         listOf(
             bare.copy(text = "[20条]"),
+            bare.copy(text = "[20条]甲: 你好\n乙群: 其他消息"),
+            bare.copy(text = "[20条]甲:\r\n乙群: 其他消息"),
+            bare.copy(text = "[20条]   : 未知来源"),
+            bare.copy(expandedText = "乙群: 其他消息"),
             bare.copy(expandedText = "小王：你好\n午饭群：开团"),
             single.copy(title = "微信"),
             single.copy(bigTitle = "小王"),

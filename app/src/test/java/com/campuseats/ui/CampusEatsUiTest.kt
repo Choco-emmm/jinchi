@@ -175,20 +175,22 @@ class CampusEatsUiTest {
         composeRule.waitForTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("directory_food_lists").performClick()
         composeRule.waitForTag("home_my_lists").performClick()
-        composeRule.waitForText("我的记录").assertIsDisplayed()
+        composeRule.waitForTag("my_food_lists_list").assertIsDisplayed()
         fun click(text: String) = composeRule.waitForText(text).performScrollTo().performClick()
         fun openRulePack() {
             composeRule.waitForTag("food_list_editor_share_publish").performClick()
             composeRule.waitForTag("food_list_editor_open_export").performClick()
             composeRule.waitForTag("publish_private_share_btn").performScrollTo().performClick()
         }
-        click("制作食单")
+        composeRule.waitForTag("my_food_lists_create").performClick()
+        composeRule.waitForTag("my_food_lists_quick_create_skip").performClick()
         composeRule.waitForTag("food_list_editor_title").performClick()
         composeRule.waitForTag("food_list_editor_title_input").performTextReplacement("早餐合集")
         composeRule.waitForTag("food_list_editor_meta_confirm").performClick()
         composeRule.waitForTag("food_list_editor_list")
             .performScrollToNode(hasTestTag("food_list_editor_add_recommendation"))
         composeRule.onNodeWithTag("food_list_editor_add_recommendation").performClick()
+        composeRule.waitForTag("add_recommendation_tab_MERCHANTS").performClick()
         composeRule.waitForTag("add_recommendation_merchant_${local.merchant.id}").performClick()
         composeRule.waitForTag("add_recommendation_confirm").performClick()
 
@@ -475,6 +477,7 @@ class CampusEatsUiTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h900dp")
     fun homeShell_showsFiveTabsAndMealRecordsDualEntry() {
         runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
         composeRule.setContent {
@@ -570,9 +573,11 @@ class CampusEatsUiTest {
         composeRule.onNodeWithTag("stance_FAVORITE").performScrollTo().performClick()
 
         // Select custom group 午饭
+        composeRule.onNodeWithText("别名与自定义分组").performScrollTo().performClick()
         composeRule.onNodeWithText("午饭").performScrollTo().performClick()
 
         // Select channel platform 淘宝闪购 and fill share code
+        composeRule.onNodeWithText("渠道入口").performScrollTo().performClick()
         composeRule.onNodeWithTag("channel_0_platform_TAOBAO_SHANGOU").performScrollTo().performClick()
         composeRule.onNodeWithTag("channel_0_target_input").performScrollTo().performTextInput("￥DEMO_UI_CODE￥")
 
@@ -603,6 +608,7 @@ class CampusEatsUiTest {
 
         openFirstMerchantEditor()
         composeRule.waitForTag("merchant_name_input").performTextInput("小程序面包C")
+        composeRule.onNodeWithText("渠道入口").performScrollTo().performClick()
         composeRule.onNodeWithTag("channel_0_platform_MINI_PROGRAM").performScrollTo().performClick()
         composeRule.onNodeWithTag("channel_0_target_input").performScrollTo()
             .performTextInput("#小程序://面包店/demoC")
@@ -640,6 +646,7 @@ class CampusEatsUiTest {
 
         openFirstMerchantEditor()
         composeRule.waitForTag("merchant_name_input").performTextInput("整段分享商家")
+        composeRule.onNodeWithText("渠道入口").performScrollTo().performClick()
         composeRule.onNodeWithTag("channel_0_platform_TAOBAO_SHANGOU").performScrollTo().performClick()
         composeRule.onNodeWithTag("channel_0_target_input").performScrollTo()
             .performTextInput(taobaoSample)
@@ -846,10 +853,12 @@ class CampusEatsUiTest {
         }
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("segment_ALL").performScrollTo().performClick()
+        composeRule.waitForTag("segment_JOINED").performScrollTo().performClick()
         composeRule.onNodeWithTag("tab_TODAY").performClick()
+        composeRule.waitForTag("home_today_action_list").performScrollToNode(hasText("待核实开团"))
         composeRule.waitForText("待核实开团").performScrollTo().performClick()
-        composeRule.waitForTag("segment_PENDING_VERIFICATION").assertIsSelected()
+        composeRule.waitForTag("pending_back").assertIsDisplayed()
+        composeRule.waitForText("待核实消息").assertIsDisplayed()
     }
 
     @Test
@@ -858,14 +867,16 @@ class CampusEatsUiTest {
         val restoration = StateRestorationTester(composeRule)
         restoration.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("segment_ALL").performScrollTo().performClick()
+        composeRule.waitForTag("segment_JOINED").performScrollTo().performClick()
         composeRule.onNodeWithTag("tab_PANTRY").performClick()
+        composeRule.waitForNode(hasContentDescription("搜索囤货"))
+        composeRule.onNode(hasContentDescription("搜索囤货")).performClick()
         composeRule.waitForTag("pantry_search_input").performScrollTo().performTextInput("吐司")
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("segment_ALL").assertIsSelected()
+        composeRule.waitForTag("segment_JOINED").assertIsSelected()
         restoration.emulateSavedInstanceStateRestore()
         composeRule.waitForTag("tab_GROUP_BUYS").assertIsSelected()
-        composeRule.waitForTag("segment_ALL").assertIsSelected()
+        composeRule.waitForTag("segment_JOINED").assertIsSelected()
         composeRule.onNodeWithTag("tab_PANTRY").performClick()
         composeRule.waitForTag("pantry_search_input").assertTextContains("吐司")
     }

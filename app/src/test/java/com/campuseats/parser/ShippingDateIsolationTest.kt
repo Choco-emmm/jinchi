@@ -14,6 +14,14 @@ class ShippingDateIsolationTest {
         FakeClock(dt.atZone(zone).toInstant().toEpochMilli(), zone)
 
     @Test
+    fun minimumPortionsDoNotHideLunchPickupButShippingDatesStayIsolated() {
+        val text = "12.20 周日午餐 11:00-11:30 取餐 10份起送，12.22 顺丰发货 5份起送"
+        val slots = GroupBuyTimeParser.parse(text, clockAt(LocalDateTime.of(2026, 12, 18, 10, 0)))
+        assertThat(slots.map { it.dateEpochDay }).containsExactly(LocalDate.of(2026, 12, 20).toEpochDay())
+        assertThat(slots.single().hasSpecificTime).isTrue()
+    }
+
+    @Test
     fun dajuMantouShippingDateDoesNotPolluteOpenDate() {
         val text = """
             小程序开售咯！  需要的宝宝可以点进朋友圈小程序购买了。也可微信公众号搜大橘馒头购买

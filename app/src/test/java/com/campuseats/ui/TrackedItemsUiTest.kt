@@ -2,8 +2,6 @@ package com.campuseats.ui
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -153,10 +151,11 @@ class TrackedItemsUiTest {
 
         // 囤货子页的待补货卡片来自 Room Flow 首帧，慢机上晚于点击渲染：
         // 等真实终态出现再断言，避免把「还没渲染」读成「没显示」。
-        composeRule.waitForTag("replenishment_header").assertIsDisplayed()
+        composeRule.waitForText("想尝试").performScrollTo().assertIsDisplayed()
         composeRule.waitForText(WISH_NAME).performScrollTo().assertIsDisplayed()
 
-        composeRule.onAllNodesWithText("去购买").onFirst().performClick()
+        composeRule.waitForText("去购买").performScrollTo().performClick()
+        composeRule.waitForText("打开渠道 ›").performClick()
 
         assertThat(launchPort.openedUris.map { it.uri }).contains(BRAND_URL)
     }

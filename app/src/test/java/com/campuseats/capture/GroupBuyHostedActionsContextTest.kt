@@ -45,7 +45,18 @@ import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.storage.db.CampusEatsDatabase
+import com.campuseats.storage.MerchantReminderScope
+import com.campuseats.storage.UserPreferencesRepository
+import com.campuseats.testutil.FakeGroupBuyReminderPort
+import com.campuseats.testutil.TestFixtures
 import com.campuseats.testutil.FakeClock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import com.campuseats.testutil.FakeL2ParserClient
 import com.campuseats.testutil.FakeL2Transport
 import com.google.common.truth.Truth.assertThat
@@ -70,6 +81,9 @@ import java.time.LocalDate
 @Config(sdk = [35])
 class GroupBuyHostedActionsContextTest {
 
+    @get:Rule val folder = TemporaryFolder()
+    private val storeJob = SupervisorJob()
+    private val reminders = FakeGroupBuyReminderPort()
     private lateinit var database: CampusEatsDatabase
     private lateinit var clock: FakeClock
     private lateinit var merchants: MerchantRepository
@@ -102,6 +116,7 @@ class GroupBuyHostedActionsContextTest {
 
     @After
     fun tearDown() {
+        runBlocking { storeJob.cancelAndJoin() }
         database.close()
     }
 
@@ -135,7 +150,18 @@ class GroupBuyHostedActionsContextTest {
         )
     }
 
-    private fun buildConsumer(l2: L2ParserClient) = DurableInboxConsumerService(
+    private suspend fun consumerWithOpenReminders(l2: L2ParserClient): DurableInboxConsumerService {
+        val preferences = UserPreferencesRepository(
+            TestFixtures.newTestDataStore(folder.newFolder(), CoroutineScope(storeJob + Dispatchers.IO)), clock,
+        )
+        preferences.setGroupBuyRemindersMasterEnabled(true)
+        preferences.setNewGroupBuyReminderScope(MerchantReminderScope.ALL_MERCHANTS, emptySet())
+        return buildConsumer(l2, preferences)
+    }
+
+    private fun buildConsumer(l2: L2ParserClient, preferences: UserPreferencesRepository? = null) = DurableInboxConsumerService(
+        preferences = preferences,
+        groupBuyReminderPort = reminders,
         inbox = inbox,
         sink = captureService(l2),
         scheduler = FakeInboxScheduler(),
@@ -478,7 +504,7 @@ class GroupBuyHostedActionsContextTest {
             """{"actions":[{"action":"CREATE","summary":"星期六接龙"},{"action":"CREATE","summary":"星期天接龙自提"}]}""",
         )
         val model = FakeL2ParserClient(both)
-        val consumer = buildConsumer(model)
+        val consumer = consumerWithOpenReminders(model)
         // 只让周六的真实 Room 写入失败，模型仍一次返回两条动作，顺序与通知相反。
         val db = database.openHelper.writableDatabase
         db.execSQL(
@@ -509,7 +535,9 @@ class GroupBuyHostedActionsContextTest {
         assertThat(model.calls.last().text.substringAfter("本次待处理新消息：").trim()).isEqualTo("星期六接龙")
         assertThat(inbox.findById(saturday.id)?.status).isEqualTo(InboxStatus.DONE)
         assertThat(groupBuys.observeActivities().first().map { it.summary }).containsExactly("星期天接龙自提", "星期六接龙")
-        assertThat(alerts.shown).hasSize(2)
+        // #627 重提与重放不补发旧提醒，首次成功入库的周日场只提醒一次。
+        assertThat(reminders.notified.flatMap { it.activityIds }).containsExactly(saved.id)
+        assertThat(alerts.shown).isEmpty()
 
         clock.advanceByMillis(60_000)
         model.response = both
@@ -518,7 +546,9 @@ class GroupBuyHostedActionsContextTest {
         consumer.processDue()
         assertThat(groupBuys.observeActivities().first()).hasSize(2)
         assertThat(audit.observeLogs().first().count { it.outcome == "AutoPromoted" }).isEqualTo(2)
-        assertThat(alerts.shown).hasSize(2)
+        // #627 重提与重放不补发旧提醒，首次成功入库的周日场只提醒一次。
+        assertThat(reminders.notified.flatMap { it.activityIds }).containsExactly(saved.id)
+        assertThat(alerts.shown).isEmpty()
     }
 
     @Test
@@ -558,7 +588,7 @@ class GroupBuyHostedActionsContextTest {
     fun targetedMenuAndDeliveryChangesKeepTheSameWatchedLunchAndItsTimes() = runTest {
         seedMerchantAndHostedSource()
         val model = FakeL2ParserClient()
-        val consumer = buildConsumer(model)
+        val consumer = consumerWithOpenReminders(model)
         suspend fun send(id: String, text: String, json: String) {
             model.response = Result.success(json)
             enqueue("甜品福利群", id, text, now)
@@ -584,7 +614,8 @@ class GroupBuyHostedActionsContextTest {
         assertThat(saved.cutoffAtEpochMillis).isEqualTo(lunch.cutoffAtEpochMillis)
         assertThat(saved.disposition).isEqualTo(GroupBuyDisposition.WATCHING)
         assertThat(groupBuys.observeActivities().first()).containsExactly(saved)
-        assertThat(alerts.shown).hasSize(1)
+        assertThat(reminders.notified.flatMap { it.activityIds }).containsExactly(lunch.id)
+        assertThat(alerts.shown).isEmpty()
     }
 
     @Test

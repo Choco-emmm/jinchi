@@ -1,6 +1,7 @@
 package com.campuseats.ui.groupbuy
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -33,7 +34,7 @@ class CampusMealCalendarSectionUiTest {
 
     private val now = 1_760_000_000_000L
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
-    private val today = LocalDate.now(zone).toEpochDay()
+    private val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toEpochDay()
 
     private fun merchantProfile(): MerchantProfile {
         val merchant = Merchant(
@@ -97,9 +98,11 @@ class CampusMealCalendarSectionUiTest {
         rule.onNodeWithTag("group_calendar_open").performScrollTo().performClick()
         rule.onNodeWithTag("calendar_quick_今天").performScrollTo().assertIsDisplayed()
 
-        // 浏览快捷日（明天 / 全部）只改内部过滤，卡片不提供「去翻这顿」。
+        // 浏览快捷日（明天 / 今天）只改内部过滤，卡片不提供「去翻这顿」。
         rule.onNodeWithTag("calendar_quick_明天").performScrollTo().performClick()
-        rule.onNodeWithTag("calendar_quick_all").performScrollTo().performClick()
+        rule.onNodeWithTag("calendar_quick_明天").assertIsSelected()
+        rule.onNodeWithTag("calendar_quick_今天").performScrollTo().performClick()
+        rule.onNodeWithTag("calendar_quick_今天").assertIsSelected()
         rule.onNodeWithText("去翻这顿").assertDoesNotExist()
 
         // 校园、线上和列表互斥，首次翻月直接跳到下一个月，离开再回来仍保留。
@@ -111,6 +114,7 @@ class CampusMealCalendarSectionUiTest {
         rule.onNodeWithText(monthLabel).performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("group_view_list").performScrollTo().performClick()
         rule.onNodeWithTag("online_cal_next").assertDoesNotExist()
+        rule.onNodeWithTag("group_filter_toggle").performScrollTo().performClick()
         rule.onNodeWithTag("activity_search").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("group_calendar_open").performScrollTo().performClick()
         rule.onNodeWithTag("group_view_calendar").performScrollTo().performClick()

@@ -39,11 +39,14 @@ class MerchantNotesUiTest {
         }
 
         composeRule.onNodeWithTag("merchant_name_input").performTextInput("吐司店")
+        composeRule.onNodeWithText("菜单与对外介绍").performScrollTo().performClick()
         composeRule.onNodeWithText("攻略 / 菜单链接（选填）").assertExists()
-        composeRule.onNodeWithText("本期菜单（选填）").assertExists()
-        composeRule.onNodeWithTag("merchant_notes").performTextInput("微辣就很辣\n周五不上新")
-        composeRule.onNodeWithTag("merchant_menu").performTextInput("牛肉面 ¥20\n卤蛋 ¥3")
-        composeRule.onNodeWithTag("channel_0_target_input").performTextInput("https://weidian.com/?userid=toast")
+        composeRule.onNodeWithText("菜名与参考价，每行一道").assertExists()
+        composeRule.onNodeWithTag("merchant_menu").performScrollTo().performTextInput("牛肉面 ¥20\n卤蛋 ¥3")
+        composeRule.onNodeWithText("备注与团购规律").performScrollTo().performClick()
+        composeRule.onNodeWithTag("merchant_notes").performScrollTo().performTextInput("微辣就很辣\n周五不上新")
+        composeRule.onNodeWithText("渠道入口").performScrollTo().performClick()
+        composeRule.onNodeWithTag("channel_0_target_input").performScrollTo().performTextInput("https://weidian.com/?userid=toast")
         composeRule.onNodeWithTag("save_merchant_button").performClick()
 
         assertThat(saved?.notes).isEqualTo("微辣就很辣\n周五不上新")

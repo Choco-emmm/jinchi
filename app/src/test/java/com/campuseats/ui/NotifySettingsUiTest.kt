@@ -405,8 +405,8 @@ class NotifySettingsUiTest {
         )
 
         composeRule.setContent { CampusEatsApp(container = container) }
-        composeRule.onNodeWithTag("tab_PROFILE").performClick()
-        composeRule.onNodeWithTag("profile_notify").performScrollTo().performClick()
+        composeRule.waitForTag("tab_PROFILE").performClick()
+        composeRule.waitForTag("profile_notify").performScrollTo().performClick()
 
         composeRule.onNodeWithText("明天 11:40 开团").assertDoesNotExist()
         composeRule.waitForTag("recognition_troubleshooting_toggle").performScrollTo().performClick()
@@ -479,9 +479,9 @@ class NotifySettingsUiTest {
         runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
         composeRule.setContent { CampusEatsApp(container = container) }
 
-        composeRule.onNodeWithTag("tab_PROFILE").performClick()
-        composeRule.onNodeWithTag("profile_notify").performScrollTo().performClick()
-        composeRule.onNodeWithTag("notify_permission_button").performClick()
+        composeRule.waitForTag("tab_PROFILE").performClick()
+        composeRule.waitForTag("profile_notify").performScrollTo().performClick()
+        composeRule.waitForTag("notify_permission_button").performScrollTo().performClick()
 
         assertThat(gateway.settingsOpened).isTrue()
     }

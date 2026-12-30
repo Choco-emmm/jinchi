@@ -192,7 +192,7 @@ class GroupBuyInboxAndCalendarUxTest {
 
         // 列表里只有统一的「日历」入口。
         rule.onNodeWithTag("group_calendar_open").performScrollTo().performClick()
-        rule.onNodeWithText("开团日历").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("group_view_list").performScrollTo().assertIsDisplayed().assert(hasText("返回列表"))
 
         // 分段标签是「团餐 / 线上团购」，不再出现旧的两套日历名。
         rule.onNodeWithTag("section_view_calendar").performScrollTo().assertIsSelected().assert(hasText("团餐"))
@@ -219,7 +219,8 @@ class GroupBuyInboxAndCalendarUxTest {
 
         // 「返回列表」仍回到列表视图。
         rule.onNodeWithTag("group_view_list").performScrollTo().performClick()
-        rule.onNodeWithText("开团").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("segment_BOOKABLE").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("group_view_calendar").assertDoesNotExist()
     }
 
     @Test

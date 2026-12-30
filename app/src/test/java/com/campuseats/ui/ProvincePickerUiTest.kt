@@ -25,6 +25,7 @@ import com.campuseats.testutil.TestFixtures
 import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.uiTestRuleChain
 import com.campuseats.testutil.waitForNode
+import com.campuseats.testutil.waitForTag
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -90,8 +91,8 @@ class ProvincePickerUiTest {
     }
 
     private fun openProvinceDialog() {
-        composeRule.onNodeWithTag("tab_PROFILE").performClick()
-        composeRule.onNodeWithTag("profile_province").performScrollTo().performClick()
+        composeRule.waitForTag("tab_PROFILE").performClick()
+        composeRule.waitForTag("profile_province").performScrollTo().performClick()
         composeRule.waitForNode(hasText("默认收货省份"))
     }
 

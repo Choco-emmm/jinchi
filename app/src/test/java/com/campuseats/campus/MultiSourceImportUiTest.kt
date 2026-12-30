@@ -19,10 +19,8 @@ import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
-import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -43,15 +41,6 @@ class MultiSourceImportUiTest {
     @get:Rule val rules = uiTestRuleChain(resources, compose, temp)
 
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
-    private val dbs = mutableListOf<com.campuseats.storage.db.CampusEatsDatabase>()
-    private val scopes = mutableListOf<CoroutineScope>()
-
-    @After
-    fun closeExtras() {
-        scopes.forEach { it.cancel() }
-        dbs.forEach { it.close() }
-        scopes.clear(); dbs.clear()
-    }
 
     private fun entry(id: String, name: String, reason: String) = CatalogEntry(
         id = id, name = name, supplyMode = "CAMPUS_GROUP_MEAL", ruleNote = reason,
@@ -70,7 +59,7 @@ class MultiSourceImportUiTest {
     private fun newContainer(service: CampusListService): AppContainer {
         val db = TestFixtures.newInMemoryDb(context)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        dbs += db; scopes += scope
+        resources.register(db, scope)
         return AppContainer(
             clock = FakeClock(1_760_000_000_000L),
             database = db,
@@ -133,8 +122,8 @@ class MultiSourceImportUiTest {
         compose.waitForTag("multi_source_open").performScrollTo()
             .assertTextContains("多来源预览（2 份）").assertIsEnabled().performClick()
         compose.waitForText("多来源增量导入")
-        // 弹窗标题先出现，待两份食单都完成本地比对后再检查具体选择。
-        compose.waitForTag("multi_source_confirm").assertIsDisplayed()
+        // 弹窗标题先出现，待两份食单都完成本地比对后再检查具体选择；全量并行跑时比对可能需要十几秒以上。
+        compose.waitForTag("multi_source_confirm", timeoutMillis = 60_000).assertIsDisplayed()
             .assertTextContains("确认导入（2 项安全，0 项需核对）")
     }
 

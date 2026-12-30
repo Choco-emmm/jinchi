@@ -42,6 +42,7 @@ import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeExternalLaunchPort
 import com.campuseats.testutil.FakeSecretStore
 import com.campuseats.testutil.TestFixtures
+import com.campuseats.testutil.waitForTag
 import com.campuseats.testutil.waitForNode
 import com.campuseats.ui.settings.CampusListsHost
 import com.campuseats.ui.settings.rememberRuleSyncFeedback
@@ -198,6 +199,11 @@ class RuleSyncUiTest {
         compose.waitForNode(hasText("已进入创作中心"))
     }
 
+    private fun openSync() {
+        compose.waitForTag("my_food_lists_more").performClick()
+        compose.waitForTag("my_food_lists_menu_sync").performClick()
+    }
+
     @Test
     fun creatorCenterSelectsTwoOfThreeWorksCutoffTimeStagesBatchSubmitsAndSkipsWithoutRevertingLocal() = runBlocking {
         val m1 = container.merchantRepository.createMerchant(
@@ -237,6 +243,7 @@ class RuleSyncUiTest {
             }
         }
 
+        openSync()
         compose.waitForNode(hasText("待同步修改"))
         compose.waitForNode(hasText("原值：每天 · 午餐 09:00 开订 → 11:00 截单 · 取餐 12:00"))
         compose.waitForNode(hasText("当前值：每天 · 午餐 09:00 开订 → 10:30 截单 · 取餐 12:00"))
@@ -275,6 +282,10 @@ class RuleSyncUiTest {
         assertThat(fakeService.liveWork(w3.id).content.merchants.single().bookingWindowRules.single().cutoffMinuteOfDay)
             .isEqualTo(11 * 60)
 
+        // Wait for the async diff refresh after submission before selecting another row.
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("sync_diff_${w1.id}_${e1}_BOOKING_WINDOWS").fetchSemanticsNodes().isEmpty()
+        }
         // Skip w3's cutoff diff -> local merchant still has 10:30!
         compose.onNodeWithTag("sync_diff_${w3.id}_${e3}_BOOKING_WINDOWS").performScrollTo().performClick()
         compose.onNodeWithTag("sync_skip_selected").performScrollTo().performClick()
@@ -308,6 +319,7 @@ class RuleSyncUiTest {
             }
         }
 
+        openSync()
         compose.waitForNode(hasText("微信号 breakfast_wx", substring = true))
         compose.onNodeWithTag("sync_diff_${w1.id}_${e1}_CONTACTS").performScrollTo().performClick()
         compose.onNodeWithTag("sync_stage_drafts").performScrollTo().performClick()
@@ -345,6 +357,7 @@ class RuleSyncUiTest {
             }
         }
 
+        openSync()
         compose.waitForNode(hasText("本机资料与已提交食单一致，暂无待同步修改。"))
         compose.waitForIdle()
         // 已恢复会话再次进入创作中心：不重复调用 auth/me，也不因临时清空作者状态重发 catalog。
@@ -384,6 +397,7 @@ class RuleSyncUiTest {
         // 访客态先看到本机草稿并发出首个 catalog 请求（阻塞模拟慢网络）。
         compose.waitUntil(5_000) { fakeService.catalogCalls >= 1 }
         authGate.countDown()
+        openSync()
         compose.waitForNode(hasText("待同步修改"))
         // 作者恢复完成后，同一个创作中心只保留一次共享的 catalog 请求，不再走双分支重复加载。
         assertThat(fakeService.catalogCalls).isEqualTo(1)

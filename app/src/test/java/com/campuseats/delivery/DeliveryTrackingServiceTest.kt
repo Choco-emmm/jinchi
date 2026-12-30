@@ -244,11 +244,22 @@ class DeliveryTrackingServiceTest {
             assist = assist,
         )
 
-        service.handleDeliveryNotice("午餐群", notice("那边到了"), reminder)
+        service.handleDeliveryNotice("午餐群", notice("三饭那边妥了"), reminder)
 
         assertThat(assist.calls).isEmpty()
         // 事件仍然落库，本地不确定结果保留，不提醒。
         assertThat(groupBuys.listAllDeliveryEvents()).hasSize(1)
+        assertThat(reminder.notified).isEmpty()
+    }
+
+    @Test
+    fun arrivedWithoutPoint_doesNotAskAiToGuessTheLocation() = runTest {
+        val activity = setupJoinedSource()
+        val assist = FakeAssist(result = DeliveryAssistResult(normalizedText = "三饭已到"))
+        val service = buildService(resolver = FakeResolver(DeliveryAiGateDecision(true, null)), assist = assist)
+        service.handleDeliveryNotice("午餐群", notice("那边到了"), reminder)
+        assertThat(assist.calls).isEmpty()
+        assertThat(groupBuys.listDeliveryEvents(activity.id).single().pointId).isNull()
         assertThat(reminder.notified).isEmpty()
     }
 
@@ -261,8 +272,8 @@ class DeliveryTrackingServiceTest {
             assist = assist,
         )
 
-        // 本地仅得到无点位结论；AI 授权放行后辅助归一为「三饭已到」，再交本地规则复核。
-        service.handleDeliveryNotice("午餐群", notice("那边到了"), reminder)
+        // 地点明确但阶段口语化；AI 授权放行后辅助归一，再交本地规则复核。
+        service.handleDeliveryNotice("午餐群", notice("三饭那边妥了"), reminder)
 
         assertThat(assist.calls).hasSize(1)
         val events = groupBuys.listDeliveryEvents(activity.id)
@@ -280,7 +291,7 @@ class DeliveryTrackingServiceTest {
             assist = assist,
         )
 
-        service.handleDeliveryNotice("午餐群", notice("那边到了"), reminder)
+        service.handleDeliveryNotice("午餐群", notice("三饭那边妥了"), reminder)
 
         assertThat(assist.calls).hasSize(1)
         // 模型失败回退本地：事件保留，本地不确定结论不提醒，不崩。

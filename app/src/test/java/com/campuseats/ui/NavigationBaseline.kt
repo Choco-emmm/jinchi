@@ -15,7 +15,7 @@ internal fun NavGraphBuilder.registrationSnapshot(): List<NavDestination> {
     return (field.get(this) as List<*>).map { it as NavDestination }
 }
 
-private data class Argument(val nullable: Boolean = false, val hasDefault: Boolean = false, val value: Any? = null)
+private data class Argument(val nullable: Boolean = false, val hasDefault: Boolean = false, val value: Any? = null, val type: NavType<*> = NavType.StringType)
 private data class Destination(val route: String, val args: Map<String, Argument> = emptyMap())
 private fun required(route: String, key: String) = Destination(route, mapOf(key to Argument()))
 
@@ -74,6 +74,9 @@ private val baseline = listOf(
     Destination("settings/keywords"),
     Destination("pricecheck/new"),
     required("pricecheck/{planId}/edit", "planId"),
+    Destination("groupbuy/calendar?preferOnline={preferOnline}", mapOf(
+        "preferOnline" to Argument(hasDefault = true, value = false, type = NavType.BoolType),
+    )),
     Destination("groupbuy/new"),
     required("groupbuy/{activityId}", "activityId"),
     required("groupbuy/{activityId}/edit", "activityId"),
@@ -95,9 +98,8 @@ internal fun assertRegistrationBaseline(nodes: List<NavDestination>) {
     }
     assertThat(routes).containsExactlyElementsIn(baseline.map { it.route }).inOrder()
     for ((node, expected) in nodes.zip(baseline)) {
-        val args = node.arguments.mapValues { (key, arg) ->
-            assertWithMessage("${node.route} $key").that(arg.type).isEqualTo(NavType.StringType)
-            Argument(arg.isNullable, arg.isDefaultValuePresent, arg.defaultValue)
+        val args = node.arguments.mapValues { (_, arg) ->
+            Argument(arg.isNullable, arg.isDefaultValuePresent, arg.defaultValue, arg.type)
         }
         assertWithMessage(expected.route).that(args).isEqualTo(expected.args)
     }

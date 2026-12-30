@@ -329,7 +329,9 @@ class CatalogDeliveryUiTest {
                 onUpdate = {}, onBack = {}, onMessage = {},
             )
         }
-        compose.waitForText("已导入").performClick()
+        compose.waitForTag("home_my_lists").performClick()
+        compose.waitForTag("my_food_lists_more").performClick()
+        compose.waitForTag("my_food_lists_menu_imported").performClick()
         compose.waitForText("联系方式停用提醒")
         compose.waitForCondition("notice rendered") {
             runCatching {

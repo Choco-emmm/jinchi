@@ -154,7 +154,7 @@ class HostedSummaryAndGate260Test {
     }
 
     @Test
-    fun activityCard_displaysAiAndPendingBadgesSeparatelyFromCleanSummary() {
+    fun activityCard_separatesVerificationActionFromCleanAiSummary() {
         val now = clock.nowEpochMillis()
         val merchant = TestFixtures.merchantProfile(id = "m-1", name = "幸福小院")
         val pendingActivity = GroupBuyActivity(
@@ -196,11 +196,10 @@ class HostedSummaryAndGate260Test {
             }
         }
 
-        // U08 紧凑列表卡片不再单独渲染「AI 识别」徽标，保留待核实徽标与干净摘要
-        composeRule.onNodeWithTag("activity_pending_badge_act-pending", useUnmergedTree = true)
+        composeRule.onNodeWithTag("verify_act-pending", useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextEquals("待核实")
+            .assertTextEquals("查看与核实")
         composeRule.onNodeWithText("周一午餐接龙").performScrollTo().assertIsDisplayed()
     }
 }

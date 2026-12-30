@@ -195,6 +195,8 @@ class DiscoveryUiTest {
     }
 
     @Test
+    // Robolectric 在 360dp 宽屏幕上测量含 OutlinedTextField 的 AlertDialog 会持续布局不空闲；320dp 宽可稳定覆盖同一流程。
+    @Config(qualifiers = "w320dp-h900dp")
     fun anonymousWorkReportShowsRateLimitThenConfirmsReceipt() {
         val requests = mutableListOf<JsonObject>()
         val messages = mutableListOf<String>()
@@ -219,7 +221,7 @@ class DiscoveryUiTest {
         openGuideCard(work.id)
         compose.waitForTag("work_report_menu").performScrollTo().performClick()
         compose.waitForText("举报违规食单").performClick()
-        compose.waitForText("违规图文").performClick()
+        compose.waitForText("违规图文").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         compose.onNodeWithTag("work_report_note").performTextInput("图".repeat(201))
         compose.onNodeWithText("提交举报").performClick()
         compose.waitForText("举报次数已达上限").performScrollTo().assertIsDisplayed()
@@ -227,6 +229,9 @@ class DiscoveryUiTest {
         compose.waitForCondition("举报成功") { "已收到举报，管理员会尽快核实" in messages }
         assertThat(requests).hasSize(2)
         assertThat(requests.last().getValue("workId").jsonPrimitive.content).isEqualTo(work.id)
+        val installation = requests.first().getValue("installation").jsonPrimitive.content
+        assertThat(installation.isNotBlank()).isTrue()
+        assertThat(requests.last().getValue("installation").jsonPrimitive.content).isEqualTo(installation)
         assertThat(requests.last().getValue("reasonCode").jsonPrimitive.content).isEqualTo("inappropriate_media")
         assertThat(requests.last().getValue("note").jsonPrimitive.content).isEqualTo("图".repeat(200))
     }
@@ -417,7 +422,9 @@ class DiscoveryUiTest {
                 onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
         }
         compose.waitForText("暂时无法完成，请检查网络后重试。已保留在「已导入 → 待处理分享」，可稍后继续。")
-        compose.waitForText("已导入").performClick()
+        compose.waitForTag("home_my_lists").performClick()
+        compose.waitForTag("my_food_lists_more").performClick()
+        compose.waitForTag("my_food_lists_menu_imported").performClick()
         compose.waitForCondition("resume action ready after initial catalog check") {
             compose.onAllNodes(hasTestTag("resume_share") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         }
@@ -1044,6 +1051,9 @@ class DiscoveryUiTest {
         compose.waitForTag("campus_school_大学").assertIsDisplayed()
         compose.waitForTag("campus_school_学院").assertIsDisplayed()
         compose.waitForTag("location_anywhere").performClick()
+        compose.waitForCondition("anywhere applied") {
+            compose.onAllNodesWithTag("campus_guide_card_work-1").fetchSemanticsNodes().isEmpty()
+        }
         compose.waitForTag("campus_discovery_search").performTextInput("午餐17")
         compose.onNodeWithText("夜宵").assertDoesNotExist()
         openSchoolCampus()
@@ -1168,7 +1178,7 @@ class DiscoveryUiTest {
     }
 
     @Test
-    fun browsingAnotherCampusIsTemporaryEvenAfterSearchAndDetail() {
+    fun browsingAnotherCampusPersistsAfterSearchAndDetail() {
         val container = newContainer(CampusListService { path, _, _ ->
             when (path) {
                 "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work, otherWork))) }
@@ -1187,6 +1197,9 @@ class DiscoveryUiTest {
         compose.waitForTag("campus_guide_card_work-1")
         compose.waitForTag("food_home_location").performClick()
         compose.waitForTag("location_anywhere").performClick()
+        compose.waitForCondition("anywhere applied") {
+            compose.onAllNodesWithTag("campus_guide_card_work-1").fetchSemanticsNodes().isEmpty()
+        }
         compose.onNodeWithTag("campus_guide_card_work-1").assertDoesNotExist()
         compose.onNodeWithTag("campus_guide_card_work-2").assertDoesNotExist()
         compose.waitForTag("food_home_location").performClick()
@@ -1465,7 +1478,7 @@ class DiscoveryUiTest {
         compose.waitForTag("campus_school_大学").performClick()
         compose.waitForTag("campus_campus_东区").performClick()
 
-        compose.onNodeWithTag("discovery_mode_MERCHANTS").performClick()
+        compose.waitForTag("discovery_mode_MERCHANTS").performScrollTo().performClick()
         compose.waitForText("泰岛蛋").assertIsDisplayed()
         compose.waitForText("2 位同学推荐").assertIsDisplayed()
         compose.onNodeWithText("锅气足", substring = true).assertIsDisplayed()
@@ -1569,6 +1582,9 @@ class DiscoveryUiTest {
 
         compose.waitForTag("food_home_location").performClick()
         compose.waitForTag("location_anywhere").performClick()
+        compose.waitForCondition("anywhere applied") {
+            compose.onAllNodesWithTag("campus_guide_card_work-1").fetchSemanticsNodes().isEmpty()
+        }
         openSchoolCampus()
         openGuideCard("work-1")
         compose.waitForTag("campus_detail_edit_own_work").assertIsDisplayed().performClick()

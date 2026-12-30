@@ -253,6 +253,7 @@ class IrregularSourceUpgrade262Test {
             )
         }
 
+        composeRule.onNodeWithTag("merchant_detail_tab_notes").performScrollTo().performClick()
         composeRule.onNodeWithTag("source_upgrade_hint_ws-1", useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()

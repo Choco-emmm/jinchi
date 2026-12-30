@@ -74,11 +74,11 @@ class Mobile(CatalogTest):
 
     def test_aggregation_merchant_and_dish_modes_render_public_only(self):
         self.publish(name="甲合集", author="甲", campus="北区", merchants=[
-            dict(name="泰岛蛋", supplyMode="CAMPUS_GROUP_MEAL", ruleNote="锅气足",
+            dict(name="泰岛蛋", supplyMode="CAMPUS_GROUP_MEAL", placeId="shared-site", ruleNote="锅气足",
                  recommendedDish=dict(name="打抛饭", reason="香辣下饭")),
         ])
-        self.publish(name="乙合集", author="乙", campus="北区", merchants=[
-            dict(name="泰岛蛋", supplyMode="CAMPUS_GROUP_MEAL", ruleNote="份量足",
+        self.publish(self.login("bob@example.org")["token"], name="乙合集", author="乙", campus="北区", merchants=[
+            dict(name="泰岛蛋", supplyMode="CAMPUS_GROUP_MEAL", placeId="shared-site", ruleNote="份量足",
                  recommendedDish=dict(name="打抛饭", reason="价格划算")),
         ])
         with sync_playwright() as pw:

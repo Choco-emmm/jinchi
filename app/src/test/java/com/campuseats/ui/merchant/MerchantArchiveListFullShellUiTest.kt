@@ -224,10 +224,12 @@ class MerchantArchiveListFullShellUiTest {
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
-        composeRule.waitForTag("merchant_card_$targetId")
+        composeRule.waitForTag("merchant_list").performScrollToNode(hasTestTag("merchant_card_$targetId"))
+        composeRule.waitForTag("merchant_card_$targetId").assertIsDisplayed()
         val art = FoodArtTags.image("food_b03_bagel_plain")
         composeRule.onNodeWithTag(art, useUnmergedTree = true).assertDoesNotExist()
         recordMeal()
+        composeRule.waitForTag("merchant_list").performScrollToNode(hasTestTag("merchant_card_$targetId"))
         composeRule.waitUntil(10_000L) {
             composeRule.onAllNodesWithTag(art, useUnmergedTree = true).fetchSemanticsNodes().size == 1
         }

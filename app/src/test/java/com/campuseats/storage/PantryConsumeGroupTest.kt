@@ -179,6 +179,17 @@ class PantryConsumeGroupTest {
         assertThat(restored.single { it.id == "a" }.quantity).isEqualTo(1)
         assertThat(restored.single { it.id == "b" }.quantity).isEqualTo(3)
         assertThat(restored.single { it.id == "a" }.depletedAtEpochMillis).isNull()
+        assertThat(restored.single { it.id == "a" }.lastAdjustReason).isNull()
+    }
+
+    @Test
+    fun `undoing a partial consumption retains an earlier adjustment reason`() = runTest {
+        val item = pantry.upsert(draft(merchant(), "牛奶", "m", quantity = 3, expiresOn = null))
+        pantry.adjustQuantity(item, newQuantity = 2, reason = PantryConsumeReason.GIFTED)
+        pantry.consumeOne(item.id)
+        assertThat(pantry.undoLastConsumption(item.id)).isTrue()
+        assertThat(stock("m").quantity).isEqualTo(2)
+        assertThat(stock("m").lastAdjustReason).isEqualTo(PantryConsumeReason.GIFTED)
     }
 
     @Test

@@ -131,6 +131,7 @@ class MerchantPickerUiTest {
             createdAtEpochMillis = now,
             updatedAtEpochMillis = now,
         )
+        var boundMerchantId: String? = null
         var convertedMerchantId: String? = null
 
         composeRule.setScrollableThemedContent {
@@ -141,6 +142,10 @@ class MerchantPickerUiTest {
                 zoneId = zone,
                 nowEpochMillis = now,
                 onConvertLead = { _, merchantId, _, _, _, _ -> convertedMerchantId = merchantId },
+                onRebindLead = { original, id, _, _ ->
+                    assertThat(original.id).isEqualTo(lead.id)
+                    boundMerchantId = id
+                },
                 onDiscardLead = {},
                 onOpenActivity = {},
                 onCreateActivity = {},
@@ -149,13 +154,13 @@ class MerchantPickerUiTest {
             )
         }
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
-        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
 
         // 有候选店名但未绑定：按钮必须是「绑定商家」，不能误导为可直接转活动。
         composeRule.onNodeWithText("绑定商家").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
         composeRule.onNodeWithTag("lead_merchant_picker_row_m-2").performClick()
-        assertThat(convertedMerchantId).isEqualTo("m-2")
+        assertThat(boundMerchantId).isEqualTo("m-2")
+        assertThat(convertedMerchantId).isNull()
     }
 
     @Test

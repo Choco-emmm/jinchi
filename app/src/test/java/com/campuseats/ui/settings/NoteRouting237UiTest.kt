@@ -104,6 +104,7 @@ class NoteRouting237UiTest {
         }
 
         // 1) Merchant detail inline ruleNote edit dialog
+        composeRule.scrollAndClickTag("merchant_detail_tab_notes")
         composeRule.scrollAndClickTag("detail_edit_rule_note_button")
         composeRule.onNodeWithTag("detail_rule_note_input").performTextReplacement("每天 11:30 截单")
         composeRule.onNodeWithTag("detail_rule_note_save").performClick()
