@@ -126,10 +126,7 @@ internal fun DiscoverLists(
     onLocateFeedback: (suspend (String, FeedbackItem) -> Boolean)? = null,
 ) {
     val locations = container.preferencesRepository.browseLocations
-    var home by remember(locations) { mutableStateOf<SavedHomeLocation?>(null) }
-    var temporary by remember(locations) { mutableStateOf<TemporaryBrowseLocation?>(null) }
-    LaunchedEffect(locations) { home = locations.open().location }
-    val browsing = temporary ?: TemporaryBrowseLocation(home ?: SavedHomeLocation.Unset)
+    val browsing by locations.location.collectAsState(initial = SavedHomeLocation.Unset)
     val prefs by container.preferencesRepository.observePreferences().collectAsState(initial = UserPreferences())
     val author by container.authorAccount.author.collectAsState()
     var myWorks by remember { mutableStateOf(emptyList<AuthorWork>()) }
@@ -781,7 +778,7 @@ internal fun DiscoverLists(
             },
             onBack = ::leaveReader,
             targetKey = readerTarget,
-            location = browsing.location,
+            location = browsing,
             onAuthor = {
                 readerTarget = null
                 profile = work
@@ -885,7 +882,7 @@ internal fun DiscoverLists(
         }
     }
     val ranked = remember(works, browsing) {
-        rankDiscovery(works, browsing.location, container.clock.nowEpochMillis())
+        rankDiscovery(works, browsing, container.clock.nowEpochMillis())
     }
     val campusWorks = ranked
     val hits = remember(campusWorks, query) { campusWorks.flatMap { it.searchEntries(query) } }
@@ -900,9 +897,17 @@ internal fun DiscoverLists(
 
     val choices = remember(works) { browseChoices(works) }
     val schools = choices.filterIsInstance<SavedHomeLocation.Campus>().map { it.selection }
-    val selectedCampus = (browsing.location as? SavedHomeLocation.Campus)?.selection
+    val selectedCampus = (browsing as? SavedHomeLocation.Campus)?.selection
     fun browse(destination: SavedHomeLocation) {
-        temporary = TemporaryBrowseLocation(destination)
+        scope.launch {
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    locations.updateHomeLocation(destination)
+                }
+            } catch (_: java.io.IOException) {
+                onMessage("无法保存广场默认地点，请重试")
+            }
+        }
         topic = null
         bulkWorks = emptySet()
     }
@@ -921,18 +926,9 @@ internal fun DiscoverLists(
         onPickLocation = { school, campus ->
             browse(if (school == null) SavedHomeLocation.Anywhere else SavedHomeLocation.Campus(SelectedCampus(school, campus)))
         },
-        currentLocation = browsing.location,
-        homeLocation = home,
+        currentLocation = browsing,
         regions = choices.filterIsInstance<SavedHomeLocation.Region>(),
         onBrowse = ::browse,
-        onSaveLocation = {
-            val destination = browsing.location
-            runAction {
-                locations.updateHomeLocation(destination)
-                home = destination
-                onMessage("已设为常用地点")
-            }
-        },
         openSource = openSource,
         searchResults = {
             if (query.isNotBlank()) {
@@ -953,7 +949,7 @@ internal fun DiscoverLists(
                     }
                 }
                 if (visible.isEmpty() && (matches.isEmpty() || mode != DiscoveryMode.LISTS)) {
-                    val outside = works.filterNot(browsing::matches).filter { it.matchesTitle(query) || it.searchEntries(query).isNotEmpty() }
+                    val outside = works.filterNot { it.matchesBrowseLocation(browsing) }.filter { it.matchesTitle(query) || it.searchEntries(query).isNotEmpty() }
                     if (mode != DiscoveryMode.LISTS) Text("没有匹配到${mode.label.removePrefix("找")}，换个关键词试试。")
                     val candidates = browseChoices(outside)
                     if (candidates.isNotEmpty()) {

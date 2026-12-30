@@ -71,6 +71,7 @@ import com.campuseats.ui.lists.MyFoodListsScreen
 import com.campuseats.ui.lists.PublishFoodListScreen
 import com.campuseats.ui.lists.PublishedRevisionSubmitScreen
 import com.campuseats.ui.lists.mergeMyFoodLists
+import com.campuseats.ui.lists.createPrivate
 import com.campuseats.ui.lists.newPrivateDraft
 import com.campuseats.ui.merchant.NotificationSourceWizardHost
 import com.campuseats.ui.merchant.rememberNotificationSourceWizardHost
@@ -106,6 +107,7 @@ internal fun CampusListsHost(
     createRequest: Int = 0,
 ) {
     val store = container.campusListDraftStore
+    val locations = container.preferencesRepository.browseLocations
     val scope = rememberCoroutineScope()
     val initialSection = when (startSection) {
         "imported" -> Section.IMPORTED
@@ -259,27 +261,28 @@ internal fun CampusListsHost(
     fun edit(draft: CampusListDraft?) {
         busy = true
         scope.launch {
-            runCatchingUnlessCancelled { container.backupService.rulePackCatalog() }
-                .onSuccess { loaded ->
-                    val now = container.clock.nowEpochMillis()
-                    val target = draft ?: newPrivateDraft("", author?.id).let { fresh ->
-                        val seededMerchants = if (initialSelectedIds.isNotEmpty()) {
-                            loaded.choices
-                                .filter { it.id in initialSelectedIds }
-                                .associate { it.id to it.merchant }
-                        } else {
-                            emptyMap()
-                        }
-                        fresh.copy(
-                            merchants = seededMerchants,
-                            createdAtEpochMillis = now,
-                            updatedAtEpochMillis = now,
-                        )
+            runCatchingUnlessCancelled {
+                val loaded = container.backupService.rulePackCatalog()
+                val now = container.clock.nowEpochMillis()
+                val target = draft ?: newPrivateDraft("", author?.id, locations.open().location).let { fresh ->
+                    val seededMerchants = if (initialSelectedIds.isNotEmpty()) {
+                        loaded.choices
+                            .filter { it.id in initialSelectedIds }
+                            .associate { it.id to it.merchant }
+                    } else {
+                        emptyMap()
                     }
-                    editing = target
-                    catalog = target.resume(loaded)
+                    fresh.copy(
+                        merchants = seededMerchants,
+                        createdAtEpochMillis = now,
+                        updatedAtEpochMillis = now,
+                    )
                 }
-                .onFailure { onMessage("无法读取商家，请重试") }
+                loaded to target
+            }.onSuccess { (loaded, target) ->
+                editing = target
+                catalog = target.resume(loaded)
+            }.onFailure { onMessage("无法读取商家，请重试") }
             busy = false
         }
     }
@@ -1087,7 +1090,9 @@ internal fun CampusListsHost(
                                 scope.launch {
                                     runCatchingUnlessCancelled {
                                         val now = container.clock.nowEpochMillis()
-                                        store.createPrivate(name, now, owner = author?.id) to store.list()
+                                        store.createPrivate(
+                                            name, now, owner = author?.id, location = locations.open().location,
+                                        ) to store.list()
                                     }.onSuccess { (draft, updated) ->
                                         drafts = updated
                                         draftRefresh++
