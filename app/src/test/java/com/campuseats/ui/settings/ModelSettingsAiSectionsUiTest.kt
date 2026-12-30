@@ -5,6 +5,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import com.campuseats.parser.TriggerMode
 import androidx.compose.ui.test.performScrollTo
 import com.campuseats.parser.AiModule
 import com.campuseats.parser.ParseMode
@@ -30,6 +32,7 @@ class ModelSettingsAiSectionsUiTest {
     private val now = 1_760_000_000_000L
 
     private var lastParseMode: Pair<String, ParseMode>? = null
+    private var lastTrigger: TriggerMode? = null
     private var openedTaste = false
     private var openedAdvice = false
     private var openedNotify = false
@@ -63,7 +66,10 @@ class ModelSettingsAiSectionsUiTest {
                 onSave = { _, _, _, done -> done(true) },
                 onClearKey = {},
                 watchSources = watchSources,
-                onSetSourceParseMode = { id, mode -> lastParseMode = id to mode },
+                onUpdateWatchTriggerConfig = { id, trigger, mode, _, _, _, _ ->
+                    lastParseMode = id to mode
+                    lastTrigger = trigger
+                },
                 adviceAutoGenerateEnabled = adviceAutoGenerateEnabled,
                 onOpenTasteProfile = { openedTaste = true },
                 onOpenScheduleSettings = { openedAdvice = true },
@@ -78,6 +84,17 @@ class ModelSettingsAiSectionsUiTest {
             .config[androidx.compose.ui.semantics.SemanticsProperties.Text]
             .joinToString("") { it.text }
 
+    private fun openRules() {
+        composeRule.onNodeWithTag("ai_source_rules").performScrollTo().performClick()
+    }
+
+    private fun saveMode(id: String, mode: ParseMode) {
+        openRules()
+        composeRule.onNodeWithTag("ai_source_${id.hashCode()}").performScrollTo().performClick()
+        composeRule.onNodeWithTag("watch_trigger_edit_parse_${mode.name}").performScrollTo().performClick()
+        composeRule.onNodeWithTag("watch_trigger_edit_save").performClick()
+    }
+
     @Test
     fun `group section shows takeout boundary and both source states`() {
         render(
@@ -89,17 +106,35 @@ class ModelSettingsAiSectionsUiTest {
 
         composeRule.onNodeWithTag("ai_group_scope").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("外卖", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("吐司店团购群").assertDoesNotExist()
+        openRules()
         composeRule.onNodeWithText("吐司店团购群").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("吐司店私聊").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("source_authorize_${"w-b".hashCode()}").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("source_revoke_${"w-a".hashCode()}").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("授权识别").assertDoesNotExist()
+        composeRule.onNodeWithText("撤销授权").assertDoesNotExist()
+        composeRule.onNodeWithTag("ai_source_search").performScrollTo().performTextInput("私聊")
+        composeRule.onNodeWithText("吐司店团购群").assertDoesNotExist()
+        composeRule.onNodeWithText("吐司店私聊").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `edit local trigger from compact summary without AI consent`() {
+        val local = source("w-a", ParseMode.LOCAL_ONLY).copy(triggerAtAll = true)
+        render(watchSources = listOf(local))
+        openRules()
+        composeRule.onNodeWithText(local.triggerParseSummary()).performScrollTo().performClick()
+        composeRule.onNodeWithTag("watch_trigger_edit_delivery_courier").assertDoesNotExist()
+        composeRule.onNodeWithTag("watch_trigger_edit_mode_ANY_NOTIFICATION").performScrollTo().performClick()
+        composeRule.onNodeWithTag("watch_trigger_edit_save").performClick()
+        assertThat(lastParseMode).isEqualTo("w-a" to ParseMode.LOCAL_ONLY)
+        assertThat(lastTrigger).isEqualTo(TriggerMode.ANY_NOTIFICATION)
     }
 
     @Test
     fun `revoke authorized source calls back local only`() {
         render(watchSources = listOf(source("w-a", ParseMode.AI_HOSTED)))
 
-        composeRule.onNodeWithTag("source_revoke_${"w-a".hashCode()}").performScrollTo().performClick()
+        saveMode("w-a", ParseMode.LOCAL_ONLY)
 
         assertThat(lastParseMode).isEqualTo("w-a" to ParseMode.LOCAL_ONLY)
     }
@@ -108,9 +143,9 @@ class ModelSettingsAiSectionsUiTest {
     fun `authorize consent cancel does not emit callback`() {
         render(watchSources = listOf(source("w-b", ParseMode.LOCAL_ONLY)))
 
-        composeRule.onNodeWithTag("source_authorize_${"w-b".hashCode()}").performScrollTo().performClick()
+        saveMode("w-b", ParseMode.AI_ENHANCED)
         composeRule.onNodeWithText("为“吐司店团购群”开启智能增强？").assertIsDisplayed()
-        composeRule.onNodeWithText("取消").performClick()
+        composeRule.onNodeWithTag("source_consent_cancel").performClick()
 
         assertThat(lastParseMode).isNull()
     }
@@ -119,7 +154,7 @@ class ModelSettingsAiSectionsUiTest {
     fun `authorize consent confirm emits ai enhanced`() {
         render(watchSources = listOf(source("w-b", ParseMode.LOCAL_ONLY)))
 
-        composeRule.onNodeWithTag("source_authorize_${"w-b".hashCode()}").performScrollTo().performClick()
+        saveMode("w-b", ParseMode.AI_ENHANCED)
         composeRule.onNodeWithText("同意并保存").performClick()
 
         assertThat(lastParseMode).isEqualTo("w-b" to ParseMode.AI_ENHANCED)

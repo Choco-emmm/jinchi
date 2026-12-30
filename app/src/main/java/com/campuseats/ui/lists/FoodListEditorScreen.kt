@@ -89,6 +89,7 @@ import com.campuseats.storage.backup.ListRecommendation
 import com.campuseats.storage.backup.RulePackCatalog
 import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.storage.backup.displayTitle
+import com.campuseats.storage.backup.kindDisplayLabel
 import com.campuseats.campus.FavoriteMenuItem
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.MealRecord
@@ -245,14 +246,16 @@ fun FoodListEditorScreen(
                                 },
                                 modifier = Modifier.testTag("food_list_editor_menu_meta"),
                             )
-                            DropdownMenuItem(
-                                text = { Text("批量整理") },
-                                onClick = {
-                                    showMoreMenu = false
-                                    showBatchOrganize = true
-                                },
-                                modifier = Modifier.testTag("food_list_editor_menu_batch"),
-                            )
+                            if (draft.merchants.isNotEmpty()) {
+                                DropdownMenuItem(
+                                    text = { Text("批量整理") },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        showBatchOrganize = true
+                                    },
+                                    modifier = Modifier.testTag("food_list_editor_menu_batch"),
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("管理章节") },
                                 onClick = {
@@ -1063,7 +1066,7 @@ private fun StandaloneRecommendationCard(
     recommendation: ListRecommendation,
     onClick: () -> Unit,
 ) {
-    val kindLabel = if (recommendation.kind == ListRecommendation.KIND_PLACE) "场所" else "单品"
+    val kindLabel = recommendation.kindDisplayLabel()
     val subParts = listOf(recommendation.merchantName, recommendation.placeName)
         .filter { it.isNotBlank() }
     Surface(

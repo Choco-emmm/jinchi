@@ -104,6 +104,27 @@ class AndroidGroupBuyReminderPort(
         )
     }
 
+    override fun channelWarning(): String? {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return null
+        if (!manager.areNotificationsEnabled()) return "系统已关闭今吃通知"
+        val channel = manager.getNotificationChannel(CHANNEL_ID) ?: return null
+        return when {
+            channel.importance == NotificationManager.IMPORTANCE_NONE -> "系统已关闭开团提醒"
+            channel.importance < NotificationManager.IMPORTANCE_HIGH -> "开团提醒优先级较低，可能不显示横幅"
+            else -> null
+        }
+    }
+
+    override fun openChannelSettings(): Boolean = runCatching {
+        ensureChannel()
+        context.startActivity(
+            Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, CHANNEL_ID)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }.isSuccess
+
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return

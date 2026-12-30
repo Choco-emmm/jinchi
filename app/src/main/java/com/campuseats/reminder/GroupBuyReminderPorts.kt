@@ -35,6 +35,16 @@ interface GroupBuyReminderPort {
     fun cancel(reminderId: String)
     fun cancelAll()
     fun notifyNow(message: GroupBuyReminderMessage)
+    fun channelWarning(): String? = null
+    fun openChannelSettings(): Boolean = false
+    fun sendTestReminder() = notifyNow(
+        GroupBuyReminderMessage(
+            id = "group_buy_test",
+            title = "开团提醒测试",
+            body = "这是今吃的测试通知，不会新增开团。",
+            activityIds = emptyList(),
+        )
+    )
 }
 
 object NoOpGroupBuyReminderPort : GroupBuyReminderPort {

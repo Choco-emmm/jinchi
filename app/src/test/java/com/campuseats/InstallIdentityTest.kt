@@ -65,6 +65,21 @@ class InstallIdentityTest {
     }
 
     @Test
+    fun testReminderUsesActualHighImportanceChannelWithoutFakeActivity() {
+        val port = AndroidGroupBuyReminderPort(app)
+        port.sendTestReminder()
+        val manager = checkNotNull(app.getSystemService(NotificationManager::class.java))
+        val posted = manager.activeNotifications.single().notification
+        assertThat(posted.channelId).isEqualTo(AndroidGroupBuyReminderPort.CHANNEL_ID)
+        assertThat(manager.getNotificationChannel(posted.channelId).importance)
+            .isEqualTo(NotificationManager.IMPORTANCE_HIGH)
+        assertThat(posted.actions.orEmpty()).isEmpty()
+        assertThat(port.openChannelSettings()).isTrue()
+        val intent = shadowOf(app).nextStartedActivity
+        assertThat(intent.getStringExtra(Settings.EXTRA_CHANNEL_ID)).isEqualTo(posted.channelId)
+    }
+
+    @Test
     fun notificationAndChannelActionTargetCurrentInstallation() {
         AndroidGroupBuyReminderPort(app).notifyNow(GroupBuyReminderMessage("one", "开团", "午餐", listOf("lunch")))
         val manager = checkNotNull(app.getSystemService(NotificationManager::class.java))

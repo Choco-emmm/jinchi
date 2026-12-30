@@ -75,7 +75,9 @@ class NotificationChannelPolicy {
             TAOBAO_PACKAGE -> decideTakeout(snapshot)
             else -> ChannelDecision.Rejected(RejectReason.UNKNOWN_PACKAGE)
         }
-        if (decision is ChannelDecision.Accepted && isIgnored(decision.sourceKey, policy)) {
+        val ignoredSubscription = decision is ChannelDecision.Accepted && decision.source == NotifySource.WEIDIAN &&
+            snapshot.title?.trim() == "订阅消息" && isIgnored("订阅消息", policy)
+        if (decision is ChannelDecision.Accepted && (ignoredSubscription || isIgnored(decision.sourceKey, policy))) {
             return ChannelDecision.Rejected(RejectReason.IGNORED_SOURCE)
         }
         return decision
@@ -160,7 +162,11 @@ class NotificationChannelPolicy {
             return ChannelDecision.Rejected(RejectReason.WEIDIAN_LOGISTICS)
         }
 
-        val sourceKey = prefixName(snapshot.text)
+        // 订阅推送以平台区分同名微信群，不能因此继承群的 AI 授权。上新本身不代表开团。
+        val shop = if (snapshot.title?.trim() == "订阅消息" && !snapshot.isGroupSummary) {
+            followedShop.matchEntire(snapshot.resolvableBody)?.groupValues?.get(1)?.trim()?.ifBlank { null }
+        } else null
+        val sourceKey = shop?.let { "微店 · $it" } ?: prefixName(snapshot.text)
             ?: snapshot.title?.trim().orEmpty().ifBlank { NotifySource.WEIDIAN.displayName }
         return ChannelDecision.Accepted(NotifySource.WEIDIAN, sourceKey)
     }
@@ -200,6 +206,7 @@ class NotificationChannelPolicy {
 
         internal const val WECHAT_SERVICE_NOTICE_TITLE = "服务通知"
 
+        private val followedShop = Regex("""您特别关注的【([^【】\r\n]{1,80})】刚刚上架了新品[！!。]?""")
         private val FULFILLMENT_KEYWORDS = OrderStatusKeywords.FULFILLMENT
         private val LOGISTICS_KEYWORDS = OrderStatusKeywords.LOGISTICS
     }

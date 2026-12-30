@@ -245,7 +245,7 @@ class DailyRecommendationSectionUiTest {
         }
 
         composeRule.onNodeWithTag("eat_stance_badge", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithText("收藏").assertExists()
+        composeRule.onNodeWithText("喜欢").assertExists()
         composeRule.onNodeWithTag("eat_slot_badge", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithText("稳妥复购").assertExists()
     }

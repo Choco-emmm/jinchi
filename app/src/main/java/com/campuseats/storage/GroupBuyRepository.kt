@@ -1,6 +1,7 @@
 package com.campuseats.storage
 
 import com.campuseats.core.Clock
+import com.campuseats.parser.GroupBuyTimeParser
 import com.campuseats.capture.AutoCaptureSuppressionPort
 import com.campuseats.capture.BookingIdentityKey
 import com.campuseats.capture.NoOpAutoCaptureSuppressionPort
@@ -1625,8 +1626,32 @@ class CaptureLeadRepository(
     internal fun mergeLeadSlots(existing: List<LeadSlot>, incoming: List<LeadSlot>): List<LeadSlot> =
         normalizeLeadSlots(existing + incoming)
 
-    private fun CaptureLead.withNormalizedSlots(): CaptureLead =
-        if (slots.isEmpty()) this else copy(slots = normalizeLeadSlots(slots))
+    // 旧版可能把 8.8 折 / 特惠 9.9 当成开团日期。只在价格锚点与旧日期相符、
+    // 原文能唯一还原同一开团时刻且无其他履约时刻时，修正待核实候选，不动已确认活动。
+    private val promotionDate = Regex("""(?:特惠|特价|售价)\s*(\d{1,2}\.\d{1,2})|(\d{1,2}\.\d{1,2})\s*折""")
+
+    private fun CaptureLead.withNormalizedSlots(): CaptureLead {
+        if (slots.isEmpty()) return this
+        val normalized = normalizeLeadSlots(slots)
+        val text = rawText.orEmpty()
+        if (!isPending || normalized.any { it.pickupMinuteOfDay != null || it.cutoffMinuteOfDay != null } ||
+            normalized.count { it.openMinuteOfDay != null } != 1 || !promotionDate.containsMatchIn(text)
+        ) return copy(slots = normalized)
+        val prices = promotionDate.findAll(text).map { it.groupValues[1].ifEmpty { it.groupValues[2] } }.toSet()
+        val receipt = object : Clock {
+            override fun nowEpochMillis() = createdAtEpochMillis
+            override fun zoneId() = clock.zoneId()
+        }
+        val corrected = GroupBuyTimeParser.parse(text, receipt).singleOrNull()?.toLeadSlot()
+        if (corrected?.openMinuteOfDay != null &&
+            normalized.any { it.openMinuteOfDay == corrected.openMinuteOfDay } &&
+            normalized.all { old ->
+                val date = LocalDate.ofEpochDay(old.dateEpochDay)
+                old.dateEpochDay == corrected.dateEpochDay || "${date.monthValue}.${date.dayOfMonth}" in prices
+            }
+        ) return copy(slots = listOf(corrected))
+        return copy(slots = normalized)
+    }
 
     private fun CaptureLead.toEntity(): CaptureLeadEntity = CaptureLeadEntity(
         id = id,
@@ -1744,7 +1769,7 @@ class CaptureLeadRepository(
         val lead = requireNotNull(leadDao.getById(leadId)) { "捕获线索不存在" }
         val targetMerchantId = (merchantId ?: lead.merchantId)?.takeIf { it.isNotBlank() }
             ?: error("请先为这条线索指定商家")
-        val selections = normalizeLeadSlots(lead.slots).firstOrNull()
+        val selections = lead.toDomain().withNormalizedSlots().slots.firstOrNull()
             ?.let { LeadSlotSelection.single(it) }
             ?: listOf(LeadSlotSelection(LeadSlot(dateEpochDay = clock.today().toEpochDay())))
         return convertDetailed(leadId, targetMerchantId, selections)
@@ -1775,9 +1800,8 @@ class CaptureLeadRepository(
         }
         // 线索转化是手动开团入口：在这里判供给形态，仓储保持宽松。
         merchant.merchant.supplyMode.requireGroupBuyActivityEntry()
-        // 活动形态以目标商家供给形态为准：改绑跨形态后，旧线索残留的取餐时刻不能把线上团购
-        // 又拖回「校园团餐·到点自提」。校园团餐仍按所选场次日期 / 餐段落场，线上团购不落餐段。
-        val activityMode = GroupBuyActivityMode.fromSupplyMode(merchant.merchant.supplyMode)
+        // 默认跟随目标商家。仅在用户确认本条为线上团购时覆盖，不修改商家的后续捕获。
+        val defaultMode = GroupBuyActivityMode.fromSupplyMode(merchant.merchant.supplyMode)
         val leadBookingKey = BookingIdentityKey.fromText(lead.rawText)
         val liveActivities = groupBuyRepository.listActivitiesForMerchant(merchantId)
 
@@ -1790,7 +1814,10 @@ class CaptureLeadRepository(
         val resolved = mutableListOf<GroupBuyActivity>()
         var createdCount = 0
         chosen.forEach { selection ->
-            val slot = selection.slot
+            val activityMode = if (selection.confirmAsOnline) GroupBuyActivityMode.ONLINE_GROUP_BUY else defaultMode
+            val slot = if (activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY) {
+                selection.slot.copy(mealSlot = null, pickupMinuteOfDay = null)
+            } else selection.slot
             val pickup = slot.pickupMillis(zone)
             val explicitCutoff = slot.cutoffMillis(zone)
             val cutoff = explicitCutoff

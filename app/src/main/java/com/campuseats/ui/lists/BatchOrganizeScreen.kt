@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -77,13 +78,16 @@ fun BatchOrganizeScreen(
         modifier = modifier.fillMaxSize().testTag("batch_organize_screen"),
         color = MaterialTheme.colorScheme.background,
     ) {
-            Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.fillMaxSize().systemBarsPadding().padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("批量整理", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                     TextButton(onClick = onDismiss, modifier = Modifier.testTag("batch_organize_close")) { Text("关闭") }
                 }
                 Text(
-                    "只修改本机草稿，不会发布，也不会改动微信群绑定或权限。",
+                    "先勾选商家，再移入章节或修改配送资料；只改本机草稿，不会发布，也不会改动微信群绑定或权限。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

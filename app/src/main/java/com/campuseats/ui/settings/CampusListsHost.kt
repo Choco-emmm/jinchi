@@ -287,8 +287,15 @@ internal fun CampusListsHost(
                 }
                 loaded to target
             }.onSuccess { (loaded, target) ->
-                editing = target
-                catalog = target.resume(loaded)
+                val merchantModes = loaded.choices.associate { it.id to it.merchant.supplyMode }
+                val enriched = com.campuseats.campus.backfillLocalMerchantSupplyModes(target, merchantModes)
+                if (enriched !== target) {
+                    runCatching { store.save(enriched) }
+                    drafts = store.list()
+                    draftRefresh++
+                }
+                editing = enriched
+                catalog = enriched.resume(loaded)
             }.onFailure { onMessage("无法读取商家，请重试") }
             busy = false
         }

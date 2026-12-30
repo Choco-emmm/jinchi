@@ -74,6 +74,22 @@ class CaptureLeadRepositoryTest {
     )
 
     @Test
+    fun oldDiscountDateInPendingLead_isCorrectedOnReadWithoutLosingTheOpenTime() = runTest {
+        val bakery = createOnlineMerchant("测试烘焙")
+        val lead = repository.createLead(
+            source = CaptureLeadSource.NOTIFICATION, merchantId = bakery.merchant.id,
+            rawText = "今晚8点开团，草莓千层8.8折，3天左右发货",
+            slots = listOf(
+                LeadSlot(today, openMinuteOfDay = 20 * 60),
+                LeadSlot(LocalDate.of(2025, 8, 8).toEpochDay()),
+            ),
+        )
+        val repaired = repository.getLead(lead.id)!!.slots.single()
+        assertThat(repaired.dateEpochDay).isEqualTo(today)
+        assertThat(repaired.openMinuteOfDay).isEqualTo(20 * 60)
+    }
+
+    @Test
     fun createLead_mergesSameMerchantSameDayIntoSingleLead() = runTest {
         val merchant = createMerchant("甜品商家A")
         val first = repository.createLead(

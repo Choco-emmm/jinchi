@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import com.campuseats.parser.ParseMode
 import com.campuseats.storage.UserPreferences
 
@@ -58,6 +59,6 @@ internal fun SourceConsentDialog(
             )
         },
         confirmButton = { TextButton(onClick = save) { Text("同意并保存") } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("取消") } },
+        dismissButton = { TextButton(onClick = dismiss, modifier = Modifier.testTag("source_consent_cancel")) { Text("取消") } },
     )
 }

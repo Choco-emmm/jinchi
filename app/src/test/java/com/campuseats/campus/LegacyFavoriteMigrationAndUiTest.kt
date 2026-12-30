@@ -126,4 +126,16 @@ class LegacyFavoriteMigrationAndUiTest {
         compose.waitForNode(hasText("☆ 收藏"))
         assertEquals(SavedEntryTaste.AVOID, runBlocking { open().taste(item.key) })
     }
+
+    @Test
+    fun merchantImpressionHidesDuplicateFavoriteChipAndKeepsTasteChoices() {
+        val store = open()
+        val item = localMerchantFavorite("m", "小面")
+        compose.setContent { SavedEntryActions(store, item, showFavoriteChip = false) }
+        compose.waitForNode(hasText("喜欢"))
+        compose.onNodeWithTag("saved_entry_star").assertDoesNotExist()
+        SavedEntryTaste.entries.forEach { taste ->
+            compose.onNodeWithText(taste.displayName).assertExists()
+        }
+    }
 }

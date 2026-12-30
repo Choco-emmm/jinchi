@@ -1119,6 +1119,7 @@ fun MerchantDetailScreen(
                         localMerchantFavorite(profile.merchant.id, profile.merchant.name),
                         profile.merchant.stance,
                         onUpdateStance,
+                        showFavoriteChip = false,
                     )
                 } else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MerchantStance.entries.forEach { item ->
@@ -3143,6 +3144,7 @@ internal fun SavedEntryActions(
     entry: SavedEntryFavorite,
     legacy: MerchantStance? = null,
     onUpdateStance: (MerchantStance) -> Unit = {},
+    showFavoriteChip: Boolean = true,
 ) {
     val key = entry.key
     val revision by store.changes.collectAsState()
@@ -3153,12 +3155,14 @@ internal fun SavedEntryActions(
     }
     val (starred, taste) = selection ?: return
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(
-            selected = starred,
-            onClick = { scope.launch { if (starred) store.remove(key) else store.add(entry) } },
-            label = { Text(if (starred) "★ 已收藏" else "☆ 收藏") },
-            modifier = Modifier.testTag("saved_entry_star"),
-        )
+        if (showFavoriteChip) {
+            FilterChip(
+                selected = starred,
+                onClick = { scope.launch { if (starred) store.remove(key) else store.add(entry) } },
+                label = { Text(if (starred) "★ 已收藏" else "☆ 收藏") },
+                modifier = Modifier.testTag("saved_entry_star"),
+            )
+        }
         SavedEntryTaste.entries.forEach { option ->
             FilterChip(
                 selected = taste == option,

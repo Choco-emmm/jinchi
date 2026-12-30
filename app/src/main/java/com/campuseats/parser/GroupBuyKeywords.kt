@@ -60,9 +60,15 @@ object GroupBuyKeywords {
     fun hasOpenAction(text: String): Boolean =
         builtInOpenActions.any { containsPositiveOpenKeyword(text, it) }
 
-    fun hasStopAction(text: String): Boolean = builtInStopActions.any { text.contains(it) }
+    // 「结束今年」描述的是时间，不是停接。仅排除该次命中，同一条消息仍可能另有明确停接。
+    private val closingAction = Regex("""结束(?!\s*(?:今年|这一年|这一天|本年|本月|本周|新年|假期))""")
 
-    fun firstStopActionHit(text: String): String? = builtInStopActions.firstOrNull { text.contains(it) }
+    fun containsStopKeyword(text: String, keyword: String): Boolean =
+        if (keyword == "结束") closingAction.containsMatchIn(text) else text.contains(keyword)
+
+    fun hasStopAction(text: String): Boolean = firstStopActionHit(text) != null
+
+    fun firstStopActionHit(text: String): String? = builtInStopActions.firstOrNull { containsStopKeyword(text, it) }
 
     fun isNoise(text: String): Boolean = builtInNoiseActions.any { text.contains(it) }
 }

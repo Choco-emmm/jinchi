@@ -180,10 +180,13 @@ internal fun NavGraphBuilder.settingsDestinations(
             todayUsage = currentTodayUsage(),
             monthUsage = currentMonthUsage(),
             watchSources = currentWatchSources(),
-            onSetSourceParseMode = { id, mode ->
+            onUpdateWatchTriggerConfig = { id, trigger, parse, atAll, senders, attachments, keywords ->
                 scope.launch {
-                    runCatching { container.watchSourceRepository.setParseMode(id, mode) }
-                        .onFailure { showMessage(it.message ?: "更新来源授权失败") }
+                    runCatching {
+                        container.watchSourceRepository.updateTriggerConfig(
+                            id, trigger, parse, atAll, senders, attachments, keywords,
+                        )
+                    }.onFailure { showMessage(it.message ?: "更新识别规则失败") }
                 }
             },
             onOpenTasteProfile = { navController.navigate(AppRoutes.TASTE_PROFILE) },
@@ -564,14 +567,31 @@ internal fun NavGraphBuilder.scheduleAndPreferenceDestinations(
     composable(AppRoutes.SETTINGS_SCHEDULE) {
         val preferences = currentPreferences()
         val gateway = container.notificationGateway
+        val reminder = container.groupBuyReminderPort
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         var needsReminder by remember(gateway) { mutableStateOf(gateway.needsReminderPermission()) }
-        LaunchedEffect(lifecycle, gateway) {
+        var channelWarning by remember(reminder) { mutableStateOf<String?>(null) }
+        LaunchedEffect(lifecycle, gateway, reminder) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 needsReminder = gateway.needsReminderPermission()
+                channelWarning = reminder.channelWarning()
             }
         }
         ScheduleReminderSettingsScreen(
+            channelWarning = channelWarning,
+            onTestOpenReminder = {
+                if (needsReminder) {
+                    if (!gateway.openAppNotificationSettings()) showMessage("请在系统设置中允许今吃发送通知")
+                } else {
+                    runCatching { reminder.sendTestReminder() }
+                        .onFailure { showMessage("试发失败，请检查系统通知设置") }
+                }
+            },
+            onOpenReminderSettings = {
+                if ((needsReminder || !reminder.openChannelSettings()) && !gateway.openAppNotificationSettings()) {
+                    showMessage("请在系统设置中查看今吃的开团提醒")
+                }
+            },
             captureAlertsEnabled = preferences.captureAlertsEnabled,
             onToggleCaptureAlerts = { enabled ->
                 scope.launch { container.preferencesRepository.setCaptureAlertsEnabled(enabled) }

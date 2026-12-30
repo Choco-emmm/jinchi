@@ -90,7 +90,7 @@ object GroupBuyTimeParser {
     private val CLAUSE_DELIMITERS = Regex("[，,；;、。!?！？]")
 
     /** 紧邻这些单位的数字是金额 / 份数 / 人数 / 倒计时，不构成月日候选。 */
-    private val NON_DATE_UNIT_PREFIX = Regex("""^(?:元|块|¥|￥|份|人|个|盒|斤|两|分钟|秒|公斤|千克|克|kg|g)""", RegexOption.IGNORE_CASE)
+    private val NON_DATE_UNIT_PREFIX = Regex("""^(?:折|元|块|¥|￥|份|人|个|盒|斤|两|分钟|秒|公斤|千克|克|kg|g)""", RegexOption.IGNORE_CASE)
 
     /** 餐段复合名词含「下午 / 午」字样，判断 12 小时制时段移位时需先屏蔽，避免把上午截团误移到夜间。 */
     private val MEAL_SLOT_NOUNS = Regex("""下午餐|下午茶""")
@@ -342,7 +342,10 @@ object GroupBuyTimeParser {
             val day = m.groupValues[2].toIntOrNull() ?: return null
             if (month !in 1..12 || day !in 1..31) return null
             if (followsNonDateUnit(line, m.value)) return null
-            if (line.substringBefore(m.value).trimEnd().lastOrNull() in listOf('¥', '￥')) return null
+            val prefix = line.substringBefore(m.value).trimEnd()
+            if (prefix.endsWith('¥') || prefix.endsWith('￥') || prefix.endsWith("特惠") ||
+                prefix.endsWith("特价") || prefix.endsWith("售价")
+            ) return null
             val date = nearestDate(today, month, day) ?: return null
             return DateResolution(date, explicit = true)
         }

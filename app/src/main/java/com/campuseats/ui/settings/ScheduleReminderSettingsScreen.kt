@@ -92,6 +92,9 @@ fun ScheduleReminderSettingsScreen(
     cutoffIds: Set<String> = emptySet(),
     onOpenScope: (MerchantReminderScope, Set<String>) -> Unit = { _, _ -> },
     onCutoffScope: (MerchantReminderScope, Set<String>) -> Unit = { _, _ -> },
+    channelWarning: String? = null,
+    onTestOpenReminder: () -> Unit = {},
+    onOpenReminderSettings: () -> Unit = {},
     captureAlertsEnabled: Boolean = true,
     onToggleCaptureAlerts: (Boolean) -> Unit = {},
 ) {
@@ -123,13 +126,13 @@ fun ScheduleReminderSettingsScreen(
         ) {
             SettingsCard(title = "团餐提醒总开关") {
                 PreferenceToggleRow(
-                    description = "关闭后，今吃只暂停发送团餐提醒。微信静音设置不变，消息捕获照常运行，仍可在应用内查看团餐和配送进度。",
+                    description = "关闭后仍会识别消息，不再发团餐通知。",
                     checked = groupBuyRemindersMasterEnabled,
                     onToggle = onToggleGroupBuyReminders,
                     switchTag = "group_buy_reminders_master_switch",
                 )
                 PreferenceToggleRow(
-                    description = "收到开团时显示横幅",
+                    description = "待核实消息和截单更新提醒",
                     checked = captureAlertsEnabled,
                     onToggle = onToggleCaptureAlerts,
                     switchTag = "capture_alerts_switch",
@@ -148,7 +151,21 @@ fun ScheduleReminderSettingsScreen(
                     )
                 }
             }
-            MerchantReminderCard("新开团提醒", merchants, openScope, openIds, onOpenScope)
+            MerchantReminderCard("新开团提醒", merchants, openScope, openIds, onOpenScope) {
+                val status = when {
+                    !groupBuyRemindersMasterEnabled -> "团餐提醒总开关已关"
+                    openScope == MerchantReminderScope.OFF.name -> "未开启新开团提醒"
+                    openScope == MerchantReminderScope.SELECTED_MERCHANTS.name && openIds.isEmpty() -> null
+                    needsReminderPermission -> "请先允许今吃发送通知"
+                    channelWarning != null -> channelWarning
+                    else -> "新开团会发通知，横幅由系统控制"
+                }
+                if (status != null) Text(status, style = MaterialTheme.typography.bodySmall)
+                Row {
+                    TextButton(onClick = onTestOpenReminder) { Text("试发开团提醒") }
+                    TextButton(onClick = onOpenReminderSettings) { Text("系统通知设置") }
+                }
+            }
             MerchantReminderCard("即将截单提醒", merchants, cutoffScope, cutoffIds, onCutoffScope)
             SettingsCard(title = "团餐配送提醒") {
                 DeliveryReminderKind.entries.forEach { kind ->
@@ -366,6 +383,7 @@ private fun MerchantReminderCard(
     scope: String,
     ids: Set<String>,
     onChange: (MerchantReminderScope, Set<String>) -> Unit,
+    footer: @Composable () -> Unit = {},
 ) {
     var picking by remember { mutableStateOf(false) }
     SettingsCard(title) {
@@ -392,6 +410,7 @@ private fun MerchantReminderCard(
                 Text(if (ids.isEmpty()) "未选择商家，暂不提醒" else "已选 ${ids.size} 家，点击修改")
             }
         }
+        footer()
     }
     if (!picking) return
     var query by remember { mutableStateOf("") }

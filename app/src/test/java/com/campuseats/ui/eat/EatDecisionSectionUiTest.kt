@@ -336,7 +336,7 @@ class EatDecisionSectionUiTest {
 
         composeRule.onNodeWithTag("meal_conditions_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("eat_filter_stance_FAVORITE").performScrollTo().performClick()
-        composeRule.onNodeWithText("尝新 · 只看外卖 · 分组 #午饭 · 印象 收藏").assertExists()
+        composeRule.onNodeWithText("尝新 · 只看外卖 · 分组 #午饭 · 印象 喜欢").assertExists()
         composeRule.runOnIdle {
             assertThat(filters).isEqualTo(RecommendationFilters(groupId = "g-lunch", stance = MerchantStance.FAVORITE))
             assertThat(deck.history).hasSize(1)

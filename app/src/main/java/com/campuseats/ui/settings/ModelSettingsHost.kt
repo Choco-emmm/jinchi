@@ -15,7 +15,6 @@ import com.campuseats.core.UsagePricing
 import com.campuseats.core.UsageThresholdConfig
 import com.campuseats.core.VisionSupport
 import com.campuseats.parser.AiModule
-import com.campuseats.parser.ParseMode
 import com.campuseats.parser.TokenUsage
 import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.WatchSource
@@ -32,7 +31,7 @@ internal fun ModelSettingsHost(
     todayUsage: Map<AiModule, TokenUsage>,
     monthUsage: Map<AiModule, TokenUsage>,
     watchSources: List<WatchSource>,
-    onSetSourceParseMode: (String, ParseMode) -> Unit,
+    onUpdateWatchTriggerConfig: WatchSourceTriggerConfigCallback,
     onOpenTasteProfile: () -> Unit,
     onOpenScheduleSettings: () -> Unit,
     onOpenNotifySettings: () -> Unit,
@@ -227,7 +226,7 @@ internal fun ModelSettingsHost(
         },
         preferences = preferences,
         watchSources = watchSources,
-        onSetSourceParseMode = onSetSourceParseMode,
+        onUpdateWatchTriggerConfig = onUpdateWatchTriggerConfig,
         adviceAutoGenerateEnabled = preferences.adviceAutoGenerateEnabled,
         onOpenTasteProfile = onOpenTasteProfile,
         onOpenScheduleSettings = onOpenScheduleSettings,

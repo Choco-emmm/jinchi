@@ -667,6 +667,33 @@ class GroupBuyCaptureServiceTest {
     }
 
     @Test
+    fun datedDinnerMiniProgram_promotesOnlyWhenTriggerMatches() = runTest {
+        val merchant = createMerchant("测试餐厅")
+        val sources = WatchSourceRepository(database, clock)
+        sources.save(
+            merchantId = merchant.merchant.id,
+            sourceName = "测试订餐群",
+            sourceType = WatchSourceType.GROUP_CHAT,
+            triggerAttachments = listOf(com.campuseats.parser.TriggerAttachmentKind.MINI_PROGRAM),
+        )
+        val watched = GroupBuyCaptureService(
+            merchants = merchants, leadRepository = leadRepository,
+            groupBuyRepository = groupBuys, clock = clock, watchSources = sources,
+        )
+        val title = "晚餐团[表情][表情]12月31日（周四）~"
+        clock.setMillis(java.time.LocalDate.of(2026, 12, 30).atTime(20, 17).atZone(clock.zoneId()).toInstant().toEpochMilli())
+        val outcome = watched.ingestNotification("测试订餐群", "dinner", "助手：[小程序] $title", now)
+        assertThat(outcome).isInstanceOf(GroupBuyCaptureOutcome.AutoPromoted::class.java)
+        val dinner = (outcome as GroupBuyCaptureOutcome.AutoPromoted).activities.single()
+        assertThat(dinner.mealSlot).isEqualTo(com.campuseats.storage.CampusMealSlot.DINNER)
+        assertThat(dinner.mealDateEpochDay).isEqualTo(clock.today().plusDays(1).toEpochDay())
+        assertThat(leadRepository.observePendingLeads().first()).isEmpty()
+        clock.advanceByMillis(120_000L)
+        val missed = watched.ingestNotification("测试订餐群", "without-card", title, now)
+        assertThat(missed).isEqualTo(GroupBuyCaptureOutcome.Ignored)
+    }
+
+    @Test
     fun watchedSourceWithoutIgnoredKeywordsStillCaptures() = runTest {
         val merchant = createMerchant("甜品商家A")
         val watchSources = WatchSourceRepository(database, clock)

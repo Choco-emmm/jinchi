@@ -30,9 +30,15 @@ class AndroidActiveNotificationSource(
                 postTimeMillis = notification.`when`,
             )
             val accepted = policy.decide(snapshot) as? ChannelDecision.Accepted ?: return@mapNotNull null
+            // 群聊来源向导只收集聊天会话：排除外卖平台、微店、微信服务通知等非群聊通知。
+            if (accepted.source != NotifySource.WECHAT_GROUP && accepted.source != NotifySource.WECOM_SERVICE) {
+                return@mapNotNull null
+            }
+            val sourceApp = sourceAppDisplayName(sbn.packageName)
+            if (!ActiveNotificationSourceMerger.isGroupChatSourceApp(sourceApp)) return@mapNotNull null
             ActiveNotificationSourceItem(
                 groupName = accepted.sourceKey,
-                sourceApp = sourceAppDisplayName(sbn.packageName),
+                sourceApp = sourceApp,
                 lastActiveEpochMillis = notification.`when`,
             )
         }

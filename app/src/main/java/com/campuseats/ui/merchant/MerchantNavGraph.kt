@@ -475,6 +475,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                         "merchant",
                         merchantId,
                         profile?.merchant?.name.orEmpty(),
+                        supplyMode = profile?.merchant?.supplyMode?.code.orEmpty(),
                     ),
                     owner = author?.id,
                     onMessage = showMessage,
@@ -502,6 +503,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             membershipEntry = { detail, editing ->
                 com.campuseats.ui.lists.MerchantFoodListMemberships(
                     container, merchantId, detail.merchant.name, editing,
+                    supplyMode = detail.merchant.supplyMode,
                 )
             },
             joinFoodListSheet = { dismiss ->
@@ -511,6 +513,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                     merchantName = profile?.merchant?.name.orEmpty(),
                     onDismiss = dismiss,
                     onMessage = showMessage,
+                    supplyMode = profile?.merchant?.supplyMode,
                 )
             },
             onUpdateStance = { newStance ->
@@ -598,7 +601,10 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             messageAdviceSources = importedCatalogForMerchant.messageAdviceSources(),
             favoriteEntry = { detail, organize ->
                 com.campuseats.ui.settings.FavoriteActions(
-                    container, com.campuseats.ui.settings.localFavorite("merchant", merchantId, detail.merchant.name), showMessage, onOrganize = organize,
+                    container, com.campuseats.ui.settings.localFavorite(
+                        "merchant", merchantId, detail.merchant.name,
+                        supplyMode = detail.merchant.supplyMode.code,
+                    ), showMessage, onOrganize = organize,
                 )
             },
             takeoutEntry = { detail ->

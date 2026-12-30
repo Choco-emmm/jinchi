@@ -66,6 +66,10 @@ data class ListRecommendation(
     /** 仅本机草稿用于回链菜单单品/场所，公开分享时清空，不携带个人数据。 */
     val sourceMenuItemId: String? = null,
     val sourcePlaceId: String? = null,
+    /** 仅本机草稿回链本地商家；用于展示供给形态与回填旧条目。 */
+    val sourceMerchantId: String? = null,
+    /** 本地商家条目从商家档案带来的供给形态编码（与 kind 正交）；旧数据为空按场所展示。 */
+    val supplyMode: String? = null,
     /** 所属章节名（可选）；与供给形态正交，旧内容缺省为 null。 */
     val section: String? = null,
 ) {
@@ -80,12 +84,18 @@ data class ListRecommendation(
             priceText = priceText.trim(),
             reason = reason.trim().take(RecommendedDish.MAX_REASON),
             coverIllustration = coverIllustration?.trim()?.takeIf { it.isNotEmpty() },
+            sourceMerchantId = sourceMerchantId?.trim()?.takeIf { it.isNotEmpty() },
+            supplyMode = supplyMode?.trim()?.takeIf { it.isNotEmpty() },
             section = section?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 
     /** 公开投影：去掉仅供本机回链的来源 ID，避免把本机内部 ID 带出。 */
-    fun publicCopy(): ListRecommendation = copy(sourceMenuItemId = null, sourcePlaceId = null)
+    fun publicCopy(): ListRecommendation = copy(
+        sourceMenuItemId = null,
+        sourcePlaceId = null,
+        sourceMerchantId = null,
+    )
 
     companion object {
         const val KIND_ITEM = "ITEM"
@@ -101,6 +111,22 @@ data class ListRecommendation(
 
 fun normalizeListRecommendations(raw: List<ListRecommendation>): List<ListRecommendation> =
     raw.mapNotNull { it.normalized() }.distinctBy { it.id }
+
+/**
+ * 食单推荐条目的界面类型标签：单品固定为「单品」；本地商家条目按供给形态展示，
+ * 让线上团购不再被统一标成「场所」。缺少供给形态的旧条目仍回落「场所」。
+ */
+fun ListRecommendation.kindDisplayLabel(): String {
+    if (kind == ListRecommendation.KIND_ITEM) return "单品"
+    return when (runCatching { com.campuseats.storage.SupplyMode.fromCode(supplyMode.orEmpty()) }.getOrNull()) {
+        com.campuseats.storage.SupplyMode.ONLINE_BAKERY -> "线上团购"
+        com.campuseats.storage.SupplyMode.CAMPUS_GROUP_MEAL -> "校园团餐"
+        com.campuseats.storage.SupplyMode.DELIVERY -> "常驻外卖"
+        com.campuseats.storage.SupplyMode.RETAIL_BRAND -> "零售品牌"
+        com.campuseats.storage.SupplyMode.ON_SITE -> "场所"
+        null -> "场所"
+    }
+}
 
 /** 清单封面（spec 95）：默认拼图；可选代表食品插画或作者上传照片。 */
 @Serializable

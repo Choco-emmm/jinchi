@@ -1,6 +1,9 @@
 package com.campuseats.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -53,7 +56,6 @@ import com.campuseats.core.UsageThresholdType
 import com.campuseats.core.VisionProbeOutcome
 import com.campuseats.core.VisionSupport
 import com.campuseats.parser.AiModule
-import com.campuseats.parser.ParseMode
 import com.campuseats.parser.TokenUsage
 import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.WatchSource
@@ -131,7 +133,7 @@ fun ModelSettingsScreen(
     onSetAutoDailyRecommendation: (Boolean) -> Unit = {},
     preferences: UserPreferences = UserPreferences(),
     watchSources: List<WatchSource> = emptyList(),
-    onSetSourceParseMode: (String, ParseMode) -> Unit = { _, _ -> },
+    onUpdateWatchTriggerConfig: WatchSourceTriggerConfigCallback = { _, _, _, _, _, _, _ -> },
     adviceAutoGenerateEnabled: Boolean = false,
     onOpenTasteProfile: () -> Unit = {},
     onOpenScheduleSettings: () -> Unit = {},
@@ -686,25 +688,19 @@ fun ModelSettingsScreen(
                     val rows = AiSettingsOverview.sourceRows(watchSources)
                     if (rows.isEmpty()) {
                         Text(
-                            "暂无已绑定的来源；在群消息管理中绑定商家群或私聊后，可在这里单独授权。",
+                            "还没有绑定群聊或商家私聊。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.testTag("ai_group_empty"),
                         )
                     } else {
-                        rows.forEach { row ->
-                            SourceAuthRow(
-                                row = row,
-                                preferences = preferences,
-                                onSetParseMode = onSetSourceParseMode,
-                            )
-                        }
+                        SourceRules(rows, preferences, onUpdateWatchTriggerConfig)
                     }
                     TextButton(
                         onClick = onOpenNotifySettings,
                         modifier = Modifier.testTag("settings_open_notify"),
                     ) {
-                        Text("管理各群触发条件与来源")
+                        Text("前往群消息管理")
                     }
                 }
             }
@@ -1008,37 +1004,60 @@ private fun AiSectionHeader(
 }
 
 @Composable
-private fun SourceAuthRow(
-    row: AiSourceAuthRow,
+private fun SourceRules(
+    rows: List<AiSourceAuthRow>,
     preferences: UserPreferences,
-    onSetParseMode: (String, ParseMode) -> Unit,
+    onUpdate: WatchSourceTriggerConfigCallback,
 ) {
-    val source = row.source
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+    var expanded by remember { mutableStateOf(false) }
+    TextButton(
+        onClick = { expanded = !expanded },
+        modifier = Modifier.testTag("ai_source_rules"),
+    ) {
+        Text(if (expanded) "收起识别规则" else "识别模式与触发方式（${rows.size}）")
+    }
+    if (!expanded) return
+
+    var query by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf<String?>(null) }
+    if (rows.size > 1) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text("搜索群名、私聊或识别模式") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("ai_source_search"),
+        )
+    }
+    val shown = rows.filter { row ->
+        val term = query.trim()
+        row.source.sourceName.contains(term, ignoreCase = true) ||
+            row.modeLabel.contains(term, ignoreCase = true) || row.typeLabel.contains(term) ||
+            row.source.triggerParseSummary().contains(term, ignoreCase = true)
+    }
+    if (shown.isEmpty()) Text("没有匹配的来源")
+    shown.forEach { row ->
+        val source = row.source
+        HorizontalDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth().testTag("ai_source_${source.id.hashCode()}")
+                .clickable { editing = source.id }.padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(source.sourceName, style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "${row.typeLabel} · ${row.modeLabel}",
+                    (if (source.enabled) "" else "已停用 · ") + source.triggerParseSummary(),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (source.enabled && row.authorized) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (row.authorized) {
-                OutlinedButton(
-                    onClick = { onSetParseMode(source.id, ParseMode.LOCAL_ONLY) },
-                    modifier = Modifier.testTag("source_revoke_${source.id.hashCode()}"),
-                ) { Text("撤销授权") }
-            } else {
-                val authorizeAction = sourceSaveAction(source.sourceName, ParseMode.AI_ENHANCED, preferences) {
-                    onSetParseMode(source.id, ParseMode.AI_ENHANCED)
-                }
-                Button(
-                    onClick = authorizeAction,
-                    modifier = Modifier.testTag("source_authorize_${source.id.hashCode()}"),
-                ) { Text("授权识别") }
-            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "修改识别规则")
         }
+    }
+    rows.firstOrNull { it.source.id == editing }?.let { row ->
+        SourceTriggerEditor(row.source, preferences, onUpdate, onDismiss = { editing = null })
     }
 }
 

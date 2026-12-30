@@ -51,6 +51,7 @@ import com.campuseats.campus.publicSectionNames
 import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.ListRecommendation
 import com.campuseats.storage.backup.RulePackMerchant
+import com.campuseats.storage.backup.kindDisplayLabel
 
 /**
  * 读者预览专用脱敏商家条目。
@@ -228,7 +229,7 @@ private fun RulePackMerchant.toReaderPreview(key: String): ReaderPreviewMerchant
 }
 
 private fun ListRecommendation.toReaderPreview(): ReaderPreviewRecommendation {
-    val kindLabel = if (kind == ListRecommendation.KIND_PLACE) "场所" else "单品"
+    val kindLabel = kindDisplayLabel()
     val subtitle = if (kind == ListRecommendation.KIND_PLACE) {
         placeName.trim()
     } else {

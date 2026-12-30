@@ -100,6 +100,34 @@ class ActiveNotificationSourceMergerTest {
     }
 
     @Test
+    fun nonGroupSourcesAreExcludedFromRecentGroupChoices() {
+        val system = listOf(
+            ActiveNotificationSourceItem("群聊群", "微信", 5L),
+            ActiveNotificationSourceItem("美团", "com.sankuai.meituan", 6L),
+            ActiveNotificationSourceItem("订阅消息", "微店", 7L),
+            ActiveNotificationSourceItem("服务通知", "微信", 8L),
+        )
+        val recent = clock.nowEpochMillis() - 1_000L
+        val local = listOf(
+            localLog("来源不明的旧记录", recent, sourceName = "UNKNOWN"),
+            localLog("微店本地记录", recent + 1L, sourceName = "WEIDIAN"),
+            localLog("真正的本地群聊", recent + 2L, sourceName = "WECHAT_GROUP"),
+        )
+
+        val merged = ActiveNotificationSourceMerger.merge(
+            systemSessions = system,
+            localLogs = local,
+            boundNames = emptySet(),
+            ignoredSources = emptySet(),
+            clock = clock,
+        )
+
+        // 系统来源只保留聊天 App（微信/企业微信）；本地记录只保留 WECHAT_GROUP，不再混入外卖平台或微店。
+        assertThat(merged.map { it.groupName }).containsExactly("群聊群", "真正的本地群聊")
+        assertThat(merged.map { it.sourceApp }).containsExactly("微信", "微信群")
+    }
+
+    @Test
     fun localLogsOlderThanSevenDaysAreDropped() {
         val local = listOf(
             localLog("八天前的群", clock.nowEpochMillis() - 8 * DAY_MILLIS),

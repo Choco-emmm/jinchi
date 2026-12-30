@@ -137,6 +137,28 @@ class NotificationChannelPolicyTest {
     }
 
     @Test
+    fun weidian_followedShopSubscriptionUsesShopInsteadOfGenericTitle() {
+        val result = policy.decide(snapshot(
+            packageName = "com.koudai.weidian.buyer",
+            channelId = "mipush|com.koudai.weidian.buyer|101688",
+            title = "订阅消息", text = "您特别关注的【示例烘焙】刚刚上架了新品",
+        )) as ChannelDecision.Accepted
+        assertThat(result.sourceKey).isEqualTo("微店 · 示例烘焙")
+    }
+
+    @Test
+    fun followedShopStillRespectsMutedSubscriptionsAndShop() {
+        val message = snapshot(
+            packageName = "com.koudai.weidian.buyer", channelId = "subscription",
+            title = "订阅消息", text = "您特别关注的【示例烘焙】刚刚上架了新品",
+        )
+        for (key in listOf("订阅消息", "微店 · 示例烘焙")) {
+            val result = policy.decide(message, NotificationPolicy(ignoredSources = listOf(key)))
+            assertThat(result).isEqualTo(ChannelDecision.Rejected(RejectReason.IGNORED_SOURCE))
+        }
+    }
+
+    @Test
     fun weidian_opsDefaultChannel_isRejected() {
         val decision = policy.decide(
             snapshot(
