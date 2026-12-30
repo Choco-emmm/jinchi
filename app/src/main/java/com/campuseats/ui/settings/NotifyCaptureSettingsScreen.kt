@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -71,6 +72,8 @@ import com.campuseats.storage.InboxStatus
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PickupPoint
 import com.campuseats.storage.WatchSource
+import com.campuseats.storage.UserPreferences
+import com.campuseats.storage.GroupNotificationMuteOverride
 import com.campuseats.storage.parseWatchKeywords
 import com.campuseats.ui.components.JinchiCard
 import com.campuseats.ui.components.JinchiSectionCard
@@ -125,6 +128,9 @@ fun NotifyCaptureSettingsScreen(
     captureAlertsEnabled: Boolean = true,
     onToggleCaptureAlerts: (Boolean) -> Unit = {},
     hosting: NotificationHostingPolicy = NotificationHostingPolicy.DEFAULT,
+    mutePreferences: UserPreferences = UserPreferences(),
+    onGlobalMute: (Boolean) -> Unit = {},
+    onGroupMute: (Set<String>, GroupNotificationMuteOverride) -> Unit = { _, _ -> },
     onToggleHosting: (Boolean) -> Unit = {},
     onToggleHostingPaused: (Boolean) -> Unit = {},
     onGlobalGroupMode: (NotificationGroupMode) -> Unit = {},
@@ -419,6 +425,7 @@ fun NotifyCaptureSettingsScreen(
             if (LegacyMuteMigrationPolicy.shouldPrompt(sourcePreferences)) {
                 LegacyMuteMigrationCard(watchSources)
             }
+            GroupMuteCard(watchSources, mutePreferences, onGlobalMute, onGroupMute)
             HostingCard(
                 hosting = hosting,
                 watchSources = watchSources,
@@ -1577,6 +1584,55 @@ private fun IgnoredSourcesCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun GroupMuteCard(
+    sources: List<WatchSource>,
+    prefs: UserPreferences,
+    onGlobalMute: (Boolean) -> Unit,
+    onGroupMute: (Set<String>, GroupNotificationMuteOverride) -> Unit,
+) {
+    val groups = sources.filter { it.sourceType == WatchSourceType.GROUP_CHAT }
+    var managing by remember { mutableStateOf(false) }
+    SettingsCard("微信群原通知") {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("全局默认屏蔽", Modifier.weight(1f))
+            Switch(prefs.globalGroupNotificationMuteDefault, onGlobalMute)
+        }
+        Text("适用于新绑定和跟随默认的群。开启后会收起整群原通知，停用的来源不生效。")
+        if (groups.isEmpty()) Text("暂无已绑定微信群")
+        else TextButton(onClick = { managing = true }) { Text("批量管理") }
+        groups.forEach { group ->
+            val follows = prefs.groupMuteOverrideFor(group.id) == GroupNotificationMuteOverride.FOLLOW_DEFAULT
+            val state = if (prefs.effectiveGroupMute(group.id)) "屏蔽" else "保留"
+            HorizontalDivider()
+            Text(group.sourceName, fontWeight = FontWeight.Medium)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = if (follows) MaterialTheme.colorScheme.surfaceVariant
+                        else MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        val label = if (follows) "跟随默认" else "单独设置"
+                        Text(
+                            (if (group.enabled) "" else "已停用 · ") + "$label · $state",
+                            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+                if (!follows) TextButton(onClick = {
+                    onGroupMute(setOf(group.id), GroupNotificationMuteOverride.FOLLOW_DEFAULT)
+                }) { Text("恢复跟随默认") }
+            }
+        }
+    }
+    if (managing) GroupMuteBatchDialog(groups, { managing = false }) { ids, mode ->
+        managing = false
+        onGroupMute(ids, mode)
     }
 }
 

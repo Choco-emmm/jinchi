@@ -34,7 +34,7 @@ internal class NotificationCollapseCoordinator(
         ) return null
         try {
             val prefs = preferences?.observePreferences()?.first() ?: return null
-            if (prefs.groupMuteBySourceId.isEmpty()) return null
+            if (!prefs.globalGroupNotificationMuteDefault && prefs.groupMuteBySourceId.isEmpty()) return null
             // 停用的同名来源也会造成会话歧义，不能仅在启用列表中查重。
             val sources = watchSources?.observeAll()?.first() ?: return null
             val match = BoundSourceMatcher.resolve(sourceKey, sources) as? BoundSourceMatch.Bound ?: return null
@@ -43,15 +43,16 @@ internal class NotificationCollapseCoordinator(
             if (!WechatFoldedEvidenceEvaluator.allows(request.conversationEvidence, isFolded, source.sourceName)) {
                 return null
             }
-            when (prefs.groupMuteOverrideFor(source.id)) {
-                GroupNotificationMuteOverride.FOLLOW_DEFAULT -> return null
-                GroupNotificationMuteOverride.KEEP -> return EntryResult(null to null)
-                GroupNotificationMuteOverride.MUTE -> return synchronized(muted) {
-                    val instance = MutedInstance(source.id, request)
-                    muted[instance]?.let { return@synchronized it.copy(repeated = true) }
-                    if (muted.size >= 512) muted.remove(muted.keys.first())
-                    EntryResult(dismiss(request)).also { muted[instance] = it }
-                }
+            if (!prefs.effectiveGroupMute(source.id)) {
+                return if (prefs.groupMuteOverrideFor(source.id) == GroupNotificationMuteOverride.KEEP) {
+                    EntryResult(null to null)
+                } else null
+            }
+            return synchronized(muted) {
+                val instance = MutedInstance(source.id, request)
+                muted[instance]?.let { return@synchronized it.copy(repeated = true) }
+                if (muted.size >= 512) muted.remove(muted.keys.first())
+                EntryResult(dismiss(request)).also { muted[instance] = it }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

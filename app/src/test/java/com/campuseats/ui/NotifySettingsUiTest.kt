@@ -9,9 +9,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
-import androidx.datastore.core.DataStoreFactory
-import androidx.datastore.core.okio.OkioStorage
-import androidx.datastore.preferences.core.PreferencesSerializer
+import com.campuseats.testutil.TestFixtures
+import com.campuseats.parser.WatchSourceType
+import com.campuseats.storage.GroupNotificationMuteOverride
+import com.campuseats.storage.UserPreferences
+import com.campuseats.storage.WatchSource
+import com.campuseats.ui.settings.GroupMuteCard
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.AppContainer
@@ -34,8 +37,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import okio.FileSystem
-import okio.Path.Companion.toOkioPath
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -43,7 +44,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.File
 import java.time.ZoneId
 
 @RunWith(RobolectricTestRunner::class)
@@ -73,14 +73,7 @@ class NotifySettingsUiTest {
         gateway = FakeNotificationGateway()
         prefsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val prefsDir = tempFolder.newFolder("notify_ui_prefs")
-        val dataStore = DataStoreFactory.create(
-            storage = OkioStorage(
-                fileSystem = FileSystem.SYSTEM,
-                serializer = PreferencesSerializer,
-                producePath = { File(prefsDir, "prefs.preferences_pb").toOkioPath() },
-            ),
-            scope = prefsScope,
-        )
+        val dataStore = TestFixtures.newTestDataStore(prefsDir, prefsScope)
         container = AppContainer(
             clock = clock,
             database = database,
@@ -98,6 +91,35 @@ class NotifySettingsUiTest {
             delay(100)
         }
         error("审计日志未清空")
+    }
+
+    @Test
+    fun batchCancelDiscardsSelectionAndConfirmOnlyChangesCheckedGroups() {
+        val groups = listOf("a", "b", "c").map {
+            WatchSource(it, "merchant", "群$it", WatchSourceType.GROUP_CHAT, true, createdAtEpochMillis = 1L)
+        }
+        val changes = mutableListOf<Pair<Set<String>, GroupNotificationMuteOverride>>()
+        composeRule.setContent {
+            GroupMuteCard(groups, UserPreferences(groupMuteBySourceId = mapOf("a" to "MUTE")), {}) { ids, mode ->
+                changes.add(ids to mode)
+            }
+        }
+        composeRule.onNodeWithText("批量管理").performClick()
+        composeRule.onNodeWithTag("mute_select_a").performClick()
+        composeRule.onNodeWithText("取消").performClick()
+        composeRule.runOnIdle { assertThat(changes).isEmpty() }
+        composeRule.onNodeWithText("批量管理").performClick()
+        composeRule.onNodeWithText("保留").performClick()
+        composeRule.onNodeWithTag("mute_select_b").performClick()
+        composeRule.onNodeWithTag("mute_select_c").performClick()
+        composeRule.onNodeWithText("确认保留 2 个群").performClick()
+        composeRule.onNodeWithText("恢复跟随默认").performClick()
+        composeRule.runOnIdle {
+            assertThat(changes).containsExactly(
+                setOf("b", "c") to GroupNotificationMuteOverride.KEEP,
+                setOf("a") to GroupNotificationMuteOverride.FOLLOW_DEFAULT,
+            ).inOrder()
+        }
     }
 
     @Test

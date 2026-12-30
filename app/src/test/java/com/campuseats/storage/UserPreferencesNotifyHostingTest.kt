@@ -1,11 +1,14 @@
 package com.campuseats.storage
 
 import com.campuseats.testutil.TestFixtures
+<<<<<<< HEAD
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.campuseats.parser.WatchSourceType
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+=======
+>>>>>>> codex/s627-n05
 import com.campuseats.notify.NotificationGroupMode
 import com.campuseats.notify.NotificationReminderScope
 import com.campuseats.notify.toNotificationHostingPolicy
@@ -96,6 +99,24 @@ class UserPreferencesNotifyHostingTest {
         repo.keepLegacyMuteScope()
         repo.confirmLegacyMuteScopeMigration(setOf("g"), listOf(group))
         assertThat(repo.observePreferences().first()).isEqualTo(before.copy(notifyMuteMigrationPrompted = true))
+    }
+
+    @Test
+    fun globalMuteOnlyChangesFollowingGroups() = runTest {
+        suspend fun read() = preferences.observePreferences().first()
+        assertThat(read().globalGroupNotificationMuteDefault).isFalse()
+        preferences.setGroupMuteOverride("a", GroupNotificationMuteOverride.MUTE)
+        preferences.setGroupMuteOverride("b", GroupNotificationMuteOverride.KEEP)
+        for (enabled in listOf(true, false, true)) {
+            preferences.setGlobalGroupNotificationMuteDefault(enabled)
+            val prefs = read()
+            assertThat(prefs.effectiveGroupMute("a")).isTrue()
+            assertThat(prefs.effectiveGroupMute("b")).isFalse()
+            assertThat(prefs.effectiveGroupMute("c")).isEqualTo(enabled)
+        }
+        preferences.setGroupMuteOverride("b", GroupNotificationMuteOverride.FOLLOW_DEFAULT)
+        assertThat(read().groupMuteBySourceId).containsExactly("a", "MUTE")
+        assertThat(read().effectiveGroupMute("b")).isTrue()
     }
 
     @Test
