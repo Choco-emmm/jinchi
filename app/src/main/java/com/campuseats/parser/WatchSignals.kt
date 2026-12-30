@@ -52,17 +52,26 @@ enum class TriggerAttachmentKind(val displayName: String) {
 /**
  * 仅对发团来源生效的动作信号识别（纯 Kotlin）。
  *
- * 信号判定只保留：`@所有人`、卡片 / 链接 / 图片 / 网址、时间表达、开团词与停接词；
+ * 信号判定只保留：全员或个人提及、卡片 / 链接 / 图片 / 网址、时间表达、开团词与停接词；
  * 历史遗留的通用词层（活动 / 福利 / 详情 / 购买 / 排单）已下线，不再作为来源信号。
  * 词表一律由调用方按来源解析后传入（绑定群用群词表，未绑定用全局词表）。
  */
 object WatchSignals {
 
-    private val atAllMarkers = listOf("@所有人", "@全体成员", "有人@我", "[有人@我]", "@我")
+    private val atAllMarkers = listOf("@所有人", "@全体成员")
     private val dmAttachmentMarkers = listOf("[小程序]", "[链接]", "[图片]", "小程序", "https://", "http://")
 
     fun hasGroupChatSignal(text: String, keywords: KeywordList): Boolean =
-        atAllMarkers.any { text.contains(it) }
+        isAtAll(text) || isDirectPersonalMention(text)
+
+    private val quoted = Regex("「[^」]*(?:」|$)|“[^”]*(?:”|$)")
+    private val direct = Regex("""(?:有人|(?<![\p{L}\p{N}_]))@我(?![\p{L}\p{N}_])""")
+
+    fun isDirectPersonalMention(text: String, isFolded: Boolean = false): Boolean =
+        quoted.replace(text, " ").lineSequence().any { line ->
+            val content = line.substringBefore("引用").substringBefore(">").substringBefore("＞")
+            "[有人@我]" in content || (!isFolded && direct.containsMatchIn(content))
+        }
 
     /** 私聊只在出现可操作载体（卡片 / 链接 / 图片 / 网址 / 时间表达）时才算信号。 */
     fun hasMerchantDmSignal(text: String, clock: Clock, keywords: KeywordList): Boolean {

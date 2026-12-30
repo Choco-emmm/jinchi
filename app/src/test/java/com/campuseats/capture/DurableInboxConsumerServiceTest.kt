@@ -1,6 +1,10 @@
 package com.campuseats.capture
 
 import android.content.Context
+import com.campuseats.storage.UserPreferencesRepository
+import com.campuseats.testutil.TestFixtures
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.delivery.DeliveryMessageMode
@@ -104,6 +108,8 @@ private class FakeGroupBuyReminderPort : GroupBuyReminderPort {
 @Config(sdk = [35])
 class DurableInboxConsumerServiceTest {
 
+    @get:Rule val tempFolder = TemporaryFolder()
+
     private lateinit var context: Context
     private lateinit var database: CampusEatsDatabase
     private lateinit var clock: FakeClock
@@ -141,6 +147,52 @@ class DurableInboxConsumerServiceTest {
     @After
     fun tearDown() {
         database.close()
+    }
+
+    @Test
+    fun mentions_areLocalAndDeduplicatedAcrossServiceRecreation() = runTest {
+        val merchants = MerchantRepository(database, clock)
+        val watchSources = WatchSourceRepository(database, clock)
+        val merchant = merchants.createMerchant(
+            MerchantDraft(
+                name = "二饭烤肉",
+                supplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
+                stance = MerchantStance.TO_EXPLORE,
+                channels = listOf(
+                    ChannelEntryDraft(
+                        platform = ChannelPlatform.WECHAT_GROUP,
+                        label = "群接龙",
+                        rawTarget = "campus-eats://group/二饭烤肉",
+                        isPreferred = true,
+                    ),
+                ),
+            ),
+        )
+        val source = watchSources.save(merchant.merchant.id, "二饭烤肉群", WatchSourceType.GROUP_CHAT)
+        val preferences = UserPreferencesRepository(
+            TestFixtures.newTestDataStore(tempFolder.newFolder(), backgroundScope), clock,
+        )
+        val reminder = FakeGroupBuyReminderPort()
+        fun service() = DurableInboxConsumerService(
+            inbox, sink, scheduler, clock, auditRepository, watchSources,
+            preferences = preferences, groupBuyReminderPort = reminder,
+            resolveVision = { error("入队提醒不应请求 AI 能力") },
+        )
+        val event = InboxEnqueueRequest("二饭烤肉群", "one", "@我 私密内容", clock.nowEpochMillis())
+        val consumer = service()
+        consumer.enqueue(event.copy(isFolded = true, messageId = "folded"))
+        consumer.enqueue(event.copy(isOwnMessage = true, messageId = "own"))
+        assertThat(reminder.messages).isEmpty()
+        consumer.enqueue(event)
+        service().enqueue(event)
+        assertThat(reminder.messages.single().body).isEqualTo("请打开微信查看消息")
+        preferences.setPersonalMentionMerchantOverrides(mapOf(source.merchantId to "OFF"))
+        consumer.enqueue(event.copy(messageId = "two"))
+        preferences.setPersonalMentionMerchantOverrides(emptyMap())
+        preferences.setGroupBuyRemindersMasterEnabled(false)
+        consumer.enqueue(event.copy(messageId = "three"))
+        assertThat(reminder.messages).hasSize(1)
+        assertThat(sink.calls).isEmpty()
     }
 
     @Test

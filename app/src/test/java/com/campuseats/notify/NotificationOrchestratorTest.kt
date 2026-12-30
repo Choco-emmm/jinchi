@@ -1,9 +1,7 @@
 package com.campuseats.notify
 
 import android.content.Context
-import androidx.datastore.core.DataStoreFactory
-import androidx.datastore.core.okio.OkioStorage
-import androidx.datastore.preferences.core.PreferencesSerializer
+import com.campuseats.testutil.TestFixtures
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.capture.CaptureAlert
@@ -62,8 +60,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
-import okio.FileSystem
-import okio.Path.Companion.toOkioPath
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -72,7 +68,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -126,14 +121,7 @@ class NotificationOrchestratorTest {
 
         prefsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val prefsDir = tempFolder.newFolder("notify_prefs")
-        val dataStore = DataStoreFactory.create(
-            storage = OkioStorage(
-                fileSystem = FileSystem.SYSTEM,
-                serializer = PreferencesSerializer,
-                producePath = { File(prefsDir, "prefs.preferences_pb").toOkioPath() },
-            ),
-            scope = prefsScope,
-        )
+        val dataStore = TestFixtures.newTestDataStore(prefsDir, prefsScope)
         preferences = UserPreferencesRepository(dataStore, clock)
 
         sink = GroupBuyCaptureService(
@@ -2052,6 +2040,58 @@ class NotificationOrchestratorTest {
 
         assertThat(port.requests).isEmpty()
         assertThat(auditRepository.observeLogs().first().first().cleaned).isFalse()
+    }
+
+    @Test
+    fun personalMention_localOnly_neverCallsAiOrRemindsForPrivateAndDisabledSources() = runTest {
+        val merchantId = createMerchant().merchant.id
+        val group = watchSources.save(merchantId, "甜品团", WatchSourceType.GROUP_CHAT)
+        val l2 = FakeL2ParserClient(Result.success("{}"))
+        val orch = NotificationCaptureOrchestrator(
+            sink = GroupBuyCaptureService(
+                merchants, leads, groupBuys, clock, watchSources = watchSources, l2Client = l2,
+            ),
+            auditRepository = auditRepository,
+            preferences = preferences,
+            watchSources = watchSources,
+            groupBuyReminderPort = reminderPort,
+        )
+        orch.handle(snap(text = "[有人@我]"))
+        assertThat(reminderPort.messages).hasSize(1)
+        watchSources.setEnabled(group.id, false)
+        orch.handle(snap(text = "@我", id = 2))
+        watchSources.save(createMerchant("客服").merchant.id, "客服", WatchSourceType.MERCHANT_DM)
+        orch.handle(snap(title = "客服", text = "有人@我", id = 3))
+        assertThat(reminderPort.messages).hasSize(1)
+        assertThat(l2.calls).isEmpty()
+    }
+
+    @Test
+    fun personalMention_respectsOverridesAndMaster_andKeepsAutoCollapseIndependent() = runTest {
+        val merchantId = createMerchant().merchant.id
+        watchSources.save(merchantId, "甜品团", WatchSourceType.GROUP_CHAT, triggerKeywords = listOf("开团"))
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode("AUTO_COLLAPSE")
+        val dismiss = FakeDismissPort()
+        val orch = buildOrchestrator(dismiss)
+        val event = snap(text = "[有人@我] 明天 11:30 开团，栗子泥奶酪球")
+        orch.handle(event)
+        assertThat(dismiss.requests).hasSize(1)
+        orch.handle(event.copy(text = "@我 更新"))
+        assertThat(reminderPort.messages.single().body).isEqualTo("请打开微信查看消息")
+
+        preferences.setPersonalMentionMerchantOverrides(mapOf(merchantId to "OFF"))
+        orch.handle(snap(text = "@我", id = 2))
+        preferences.setPersonalMentionReminderEnabled(false)
+        preferences.setPersonalMentionMerchantOverrides(emptyMap())
+        orch.handle(snap(text = "@我", id = 3))
+        assertThat(reminderPort.messages).hasSize(1)
+        preferences.setPersonalMentionMerchantOverrides(mapOf(merchantId to "ON"))
+        orch.handle(snap(text = "@我", id = 4))
+        assertThat(reminderPort.messages).hasSize(2)
+        preferences.setGroupBuyRemindersMasterEnabled(false)
+        orch.handle(snap(text = "@我", id = 5))
+        assertThat(reminderPort.messages).hasSize(2)
     }
 
     @Test
