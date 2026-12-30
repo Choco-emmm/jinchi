@@ -1,14 +1,11 @@
 package com.campuseats.storage
 
 import com.campuseats.testutil.TestFixtures
-<<<<<<< HEAD
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.campuseats.parser.WatchSourceType
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
-=======
->>>>>>> codex/s627-n05
 import com.campuseats.notify.NotificationGroupMode
 import com.campuseats.notify.NotificationReminderScope
 import com.campuseats.notify.toNotificationHostingPolicy
