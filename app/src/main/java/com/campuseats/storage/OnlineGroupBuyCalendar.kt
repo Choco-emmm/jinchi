@@ -151,7 +151,7 @@ object OnlineGroupBuyCalendar {
             }
 
         orders
-            .filter { it.remainingCount > 0 }
+            .filter { it.remainingCount > 0 && it.awaitsReceipt(importedOrderIds) }
             .forEach { order ->
                 val activity = activities.firstOrNull { it.id == order.activityId }
                 val remaining = order.items.filter { it.remainingQuantity > 0 }.map {

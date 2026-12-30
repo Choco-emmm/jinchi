@@ -1675,11 +1675,12 @@ private fun LeadCard(
                 }, shape = RoundedCornerShape(12.dp),
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                         containerColor = WarmPaperPalette.GreenLight,
-                        contentColor = androidx.compose.ui.graphics.Color.White,
+                        contentColor = WarmPaperPalette.White,
                     ),
                     modifier = Modifier.testTag(if (stopClosure) "lead_stop_confirm_$index" else "lead_convert_$index")) {
                     Text(when {
                         stopClosure -> "核对停接 ›"
+                        lead.merchantId == null -> "绑定商家"
                         !supportsMealSlot || lead.hasMultipleSlots -> "核对场次 ›"
                         else -> "补餐段 ›"
                     })

@@ -430,6 +430,8 @@ class PantryRepository(
                     quantity = row.previousQuantity,
                     consumedQuantity = row.previousConsumedQuantity,
                     depletedAtEpochMillis = row.previousDepletedAtEpochMillis,
+                    // Only the final unit writes a depletion reason. Undo must remove it too.
+                    lastAdjustReason = if (existing.quantity == 0) null else existing.lastAdjustReason,
                     updatedAtEpochMillis = now,
                 ),
             )
