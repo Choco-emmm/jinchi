@@ -1485,17 +1485,22 @@ private fun NotificationCollapseCard(
                 }
             }
             if (migrating) {
-                GroupMuteBatchDialog(eligible, { migrating = false }, migration = true) { ids, _ ->
+                GroupMuteMigrationDialog(eligible, { migrating = false }) { ids ->
                     migrating = false
                     onConfirmLegacyMuteScope(ids)
                 }
             }
         }
     }
-    if (managing) GroupMuteBatchDialog(groups, { managing = false }) { ids, mode ->
-        managing = false
-        onGroupMute(ids, mode)
-    }
+    if (managing) GroupMuteChecklistDialog(
+        groups = groups,
+        prefs = prefs,
+        onDismiss = { managing = false },
+        onSave = { changes ->
+            managing = false
+            changes.forEach { (mode, ids) -> onGroupMute(ids, mode) }
+        },
+    )
 }
 
 @Composable

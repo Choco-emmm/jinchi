@@ -2,12 +2,16 @@ package com.campuseats.ui
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import com.campuseats.testutil.TestFixtures
 import com.campuseats.parser.WatchSourceType
@@ -124,28 +128,102 @@ class NotifySettingsUiTest {
     @Test
     fun batchCancelDiscardsSelectionAndConfirmOnlyChangesCheckedGroups() {
         val changes = mutableListOf<Pair<Set<String>, GroupNotificationMuteOverride>>()
-        renderGroups { ids, mode -> changes.add(ids to mode) }
+        renderGroups(
+            prefs = UserPreferences(
+                globalGroupNotificationMuteDefault = true,
+                groupMuteBySourceId = mapOf("b" to "KEEP"),
+            ),
+        ) { ids, mode -> changes.add(ids to mode) }
         composeRule.onNodeWithText("批量设置屏蔽群").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("已勾选屏蔽 2/3 个群（当前默认：屏蔽）").assertIsDisplayed()
+        composeRule.onNodeWithTag("mute_select_a").assertIsOn()
+        composeRule.onNodeWithTag("mute_select_b").assertIsOff()
+        composeRule.onNodeWithTag("mute_list").performScrollToKey("c")
+        composeRule.onNodeWithTag("mute_select_c").assertIsOn()
+        composeRule.onNodeWithTag("mute_list").performScrollToKey("a")
         composeRule.onNodeWithTag("mute_select_a").performClick()
         composeRule.onNodeWithText("取消").performClick()
         composeRule.runOnIdle { assertThat(changes).isEmpty() }
         composeRule.onNodeWithText("批量设置屏蔽群").performScrollTo().assertIsDisplayed().performClick()
-        composeRule.onNodeWithText("保留").performClick()
-        composeRule.onNodeWithTag("mute_select_b").performClick()
-        composeRule.onNodeWithText("屏蔽").assertExists()
+        composeRule.onNodeWithTag("mute_select_a").assertIsOn()
         composeRule.onNodeWithTag("mute_search").performTextInput("群c")
         composeRule.onNodeWithTag("mute_select_b").assertDoesNotExist()
         composeRule.onNodeWithTag("mute_select_c").performClick()
-        composeRule.onNodeWithText("确认保留 2 个群").performClick()
-        composeRule.onNodeWithText("批量设置屏蔽群").performScrollTo().performClick()
-        composeRule.onNodeWithText("恢复跟随默认").performClick()
-        composeRule.onNodeWithTag("mute_select_a").performClick()
-        composeRule.onNodeWithText("确认恢复跟随默认 1 个群").performClick()
+        composeRule.onNodeWithTag("mute_search").performTextClearance()
+        composeRule.onNodeWithTag("mute_list").performScrollToKey("b")
+        composeRule.onNodeWithTag("mute_select_b").performClick()
+        composeRule.onNodeWithText("保存（2 项变更）").performClick()
         composeRule.runOnIdle {
             assertThat(changes).containsExactly(
-                setOf("b", "c") to GroupNotificationMuteOverride.KEEP,
-                setOf("a") to GroupNotificationMuteOverride.FOLLOW_DEFAULT,
+                setOf("c") to GroupNotificationMuteOverride.KEEP,
+                setOf("b") to GroupNotificationMuteOverride.FOLLOW_DEFAULT,
             ).inOrder()
+        }
+    }
+
+    @Test
+    fun batchChecklistQuickActionAllMuteEmitsOnlyChangedGroups() {
+        val changes = mutableListOf<Pair<Set<String>, GroupNotificationMuteOverride>>()
+        renderGroups(
+            prefs = UserPreferences(
+                globalGroupNotificationMuteDefault = false,
+                groupMuteBySourceId = mapOf("a" to "MUTE"),
+            ),
+        ) { ids, mode -> changes.add(ids to mode) }
+        composeRule.onNodeWithText("批量设置屏蔽群").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("mute_select_a").assertIsOn()
+        composeRule.onNodeWithTag("mute_select_b").assertIsOff()
+        composeRule.onNodeWithTag("mute_list").performScrollToKey("c")
+        composeRule.onNodeWithTag("mute_select_c").assertIsOff()
+        composeRule.onNodeWithTag("mute_batch_all_mute").performClick()
+        composeRule.onNodeWithTag("mute_list").performScrollToKey("a")
+        composeRule.onNodeWithTag("mute_select_a").assertIsOn()
+        composeRule.onNodeWithTag("mute_select_b").assertIsOn()
+        composeRule.onNodeWithTag("mute_list").performScrollToKey("c")
+        composeRule.onNodeWithTag("mute_select_c").assertIsOn()
+        composeRule.onNodeWithText("保存（2 项变更）").performClick()
+        composeRule.runOnIdle {
+            assertThat(changes).containsExactly(
+                setOf("b", "c") to GroupNotificationMuteOverride.MUTE,
+            )
+        }
+    }
+
+    @Test
+    fun batchChecklistQuickActionRestoreDefaultEmitsOnlyOverriddenGroups() {
+        val changes = mutableListOf<Pair<Set<String>, GroupNotificationMuteOverride>>()
+        renderGroups(
+            prefs = UserPreferences(
+                globalGroupNotificationMuteDefault = true,
+                groupMuteBySourceId = mapOf("a" to "MUTE", "b" to "KEEP"),
+            ),
+        ) { ids, mode -> changes.add(ids to mode) }
+        composeRule.onNodeWithText("批量设置屏蔽群").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("mute_batch_all_follow").performClick()
+        composeRule.onNodeWithText("保存（2 项变更）").performClick()
+        composeRule.runOnIdle {
+            assertThat(changes).containsExactly(
+                setOf("a", "b") to GroupNotificationMuteOverride.FOLLOW_DEFAULT,
+            )
+        }
+    }
+
+    @Test
+    fun batchChecklistQuickActionAllKeepEmitsOnlyMutedGroups() {
+        val changes = mutableListOf<Pair<Set<String>, GroupNotificationMuteOverride>>()
+        renderGroups(
+            prefs = UserPreferences(
+                globalGroupNotificationMuteDefault = true,
+                groupMuteBySourceId = mapOf("a" to "MUTE", "b" to "KEEP"),
+            ),
+        ) { ids, mode -> changes.add(ids to mode) }
+        composeRule.onNodeWithText("批量设置屏蔽群").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("mute_batch_all_keep").performClick()
+        composeRule.onNodeWithText("保存（2 项变更）").performClick()
+        composeRule.runOnIdle {
+            assertThat(changes).containsExactly(
+                setOf("a", "c") to GroupNotificationMuteOverride.KEEP,
+            )
         }
     }
 
