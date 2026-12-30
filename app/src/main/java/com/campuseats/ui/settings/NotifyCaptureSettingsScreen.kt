@@ -254,6 +254,12 @@ fun NotifyCaptureSettingsScreen(
             )
 
             var manual by remember { mutableStateOf(false) }
+            var showGroupSetup by remember { mutableStateOf(false) }
+            OutlinedButton(
+                onClick = { showGroupSetup = !showGroupSetup },
+                modifier = Modifier.fillMaxWidth().testTag("group_setup_entry"),
+            ) { Text(if (showGroupSetup) "收起团餐通知设置" else "团餐通知设置指南") }
+            if (showGroupSetup) GroupMealNotificationSetup(onClose = { showGroupSetup = false })
             OutlinedButton(
                 onClick = onOpenMessageHealth,
                 modifier = Modifier.fillMaxWidth().testTag("open_message_health"),

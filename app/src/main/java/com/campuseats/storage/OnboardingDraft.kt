@@ -23,4 +23,5 @@ data class OnboardingDraft(
     val importedRuleCount: Int = 0,
     /** 最近一次清单导入中可直接联系老板进群的商家名单（按选择顺序去重）；缺省为空。 */
     val contactableMerchants: List<String> = emptyList(),
+    val groupSetupSeen: Boolean = false,
 )

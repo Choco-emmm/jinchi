@@ -6,6 +6,14 @@ import org.junit.Test
 class OnboardingPlannerTest {
 
     @Test
+    fun groupSetupOnlyForFirstCampusVisit() {
+        assertThat(OnboardingPlanner.offerGroupSetup(true, true, false)).isTrue()
+        assertThat(OnboardingPlanner.offerGroupSetup(false, true, false)).isFalse()
+        assertThat(OnboardingPlanner.offerGroupSetup(true, false, false)).isFalse()
+        assertThat(OnboardingPlanner.offerGroupSetup(true, true, true)).isFalse()
+    }
+
+    @Test
     fun pantryOnlySkipsMealPrefsListsAndNotify() {
         val steps = OnboardingPlanner.plan(
             scenes = setOf(MealPlanningScene.PANTRY),
