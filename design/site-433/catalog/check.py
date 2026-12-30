@@ -45,7 +45,7 @@ class Mobile(CatalogTest):
             expect(page.get_by_text("下载今吃")).to_have_attribute("href", "../index.html#download")
 
             errors = []
-            page.on("pageerror", errors.append)
+            page.on("pageerror", lambda err: errors.append(err))
             school = page.locator("#school")
             campus = page.locator("#campus")
             page.reload()
