@@ -25,6 +25,7 @@ import java.time.ZoneId
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 
 enum class OnlineCalendarViewMode(val label: String) {
     MONTH("月历"),
@@ -125,7 +126,21 @@ internal fun OnlineGroupBuyCalendarView(
                     Text(merchantNames[event.merchantId] ?: "商家已删除", fontWeight = FontWeight.Bold, color = c.ink)
                     if (event.summary.isNotBlank()) Text(event.summary, color = c.muted, fontSize = 13.sp)
                     if (event.orderItems.isNotEmpty()) {
-                        Text(event.orderItems.joinToString("、") { "${it.name}×${it.quantity}" }, color = c.ink)
+                        var expanded by remember(event.orderId, event.activityId, event.type) { mutableStateOf(false) }
+                        Text(
+                            event.orderItems.joinToString("、") { "${it.name}×${it.quantity}" },
+                            color = c.ink,
+                            maxLines = if (expanded) Int.MAX_VALUE else 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (event.orderItems.size > 2) {
+                            Text(
+                                if (expanded) "收起" else "展开全部 ${event.orderItems.size} 项",
+                                modifier = Modifier.clickable { expanded = !expanded },
+                                color = c.green,
+                                fontSize = 13.sp,
+                            )
+                        }
                         Text("待收 ${event.orderItems.sumOf { it.quantity }} 件", color = c.green, fontSize = 13.sp)
                     }
                 }
