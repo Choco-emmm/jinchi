@@ -19,6 +19,7 @@ import com.campuseats.storage.CaptureAuditLogRepository
 import com.campuseats.storage.DurableInboxEntry
 import com.campuseats.storage.DurableInboxRepository
 import com.campuseats.storage.InboxEnqueueRequest
+import com.campuseats.storage.InboxStatus
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.WatchSource
 import com.campuseats.storage.WatchSourceRepository
@@ -65,6 +66,7 @@ class DurableInboxConsumerService(
         val request: NotificationDismissRequest,
         val isFolded: Boolean,
         val isGroupSummary: Boolean,
+        val entryResult: NotificationCollapseCoordinator.EntryResult?,
     )
 
     private val pendingDismissTargets = ConcurrentHashMap<String, PendingDismissTarget>()
@@ -72,6 +74,7 @@ class DurableInboxConsumerService(
     /** 采集段入队：写持久化队列并暂存当次会话精确收起元数据，触发防抖扫描；不等网络 / 模型响应。 */
     override suspend fun enqueue(request: InboxEnqueueRequest) {
         val entry = inbox.enqueue(request)
+        if (entry.status != InboxStatus.PENDING) return
         val pkg = request.notificationPackage
         val key = request.notificationKey
         val nid = request.notificationId
@@ -79,13 +82,18 @@ class DurableInboxConsumerService(
             if (pendingDismissTargets.size >= MAX_PENDING_DISMISS) {
                 pendingDismissTargets.clear()
             }
-            pendingDismissTargets[entry.id] = PendingDismissTarget(
-                request = NotificationDismissRequest(
-                    pkg, key, request.notificationTag, nid, request.postTimeMillis, request.listenerSession,
-                ),
+            val target = NotificationDismissRequest(
+                pkg, key, request.notificationTag, nid, request.postTimeMillis, request.listenerSession,
+            )
+            val result = collapseCoordinator.maybeCollapseMutedEntry(
+                request.sourceKey, target, request.isFolded, request.isGroupSummary,
+            )
+            pendingDismissTargets.putIfAbsent(entry.id, PendingDismissTarget(
+                request = target,
+                entryResult = result,
                 isGroupSummary = request.isGroupSummary,
                 isFolded = request.isFolded,
-            )
+            ))
         }
         scheduler.scheduleScan(ENQUEUE_DEBOUNCE_MILLIS)
     }
@@ -185,16 +193,16 @@ class DurableInboxConsumerService(
         for (entry in current) {
             if (entry.id in result.failedMessageIds) {
                 // 已精确定位写入失败，保留这一条供手动重试，不立即重放整个批次。
-                pendingDismissTargets.remove(entry.id)
+                val cleaned = removeEntryDismissal(entry)
                 inbox.markFailed(entry.id)
-                writeAudit(entry, null, "本批新增 $created 场，本条保存失败。请在待处理队列点重新解析。")
+                writeAudit(entry, null, "本批新增 $created 场，本条保存失败。请在待处理队列点重新解析。", cleaned)
             } else {
                 inbox.markDone(entry.id)
                 val outcome = result.byMessage[entry.id] ?: result.outcome
                 if (outcome == GroupBuyCaptureOutcome.FulfillmentIgnored) {
-                    pendingDismissTargets.remove(entry.id)
+                    val cleaned = removeEntryDismissal(entry)
                     val failure = recordDeliveryProgress(entry)
-                    writeAudit(entry, outcome, rejectReason = failure?.let { "配送处理失败：$it" })
+                    writeAudit(entry, outcome, cleaned = cleaned, rejectReason = failure?.let { "配送处理失败：$it" })
                 } else {
                     if (outcome is GroupBuyCaptureOutcome.AutoPromoted && outcome.createdCount > 0) {
                         outcome.activities.firstOrNull()?.id?.let { firstId ->
@@ -219,9 +227,9 @@ class DurableInboxConsumerService(
                     return
                 }
                 GroupBuyCaptureOutcome.FulfillmentIgnored -> {
-                    pendingDismissTargets.remove(entry.id)
+                    val cleaned = removeEntryDismissal(entry)
                     val failure = recordDeliveryProgress(entry)
-                    writeAudit(entry, outcome, rejectReason = failure?.let { "配送处理失败：$it" } ?: "纯履约到货 / 存柜通知")
+                    writeAudit(entry, outcome, cleaned = cleaned, rejectReason = failure?.let { "配送处理失败：$it" } ?: "纯履约到货 / 存柜通知")
                 }
                 else -> {
                     if (outcome is GroupBuyCaptureOutcome.AutoPromoted && outcome.createdCount > 0) {
@@ -241,11 +249,15 @@ class DurableInboxConsumerService(
         }
     }
 
+    private fun removeEntryDismissal(entry: DurableInboxEntry): Boolean =
+        pendingDismissTargets.remove(entry.id)?.entryResult?.collapse?.first == true
+
     private suspend fun maybeCollapse(
         entry: DurableInboxEntry,
         outcome: GroupBuyCaptureOutcome?,
     ): Pair<Boolean, String?> {
         val target = pendingDismissTargets.remove(entry.id) ?: return false to null
+        target.entryResult?.let { return it.collapse }
         return collapseCoordinator.maybeCollapse(
             entry.sourceKey, outcome, target.request, target.isFolded, target.isGroupSummary,
         )
@@ -259,7 +271,7 @@ class DurableInboxConsumerService(
             return
         }
         // 超限或不可重试：标记 FAILED，降级本地规则兜底再跑一次，不丢消息。
-        pendingDismissTargets.remove(entry.id)
+        val cleaned = removeEntryDismissal(entry)
         inbox.markFailed(entry.id)
         val fallbackOutcome = try {
             ingestLocal(entry)
@@ -268,7 +280,7 @@ class DurableInboxConsumerService(
         } catch (_: Exception) {
             null
         }
-        writeAudit(entry, fallbackOutcome, rejectReason = t.message)
+        writeAudit(entry, fallbackOutcome, rejectReason = t.message, cleaned = cleaned)
     }
 
     private suspend fun writeAudit(
