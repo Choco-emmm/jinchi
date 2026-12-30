@@ -39,6 +39,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import com.campuseats.CampusEatsApplication
+import com.campuseats.notify.LegacyMuteMigrationPolicy
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -410,6 +416,9 @@ fun NotifyCaptureSettingsScreen(
                 sourceCheckups = sourceCheckups,
             )
 
+            if (LegacyMuteMigrationPolicy.shouldPrompt(sourcePreferences)) {
+                LegacyMuteMigrationCard(watchSources)
+            }
             HostingCard(
                 hosting = hosting,
                 watchSources = watchSources,
@@ -494,6 +503,52 @@ private fun TakeoutPlatformRow(
             onCheckedChange = onToggle,
             modifier = Modifier.testTag(switchTag),
         )
+    }
+}
+
+@Composable
+private fun LegacyMuteMigrationCard(sources: List<WatchSource>) {
+    val groups = LegacyMuteMigrationPolicy.eligibleGroups(sources)
+    if (groups.isEmpty()) return
+    val app = LocalContext.current.applicationContext as? CampusEatsApplication ?: return
+    val scope = rememberCoroutineScope()
+    var selected by remember(groups) { mutableStateOf(emptySet<String>()) }
+    SettingsCard(title = "屏蔽微信群通知") {
+        Text("旧版的保留、静默、仅收起已识别通知，都会保留未识别的普通消息通知。")
+        Text("切换后，选中群的普通消息通知也会被收起。未选的群保持原设置。")
+        groups.forEach { group ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = group.id in selected,
+                    onCheckedChange = { checked ->
+                        selected = if (checked) selected + group.id else selected - group.id
+                    },
+                )
+                Text(group.sourceName)
+            }
+        }
+        Row {
+            TextButton(onClick = {
+                scope.launch { app.container.preferencesRepository.keepLegacyMuteScope() }
+            }) { Text("保留原行为") }
+            TextButton(
+                enabled = selected.isNotEmpty(),
+                onClick = {
+                    val ids = selected
+                    scope.launch {
+                        val current = app.container.watchSourceRepository.observeAll().first()
+                        app.container.preferencesRepository.confirmLegacyMuteScopeMigration(
+                            ids, current.filter { source ->
+                                groups.any {
+                                    it.id == source.id && it.merchantId == source.merchantId &&
+                                        it.sourceName == source.sourceName
+                                }
+                            },
+                        )
+                    }
+                },
+            ) { Text("确认切换") }
+        }
     }
 }
 

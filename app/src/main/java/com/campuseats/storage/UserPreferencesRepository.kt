@@ -1,5 +1,7 @@
 package com.campuseats.storage
 
+import com.campuseats.notify.LegacyMuteMigrationPolicy
+
 import com.campuseats.foodart.FoodArtChoice
 import com.campuseats.foodart.FoodArtTarget
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -199,6 +201,10 @@ data class UserPreferences(
     /** 上次成功导出个人全量备份的时间戳（毫秒）；失败路径不回写，仅本机状态不外传。 */
     val lastBackupEpochMillis: Long? = null,
     val groupMuteBySourceId: Map<String, String> = emptyMap(),
+    val notifyMuteScopeConfirmed: Boolean = false,
+    val notifyMuteMigrationPrompted: Boolean = false,
+    // 显式保存的 KEEP 和从未配置过托管的默认值相同。
+    val hasStoredNotifyHostingSettings: Boolean = false,
 ) {
     fun groupMuteOverrideFor(sourceId: String): GroupNotificationMuteOverride =
         GroupNotificationMuteOverride.entries.firstOrNull { it.name == groupMuteBySourceId[sourceId] }
@@ -379,6 +385,10 @@ class UserPreferencesRepository(
             notifyGlobalGroupMode = prefs[KEY_NOTIFY_GLOBAL_GROUP_MODE] ?: "KEEP",
             notifyReminderScope = prefs[KEY_NOTIFY_REMINDER_SCOPE] ?: "CURATED",
             groupMuteBySourceId = decodeStringMap(prefs[KEY_GROUP_MUTE]),
+            notifyMuteScopeConfirmed = prefs[KEY_MUTE_CONFIRMED] ?: false,
+            notifyMuteMigrationPrompted = prefs[KEY_MUTE_PROMPTED] ?: false,
+            hasStoredNotifyHostingSettings = KEY_NOTIFY_HOSTING_ENABLED in prefs ||
+                KEY_NOTIFY_GLOBAL_GROUP_MODE in prefs || KEY_NOTIFY_PER_GROUP_MODES_JSON in prefs,
             notifyPerGroupModes = decodeStringMap(prefs[KEY_NOTIFY_PER_GROUP_MODES_JSON]),
             notifyCustomReminderChannels = prefs[KEY_NOTIFY_CUSTOM_REMINDER_CHANNELS].orEmpty().toSet(),
             takeoutEnabledPlatforms = prefs[KEY_TAKEOUT_ENABLED_PLATFORMS].orEmpty().toSet(),
@@ -1635,6 +1645,26 @@ class UserPreferencesRepository(
         dataStore.edit { it[KEY_NOTIFY_REMINDER_SCOPE] = normalized.name }
     }
 
+    suspend fun keepLegacyMuteScope() {
+        dataStore.edit { prefs ->
+            if (LegacyMuteMigrationPolicy.shouldPrompt(readPreferences(prefs))) {
+                prefs[KEY_MUTE_PROMPTED] = true
+            }
+        }
+    }
+
+    suspend fun confirmLegacyMuteScopeMigration(selectedIds: Set<String>, boundSources: List<WatchSource>) {
+        dataStore.edit { prefs ->
+            val current = readPreferences(prefs)
+            val ids = LegacyMuteMigrationPolicy.confirmedIds(current, boundSources, selectedIds)
+            if (ids.isEmpty()) return@edit
+            val modes = current.groupMuteBySourceId + ids.associateWith { GroupNotificationMuteOverride.MUTE.name }
+            prefs[KEY_GROUP_MUTE] = backupJson.encodeToString(modes)
+            prefs[KEY_MUTE_CONFIRMED] = true
+            prefs[KEY_MUTE_PROMPTED] = true
+        }
+    }
+
     /** 仅按绑定记录 ID 保存，重绑同名群不会继承旧设置。 */
     suspend fun setGroupMuteOverride(sourceId: String, override: GroupNotificationMuteOverride) {
         require(sourceId.isNotBlank())
@@ -1943,6 +1973,8 @@ class UserPreferencesRepository(
         private val KEY_NOTIFY_GLOBAL_GROUP_MODE = stringPreferencesKey("notify_global_group_mode")
         private val KEY_NOTIFY_REMINDER_SCOPE = stringPreferencesKey("notify_reminder_scope")
         private val KEY_GROUP_MUTE = stringPreferencesKey("group_mute_by_source_id")
+        private val KEY_MUTE_CONFIRMED = booleanPreferencesKey("notify_mute_scope_confirmed")
+        private val KEY_MUTE_PROMPTED = booleanPreferencesKey("notify_mute_migration_prompted")
         private val KEY_NOTIFY_PER_GROUP_MODES_JSON = stringPreferencesKey("notify_per_group_modes_json")
         private val KEY_NOTIFY_CUSTOM_REMINDER_CHANNELS = stringSetPreferencesKey("notify_custom_reminder_channels")
         private val KEY_ADVICE_AUTO_GENERATE_ENABLED = booleanPreferencesKey("advice_auto_generate_enabled")
