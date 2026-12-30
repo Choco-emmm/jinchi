@@ -37,8 +37,20 @@ internal class PersonalMentionNotifier(
             if (!source.enabled || source.sourceType != WatchSourceType.GROUP_CHAT) return
             val prefs = preferences.observePreferences().first()
             if (!PersonalMentionReminderPolicy.canNotify(prefs, source.merchantId)) return
-            val id = "mention-" + UUID.nameUUIDFromBytes("$key:$postedAt".toByteArray())
-            if (preferences.claimPersonalMention(id, postedAt)) {
+            val identity = if (folded) {
+                val summary = text.trim().replace(Regex("\\s+"), " ")
+                "$key:$sourceKey:folded:$summary"
+            } else {
+                "$key:$postedAt"
+            }
+            val id = "mention-" + UUID.nameUUIDFromBytes(identity.toByteArray())
+            // 折叠摘要更新会刷新发布时间，复用七天内按键去重的存储。
+            val claimed = if (folded) {
+                preferences.claimDeliveryReminder("folded-mention:$id")
+            } else {
+                preferences.claimPersonalMention(id, postedAt)
+            }
+            if (claimed) {
                 port.notifyNow(GroupBuyReminderMessage(id, "群里有人@你", "请打开微信查看消息", emptyList()))
             }
         } catch (cancelled: CancellationException) {

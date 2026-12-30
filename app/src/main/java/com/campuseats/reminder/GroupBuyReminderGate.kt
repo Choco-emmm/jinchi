@@ -25,10 +25,13 @@ object GroupBuyReminderGate {
         preferences: UserPreferencesRepository,
         port: GroupBuyReminderPort,
         inboxId: String? = null,
+        nowMillis: Long,
     ) {
         if (outcome.createdCount <= 0) return
         for (activity in outcome.activities.distinctBy { it.id }) {
             if (activity.id !in outcome.createdActivityIds || !activity.acceptsReminders) continue
+            val opensAt = activity.openAtEpochMillis
+            if (opensAt != null && opensAt > nowMillis) continue
             val key = GroupBuyReminderPlanner.alarmId(activity.id, GroupBuyReminderSlot.OPEN)
             val claimed = preferences.claimReminders(inboxId = inboxId) { latest ->
                 if (shouldNotifyOpen(latest, activity.merchantId)) setOf(key) else emptySet()

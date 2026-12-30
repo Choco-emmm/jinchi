@@ -418,6 +418,21 @@ class DurableInboxAutoCollapseTest {
     }
 
     @Test
+    fun ignoredChatWithoutSuccessfulDismissalLeavesNoAudit() = runTest {
+        val name = "闲聊群"
+        val id = seedBoundGroup(name)
+        sink.outcome = GroupBuyCaptureOutcome.Ignored
+        orchestrator.handle(wechatSnapshot(name, "小明：哈哈", "keep"))
+        consumer.processDue()
+        preferences.setGroupMuteOverride(id, GroupNotificationMuteOverride.MUTE)
+        dismissPort.fail = true
+        orchestrator.handle(wechatSnapshot(name, "小明：明天见", "failed"))
+        consumer.processDue()
+        assertThat(dismissPort.dismissed).hasSize(1)
+        assertThat(auditRepo.observeLogs().first()).isEmpty()
+    }
+
+    @Test
     fun keepModeRetainsOriginalNotification() = runTest {
         seedBoundGroup("广工煲仔饭群")
         preferences.setNotifyHostingEnabled(true)

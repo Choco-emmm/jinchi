@@ -80,6 +80,7 @@ fun ScheduleReminderSettingsScreen(
     onBack: () -> Unit,
     merchants: List<MerchantProfile> = emptyList(),
     deliveryPreferences: UserPreferences = UserPreferences(),
+    onTogglePersonalMention: (Boolean) -> Unit = {},
     onDeliveryToggle: (DeliveryReminderKind, Boolean) -> Unit = { _, _ -> },
     onDeliveryOverride: (String, DeliveryReminderKind, DeliveryReminderOverride) -> Unit = { _, _, _ -> },
     openScope: String = "OFF",
@@ -120,6 +121,12 @@ fun ScheduleReminderSettingsScreen(
                     checked = groupBuyRemindersMasterEnabled,
                     onToggle = onToggleGroupBuyReminders,
                     switchTag = "group_buy_reminders_master_switch",
+                )
+                PreferenceToggleRow(
+                    description = "有人单独 @ 我时提醒",
+                    checked = deliveryPreferences.personalMentionReminderEnabled,
+                    onToggle = onTogglePersonalMention,
+                    switchTag = "personal_mention_reminder_switch",
                 )
                 if (needsReminderPermission) {
                     Text(

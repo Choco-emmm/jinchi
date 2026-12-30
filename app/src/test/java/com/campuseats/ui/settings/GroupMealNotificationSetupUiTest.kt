@@ -40,9 +40,14 @@ class GroupMealNotificationSetupUiTest {
     private var granted = false
     private var needsPost = true
     private var opened = false
+    private var appOpened = false
     private val gateway = object : NotificationGateway by NoOpNotificationGateway {
         override fun isPermissionGranted() = granted
         override fun needsReminderPermission() = needsPost
+        override fun openAppNotificationSettings(): Boolean {
+            appOpened = true
+            return true
+        }
         override fun openPermissionSettings(): Boolean {
             opened = true
             return true
@@ -113,6 +118,11 @@ class GroupMealNotificationSetupUiTest {
 
     @Test fun deniedPermissionsRefreshIndependentlyOnResume() {
         render()
+        compose.onNodeWithText("设置今吃提醒通知").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertThat(appOpened).isTrue()
+            assertThat(opened).isFalse()
+        }
         compose.onNodeWithText("设置通知使用权").performScrollTo().performClick()
         compose.runOnIdle {
             assertThat(opened).isTrue()

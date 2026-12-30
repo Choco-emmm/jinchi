@@ -296,6 +296,19 @@ class GroupBuyReminderSchedulerTest {
     }
 
     @Test
+    fun previewDoesNotClaimOpenUntilDue() = runTest {
+        val id = merchant("预告群").merchant.id
+        val opens = at(11, 0)
+        val outcome = GroupBuyCaptureOutcome.AutoPromoted(listOf(activity(id, opens, at(12, 0))))
+        preferences.setNewGroupBuyReminderScope(MerchantReminderScope.ALL_MERCHANTS, emptySet())
+
+        GroupBuyReminderGate.notifyCreated(outcome, preferences, reminderPort, nowMillis = opens - 1)
+        assertThat(reminderPort.notified).isEmpty()
+        GroupBuyReminderGate.notifyCreated(outcome, preferences, reminderPort, nowMillis = opens)
+        assertThat(reminderPort.notified).hasSize(1)
+    }
+
+    @Test
     fun fiveMessagesForOneSessionNotifyOnceAndSecondSessionStillNotifies() = runTest {
         val id = merchant("午餐群").merchant.id
         val lunch = activity(id, null, at(12, 0))
@@ -303,20 +316,22 @@ class GroupBuyReminderSchedulerTest {
         preferences.setNewGroupBuyReminderScope(MerchantReminderScope.SELECTED_MERCHANTS, setOf(id))
         preferences.markReminderResubmission("retry", setOf("retry"))
         GroupBuyReminderGate.notifyCreated(
-            GroupBuyCaptureOutcome.AutoPromoted(listOf(lunch)), preferences, reminderPort, "retry",
+            GroupBuyCaptureOutcome.AutoPromoted(listOf(lunch)), preferences, reminderPort, "retry", clock.nowEpochMillis(),
         )
         assertThat(reminderPort.notified).isEmpty()
         repeat(5) { index ->
             GroupBuyReminderGate.notifyCreated(
                 GroupBuyCaptureOutcome.AutoPromoted(listOf(lunch), createdCount = if (index == 0) 1 else 0),
-                preferences, reminderPort,
+                preferences, reminderPort, nowMillis = clock.nowEpochMillis(),
             )
         }
         assertThat(reminderPort.notified.single().activityIds).containsExactly(lunch.id)
         val batch = GroupBuyCaptureOutcome.AutoPromoted(
             listOf(lunch, dinner), createdCount = 1, createdActivityIds = setOf(dinner.id),
         )
-        repeat(2) { GroupBuyReminderGate.notifyCreated(batch, preferences, reminderPort) }
+        repeat(2) {
+            GroupBuyReminderGate.notifyCreated(batch, preferences, reminderPort, nowMillis = clock.nowEpochMillis())
+        }
         assertThat(reminderPort.notified.map { it.activityIds }).containsExactly(listOf(lunch.id), listOf(dinner.id))
     }
 

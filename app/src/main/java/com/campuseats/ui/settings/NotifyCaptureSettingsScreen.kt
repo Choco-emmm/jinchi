@@ -523,12 +523,17 @@ private fun TakeoutPlatformRow(
 @Composable
 private fun LegacyMuteMigrationCard(sources: List<WatchSource>) {
     val groups = LegacyMuteMigrationPolicy.eligibleGroups(sources)
-    if (groups.isEmpty()) return
     val app = LocalContext.current.applicationContext as? CampusEatsApplication ?: return
     val scope = rememberCoroutineScope()
     var selected by remember(groups) { mutableStateOf(emptySet<String>()) }
     SettingsCard(title = "屏蔽微信群通知") {
         Text("旧版的保留、静默、仅收起已识别通知，都会保留未识别的普通消息通知。")
+        if (groups.isEmpty()) {
+            TextButton(onClick = {
+                scope.launch { app.container.preferencesRepository.keepLegacyMuteScope() }
+            }) { Text("我知道了，保留原行为") }
+            return@SettingsCard
+        }
         Text("切换后，选中群的普通消息通知也会被收起。未选的群保持原设置。")
         groups.forEach { group ->
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -35,6 +35,18 @@ class AndroidNotificationGateway(
 
     override fun openPermissionSettings(): Boolean = isPermissionGranted() || openListenerRepairSettings()
 
+    override fun openAppNotificationSettings(): Boolean {
+        val settings = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        val details = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.parse("package:${context.packageName}"),
+        )
+        return listOf(settings, details).any { intent ->
+            runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        }
+    }
+
     override fun openListenerRepairSettings(): Boolean {
         val app = android.net.Uri.parse("package:${context.packageName}")
         val destinations = buildList {

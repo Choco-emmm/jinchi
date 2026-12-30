@@ -22,6 +22,7 @@ interface NotificationGateway {
 
     /** 跳转系统「通知使用权」设置页。 */
     fun openPermissionSettings(): Boolean
+    fun openAppNotificationSettings(): Boolean = openPermissionSettings()
     fun needsReminderPermission(): Boolean = false
     fun openListenerRepairSettings() = openPermissionSettings()
 
