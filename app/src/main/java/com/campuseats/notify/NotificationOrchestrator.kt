@@ -99,7 +99,22 @@ class NotificationCaptureOrchestrator(
             collapseCoordinator.maybeCollapseMutedEntry(title, target, policy.isFolded(snapshot), snapshot.isGroupSummary)
         } else null
         if (entryResult?.repeated == true) return NotificationHandleResult(decision, null)
+        val entryAttempt = entryResult?.collapse?.first
+        suspend fun recordIgnoredDismissal() {
+            val attempt = entryAttempt ?: return
+            if (attempt.status != DismissStatus.CONFIRMED && attempt.status != DismissStatus.REQUESTED) return
+            auditRepository.record(
+                sourceName = NotifySource.WECHAT_GROUP.name,
+                channelId = snapshot.channelId,
+                title = title,
+                bodyPreview = policy.stripFoldedPrefix(snapshot.resolvableBody),
+                outcome = "Ignored",
+                cleaned = false,
+                dismissAttempt = attempt,
+            )
+        }
         if (accepted == null) {
+            recordIgnoredDismissal()
             recordFilteredNoise(snapshot.packageName)
             return NotificationHandleResult(decision, outcome = null)
         }
@@ -182,13 +197,13 @@ class NotificationCaptureOrchestrator(
         } catch (c: CancellationException) {
             throw c
         } catch (t: Throwable) {
-            // 写库 / 解析异常只留失败标记，不落正文。
+            // 解析异常仅为已跟踪的收起操作保留脱敏摘要。
             runCatching {
                 auditRepository.record(
                     sourceName = accepted.source.name,
                     channelId = snapshot.channelId,
                     title = accepted.sourceKey,
-                    bodyPreview = null,
+                    bodyPreview = bodyText.takeIf { entryAttempt != null },
                     outcome = FAILED_OUTCOME,
                     cleaned = false,
                     dismissAttempt = entryResult?.collapse?.first,
@@ -198,8 +213,9 @@ class NotificationCaptureOrchestrator(
             return NotificationHandleResult(decision, outcome = null)
         }
 
-        // 未命中开团 / 接龙 / 截单特征：静默丢弃，不写线索也不写捕获日志。
+        // 普通聊天仅在有收起操作时记录。
         if (outcome == GroupBuyCaptureOutcome.Ignored) {
+            recordIgnoredDismissal()
             recordFilteredNoise(snapshot.packageName)
             return NotificationHandleResult(decision, outcome)
         }
@@ -213,7 +229,7 @@ class NotificationCaptureOrchestrator(
                 sourceName = accepted.source.name,
                 channelId = snapshot.channelId,
                 title = accepted.sourceKey,
-                bodyPreview = snapshot.text,
+                bodyPreview = if (entryAttempt != null) bodyText else snapshot.text,
                 outcome = "Ignored",
                 cleaned = false,
                 dismissAttempt = entryResult?.collapse?.first,
@@ -260,7 +276,7 @@ class NotificationCaptureOrchestrator(
             sourceName = accepted.source.name,
             channelId = snapshot.channelId,
             title = accepted.sourceKey,
-            bodyPreview = snapshot.text,
+            bodyPreview = if (attempt != null) bodyText else snapshot.text,
             outcome = outcome.auditOutcome,
             cleaned = false,
             dismissAttempt = attempt,

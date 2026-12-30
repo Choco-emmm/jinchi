@@ -37,6 +37,35 @@ class CaptureAuditLogRepositoryTest {
     }
 
     @Test
+    fun confirmedPreviewIsBoundedAndLateCallbacksCannotRestoreDeletedRows() = runTest {
+        suspend fun request(id: String) {
+            repository.record(
+                "WECHAT_GROUP", null, "午餐群",
+                "联系人 13800138000，订单号 1234567890123，收货地址 广州市天河区大学城内环东路1号，" +
+                    "可见内容".repeat(50),
+                "Ignored", false, dismissStatus = DismissStatus.REQUESTED.name, notificationInstanceId = id,
+            )
+            repeat(2) { repository.updateDismissStatusByInstance(id, DismissStatus.CONFIRMED) }
+        }
+        request("expired")
+        val row = database.captureAuditLogDao().getAll().single()
+        assertThat(row.cleaned).isTrue()
+        val preview = row.bodyPreview.orEmpty()
+        assertThat(preview).hasLength(120)
+        assertThat(preview).doesNotContain("13800138000")
+        assertThat(preview).doesNotContain("1234567890123")
+        assertThat(preview).doesNotContain("内环东路1号")
+        clock.advanceByMillis(7 * dayMillis + 1)
+        repository.pruneExpired()
+        assertThat(database.captureAuditLogDao().getAll()).isEmpty()
+        request("cleared")
+        repository.clearAll()
+        val reopened = CaptureAuditLogRepository(database, clock)
+        reopened.updateDismissStatusByInstance("cleared", DismissStatus.CONFIRMED)
+        assertThat(reopened.observeLogs().first()).isEmpty()
+    }
+
+    @Test
     fun onlyPendingInstanceCanBeConfirmedAndTerminalResultsAreStable() = runTest {
         for (instance in listOf("one", "two")) {
             val row = repository.record(

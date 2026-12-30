@@ -2315,6 +2315,11 @@ class NotificationOrchestratorTest {
         }
         preferences.setGlobalGroupNotificationMuteDefault(true)
         send(a.sourceName, 81)
+        val muted = auditRepository.observeLogs().first().single()
+        assertThat(muted.title).isEqualTo(a.sourceName)
+        assertThat(muted.bodyPreview).isEqualTo("小明: 谢谢大家")
+        assertThat(muted.dismissStatus).isEqualTo(DismissStatus.CONFIRMED.name)
+        assertThat(muted.cleaned).isTrue()
         send("未绑定群", 82)
         watchSources.setGroupMuteOverrides(setOf(a.id), GroupNotificationMuteOverride.MUTE)
         watchSources.setGroupMuteOverrides(setOf(b.id), GroupNotificationMuteOverride.KEEP)
