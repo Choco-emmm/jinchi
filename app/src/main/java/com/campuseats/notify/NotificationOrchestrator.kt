@@ -29,8 +29,7 @@ data class NotificationHandleResult(
  * 1. 非目标应用、用户屏蔽来源与不可监听渠道直接静默丢弃，不留任何日志；
  * 2. 命中开团 / 接龙 / 截单特征的消息才落「捕获线索」，普通私聊连同正文一起丢弃；
  * 3. 健康卡只存通知时间、来源 App、正文长度与存在性标志，标题 / 正文 / 群名不落盘；
- * 4. 仅在用户开启托管、确认绑定且成功保存后，才按逐群档位收起被捕获的那一条通知；
- *    私聊、合并、未知来源、模糊取餐消息、保存失败或通知已替换一律保留原通知。
+ * 4. 已绑定群可独立屏蔽原通知，默认仍按托管设置在捕获成功后精确收起。
  */
 class NotificationCaptureOrchestrator(
     private val sink: NotificationCaptureSink,
@@ -80,6 +79,22 @@ class NotificationCaptureOrchestrator(
         val decision = policy.decide(snapshot, notificationPolicy)
 
         val accepted = decision as? ChannelDecision.Accepted
+        // 已接受的队列消息由入队端处理，渠道过滤掉的群消息仍遵循用户的整群屏蔽。
+        val target = NotificationDismissRequest(
+            snapshot.packageName, snapshot.key, snapshot.tag, snapshot.id,
+            snapshot.systemPostTimeMillis ?: snapshot.postTimeMillis, snapshot.listenerSession,
+        )
+        val title = snapshot.title?.trim().orEmpty()
+        val filteredMessage = decision is ChannelDecision.Rejected && when (decision.reason) {
+            RejectReason.FULFILLMENT_NOTICE, RejectReason.ORDER_STATUS_NOTICE, RejectReason.IGNORED_SOURCE -> true
+            else -> false
+        }
+        val entryResult = if (title != NotificationChannelPolicy.WECHAT_SERVICE_NOTICE_TITLE &&
+            (filteredMessage || (accepted?.source == NotifySource.WECHAT_GROUP && inboxEnqueuer == null))
+        ) {
+            collapseCoordinator.maybeCollapseMutedEntry(title, target, policy.isFolded(snapshot), snapshot.isGroupSummary)
+        } else null
+        if (entryResult?.repeated == true) return NotificationHandleResult(decision, null)
         if (accepted == null) {
             recordFilteredNoise(snapshot.packageName)
             return NotificationHandleResult(decision, outcome = null)
@@ -147,7 +162,7 @@ class NotificationCaptureOrchestrator(
         } catch (c: CancellationException) {
             throw c
         } catch (t: Throwable) {
-            // 写库 / 解析异常：只留失败标记，不落正文，也不触碰系统通知。
+            // 写库 / 解析异常只留失败标记，不落正文。
             runCatching {
                 auditRepository.record(
                     sourceName = accepted.source.name,
@@ -156,6 +171,7 @@ class NotificationCaptureOrchestrator(
                     bodyPreview = null,
                     outcome = FAILED_OUTCOME,
                     cleaned = false,
+                    dismissAttempt = entryResult?.collapse?.first,
                     rejectReason = t.message,
                 )
             }
@@ -168,7 +184,7 @@ class NotificationCaptureOrchestrator(
             return NotificationHandleResult(decision, outcome)
         }
         // 纯履约到货 / 存柜通知：忽略且不新建活动；B30 另归到本场已跟团活动记配送进展，
-        // 命中本人点位将到 / 已到才提醒，其余形态保留原通知，不收起、不猜测图内地点。
+        // 命中本人点位将到 / 已到才提醒，不猜测图内地点。
         if (outcome == GroupBuyCaptureOutcome.FulfillmentIgnored) {
             val deliveryFailure = recordDeliveryProgress(
                 accepted.sourceKey, bodyText, snapshot.postTimeMillis,
@@ -180,6 +196,7 @@ class NotificationCaptureOrchestrator(
                 bodyPreview = snapshot.text,
                 outcome = "Ignored",
                 cleaned = false,
+                dismissAttempt = entryResult?.collapse?.first,
                 rejectReason = if (deliveryFailure == null) {
                     "纯履约到货 / 存柜通知"
                 } else {
@@ -190,12 +207,9 @@ class NotificationCaptureOrchestrator(
         }
 
         val (attempt, collapseReason) = if (accepted.source == NotifySource.WECHAT_GROUP) {
-            collapseCoordinator.maybeCollapse(
+            entryResult?.collapse ?: collapseCoordinator.maybeCollapse(
                 accepted.sourceKey, outcome,
-                NotificationDismissRequest(
-                    snapshot.packageName, snapshot.key, snapshot.tag, snapshot.id,
-                    snapshot.systemPostTimeMillis ?: snapshot.postTimeMillis, snapshot.listenerSession,
-                ),
+                target,
                 isFolded = policy.isFolded(snapshot),
                 isGroupSummary = snapshot.isGroupSummary,
             )

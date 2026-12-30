@@ -486,6 +486,13 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                 com.campuseats.ui.settings.LocalShopShareButton(container, merchantId, importedCatalogForMerchant, showMessage)
             },
             sourcePreferences = preferences,
+            isConfirmedSource = { source ->
+                val match = com.campuseats.storage.BoundSourceMatcher.resolve(source.sourceName, watchSources)
+                match is com.campuseats.storage.BoundSourceMatch.Bound && match.source.id == source.id
+            },
+            onGroupMuteChange = { id, mode ->
+                scope.launch { container.preferencesRepository.setGroupMuteOverride(id, mode) }
+            },
             artHistory = rememberMerchantArtHistory(container)[merchantId].orEmpty(),
             profile = profile,
             hasRecords = hasRecords,
