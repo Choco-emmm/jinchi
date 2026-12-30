@@ -28,7 +28,7 @@ import com.campuseats.R
 import com.campuseats.campus.*
 import kotlinx.coroutines.launch
 import com.campuseats.storage.*
-import com.campuseats.ui.components.InfoHintIcon
+import com.campuseats.ui.settings.GroupMealNotificationSetup
 import com.campuseats.ui.components.JinchiBowl
 import com.campuseats.ui.components.jinchiBrush
 import com.campuseats.ui.theme.ToastCocoa
@@ -203,6 +203,7 @@ internal fun MealGuide(
     onModel: () -> Unit,
     replay: Boolean = false,
     pendingShareCount: Int = 0,
+    groupSetup: @Composable (() -> Unit) -> Unit = { close -> GroupMealNotificationSetup(close) },
     onPendingShares: () -> Unit = onDiscover,
 ) {
     val allOptions = SceneOption.entries
@@ -238,6 +239,12 @@ internal fun MealGuide(
     val step = plan.find { it.name == stepName } ?: plan.first()
     val index = plan.indexOf(step)
     val welcome = step == OnboardingStep.WELCOME
+    var groupSetupSeen by rememberSaveable { mutableStateOf(draft?.groupSetupSeen == true) }
+    val offerSetup = step == OnboardingStep.NOTIFY && OnboardingPlanner.offerGroupSetup(
+        newUser = !replay && !initial.onboardingCompleted,
+        campusSelected = SceneOption.CAMPUS in selectedOptions,
+        seen = groupSetupSeen,
+    )
 
     if (showSimulation) {
         com.campuseats.ui.groupbuy.GroupBuySimulationDialog(
@@ -256,6 +263,7 @@ internal fun MealGuide(
                 budgetCents = budgetCents,
                 autoFollow = autoFollow,
                 activeStep = nextStep.name,
+                groupSetupSeen = groupSetupSeen,
                 importedMerchantCount = draft?.importedMerchantCount ?: 0,
                 importedRuleCount = draft?.importedRuleCount ?: 0,
                 contactableMerchants = draft?.contactableMerchants ?: emptyList(),
@@ -264,6 +272,7 @@ internal fun MealGuide(
     }
 
     fun goTo(next: OnboardingStep) {
+        if (offerSetup) groupSetupSeen = true
         stepName = next.name
         persist(next)
     }
@@ -413,12 +422,8 @@ internal fun MealGuide(
                                     OutlinedButton(onClick = onNotify, modifier = Modifier.fillMaxWidth().testTag("onboarding_notify")) {
                                         Text("设置群消息识别")
                                     }
-                                    InfoHintIcon(
-                                        title = "免打扰也能追团",
-                                        text = "群可继续开免打扰，在微信群开启 @我、@所有人、群公告通知，或把团长加入“关注的群成员”，让开团消息出现在系统通知栏。",
-                                        tag = "onboarding_notify_info",
-                                    )
                                 }
+                                if (offerSetup) groupSetup { goTo(OnboardingStep.READY) }
                             }
                             OnboardingStep.READY -> {
                                 ReadyOutcomes(
@@ -485,7 +490,9 @@ internal fun MealGuide(
                     }
                     else -> GuideButton("下一步", "onboarding_next") { goTo(plan[index + 1]) }
                 }
-                else -> GuideButton("下一步", "onboarding_next") { goTo(plan[index + 1]) }
+                else -> GuideButton(if (offerSetup) "跳过团餐通知设置" else "下一步", "onboarding_next") {
+                    goTo(plan[index + 1])
+                }
             }
         }
     }
@@ -536,7 +543,7 @@ private fun ReadyOutcomes(
         if (contactableMerchants.isNotEmpty()) {
             add("可联系老板进群：" + contactableMerchants.joinToString("、"))
         }
-        if (autoFollow) add("已开启自动追团")
+        if (autoFollow) add("自动追团需通知送达并完成授权")
     }
     val colors = MaterialTheme.colorScheme
     outcomes.forEach { Text("✓  $it", color = colors.secondary) }
