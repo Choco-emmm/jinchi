@@ -43,6 +43,33 @@ class Mobile(CatalogTest):
             expect(page.locator("article")).to_have_count(1)
             expect(page.locator("article")).to_contain_text("南区早餐")
             expect(page.get_by_text("下载今吃")).to_have_attribute("href", "../index.html#download")
+
+            errors = []
+            page.on("pageerror", errors.append)
+            school = page.locator("#school")
+            campus = page.locator("#campus")
+            page.reload()
+            expect(school).to_have_value("示例大学")
+            expect(campus).to_have_value("南区")
+            expect(page.locator("article")).to_contain_text("南区早餐")
+
+            for saved, expected_school, prompt in [
+                (dict(school="已撤销学校", campus="南区"), "", "请先选择学校"),
+                (dict(school="示例大学", campus="已撤销校区"), "示例大学", "请选择校区"),
+            ]:
+                page.evaluate("""saved => {
+                    try {
+                        localStorage.setItem('jinchi.catalog.location', JSON.stringify(saved));
+                    } catch (error) {
+                        throw new Error('Failed to seed location: ' + error);
+                    }
+                }""", saved)
+                page.reload()
+                expect(page.get_by_role("status")).to_have_text(prompt)
+                expect(school).to_have_value(expected_school)
+                expect(campus).to_have_value("")
+                expect(page.locator("article")).to_have_count(0)
+            self.assertEqual(errors, [])
             browser.close()
 
     def test_aggregation_merchant_and_dish_modes_render_public_only(self):
