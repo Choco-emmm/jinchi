@@ -19,6 +19,7 @@ import com.campuseats.capture.ParsedBillOrder
 import com.campuseats.core.AppContainer
 import com.campuseats.core.VisionDecision
 import com.campuseats.core.VisionEntryDisabledException
+import com.campuseats.notify.computeWeeklyNotificationStats
 import com.campuseats.parser.L2Draft
 import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MealRecordDraft
@@ -35,6 +36,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -156,7 +158,22 @@ internal fun NavGraphBuilder.mealDestinations(
         val direct by remember { container.pantryRepository.observePurchases() }.collectAsState(initial = emptyList())
         var editingPantry by remember { mutableStateOf<com.campuseats.storage.PantryItem?>(null) }
         var editingDepletedSpend by remember { mutableStateOf<com.campuseats.storage.PantryItem?>(null) }
+        val zone = container.clock.zoneId()
+        val now = container.clock.nowEpochMillis()
+        val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val weeklyStats by remember(container, today, zone) {
+            // 与用餐复盘一致，按本地日期覆盖今天和此前六天。
+            val start = today.minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli()
+            val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            combine(
+                container.captureAuditLogRepository.observeLogs(),
+                container.groupBuyRepository.observeActivities(),
+            ) { logs, activities ->
+                computeWeeklyNotificationStats(logs, activities, start, end)
+            }.flowOn(Dispatchers.Default)
+        }.collectAsState(initial = null)
         MealReviewScreen(
+            weeklyStats = weeklyStats,
             onRepeat = { record ->
                 mealPrefill = MealRecordDraft(
                     merchantId = record.merchantId, merchantNameSnapshot = record.merchantNameSnapshot,
@@ -173,8 +190,8 @@ internal fun NavGraphBuilder.mealDestinations(
             pantry = inventory,
             records = currentMealRecords(),
             merchantNames = currentMerchantNames(),
-            zoneId = container.clock.zoneId(),
-            nowEpochMillis = container.clock.nowEpochMillis(),
+            zoneId = zone,
+            nowEpochMillis = now,
             hideAmounts = hideAmounts,
             onEditRecord = { record ->
                 navController.navigate(AppRoutes.editMealRecord(record.id, record.merchantId))
