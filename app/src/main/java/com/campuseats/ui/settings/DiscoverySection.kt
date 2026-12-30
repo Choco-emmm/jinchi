@@ -28,6 +28,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -124,6 +129,9 @@ internal fun DiscoverLists(
     readerScroll: androidx.compose.foundation.ScrollState = rememberScrollState(),
     onCreateList: () -> Unit = {},
     onLocateFeedback: (suspend (String, FeedbackItem) -> Boolean)? = null,
+    onReportWork: suspend (String, WorkReportReason, String) -> Unit = { id, reason, note ->
+        container.campusListService.submitWorkReport(id, reason, note)
+    },
 ) {
     val locations = container.preferencesRepository.browseLocations
     val browsing by locations.location.collectAsState(initial = SavedHomeLocation.Unset)
@@ -851,6 +859,7 @@ internal fun DiscoverLists(
             },
             feedbackOwner = activeAuthor?.id?.takeIf { ownWork != null },
             onLocateFeedback = onLocateFeedback,
+            onReportWork = onReportWork,
             onEditOwnWork = if (activeAuthor != null && ownWork != null) {
                 { onEditWork(activeAuthor.id, ownWork) }
             } else null,
@@ -1191,6 +1200,85 @@ internal fun GuideCover(work: CatalogWork) {
 }
 
 @Composable
+private fun WorkReportMenu(
+    workId: String,
+    submit: suspend (String, WorkReportReason, String) -> Unit,
+    onMessage: (String) -> Unit,
+) {
+    var expanded by remember(workId) { mutableStateOf(false) }
+    var open by remember(workId) { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.testTag("work_report_menu")) {
+            Text("···")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(text = { Text("举报违规食单") }, onClick = {
+                expanded = false
+                open = true
+            })
+        }
+    }
+    if (!open) return
+    val scope = rememberCoroutineScope()
+    var reason by remember { mutableStateOf<WorkReportReason?>(null) }
+    var note by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = { if (!sending) open = false },
+        title = { Text("举报违规食单") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                WorkReportReason.values().forEach { option ->
+                    val label = when (option) {
+                        WorkReportReason.SPAM -> "垃圾广告"
+                        WorkReportReason.IRRELEVANT -> "内容无关"
+                        WorkReportReason.INAPPROPRIATE_MEDIA -> "违规图文"
+                        WorkReportReason.OTHER -> "其他"
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().selectable(reason == option, !sending, Role.RadioButton) { reason = option },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = reason == option, onClick = null, enabled = !sending)
+                        Text(label, Modifier.padding(12.dp))
+                    }
+                }
+                OutlinedTextField(
+                    value = note, onValueChange = { note = it.take(200) },
+                    label = { Text("补充说明（选填，${note.length}/200）") },
+                    enabled = !sending, maxLines = 4, modifier = Modifier.testTag("work_report_note"),
+                )
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            Button(enabled = !sending && reason != null, onClick = {
+                val selected = reason ?: return@Button
+                sending = true
+                error = null
+                scope.launch {
+                    try {
+                        submit(workId, selected, note)
+                        open = false
+                        onMessage("已收到举报，管理员会尽快核实")
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        error = if (failure is CampusServiceError && failure.status == 429 && failure.reason == "rate_limited") {
+                            failure.detail?.takeIf { it.isNotBlank() } ?: "举报过于频繁，请稍后再试"
+                        } else "举报未成功，请稍后重试"
+                    } finally {
+                        sending = false
+                    }
+                }
+            }) { Text(if (sending) "举报中…" else "提交举报") }
+        },
+        dismissButton = { TextButton(enabled = !sending, onClick = { open = false }) { Text("取消") } },
+    )
+}
+
+@Composable
 private fun GuideDetailPane(
     saved: SavedPublicWork?,
     onSaveWork: (Boolean) -> Unit,
@@ -1211,6 +1299,7 @@ private fun GuideDetailPane(
     onPreview: (List<String>) -> Unit,
     feedbackOwner: String?,
     onLocateFeedback: (suspend (String, FeedbackItem) -> Boolean)?,
+    onReportWork: suspend (String, WorkReportReason, String) -> Unit,
     onEditOwnWork: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
@@ -1292,6 +1381,7 @@ private fun GuideDetailPane(
                     tint = if (saved == null) MaterialTheme.colorScheme.onSurface else PosterPalette.favorite,
                 )
             }
+            WorkReportMenu(work.id, onReportWork, onMessage)
             if (work.merchants.isNotEmpty()) ShareSelectionButton(container, work, selected, onMessage)
         }
         FoodListCoverCard(

@@ -366,7 +366,7 @@ fun MyFoodListsScreen(
                 ) {
                     Text("还没有本机食单草稿", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ink)
                     Text(
-                        "可以先新建一份，本机草稿无需登录即可继续编辑；保存草稿不会投稿或发布。",
+                        "可以先新建一份，本机草稿无需登录即可继续编辑；保存草稿不会发布。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = muted,
                     )
@@ -576,7 +576,10 @@ internal fun WorkActions(
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             work.takedownLabel?.let { label ->
                 Text("$label · ${work.removalReason.ifBlank { work.reason }}", Modifier.padding(12.dp))
-                Text(work.nextStep, Modifier.padding(horizontal = 12.dp))
+                Text(
+                    if (work.authorTakedown) "可随时重新发布" else "如需恢复请联系管理员",
+                    Modifier.padding(horizontal = 12.dp),
+                )
             }
             DropdownMenuItem(text = { Text("历史版本") }, onClick = {
                 menu = false
@@ -584,15 +587,15 @@ internal fun WorkActions(
             })
             if (work.takedownLabel == null) {
                 DropdownMenuItem(text = { Text("自行下架") }, onClick = { menu = false; takingDown = true })
-            } else if (work.authorTakedown && work.status != "pending") {
-                DropdownMenuItem(text = { Text("核对并重新投稿") }, onClick = { menu = false; onResubmit() })
+            } else if (work.authorTakedown) {
+                DropdownMenuItem(text = { Text("重新发布") }, onClick = { menu = false; onResubmit() })
             }
         }
     }
     if (takingDown) AlertDialog(
         onDismissRequest = { takingDown = false },
         title = { Text("确认自行下架？") },
-        text = { Text("《${work.content.name}》将从公开目录移除，待审修订也会撤回。作者内容和本机草稿保留，再次公开需重新投稿审核。") },
+        text = { Text("《${work.content.name}》将从公开目录移除，作者内容和本机草稿保留，可随时重新发布。") },
         confirmButton = { Button(onClick = { takingDown = false; request(onTakeDown) }) { Text("确认下架") } },
         dismissButton = { TextButton(onClick = { takingDown = false }) { Text("取消") } },
     )
@@ -622,7 +625,7 @@ internal fun WorkActions(
                             }) { Text("第 ${row.version} 版 · $date\n${row.summary}") }
                         }
                     } else if (confirming) {
-                        Text("恢复第 ${selected.snapshot.contentVersion} 版的${parts.joinToString("、") { it.label }}。原草稿和未提交修改保留。核对后仍需手动投稿审核。")
+                        Text("恢复第 ${selected.snapshot.contentVersion} 版的${parts.joinToString("、") { it.label }}。原草稿和未提交修改保留。核对后可直接发布。")
                     } else {
                         val snapshot = selected.snapshot
                         Text("当前内容 → 第 ${snapshot.contentVersion} 版 · ${snapshot.content.name}")
@@ -785,8 +788,8 @@ private fun MyFoodListGridCard(
         ) {
             if (onOpenStatus != null && item.work != null) {
                 val statusActionLabel = when (item.status) {
-                    MyFoodListStatus.PENDING_REVIEW -> "查看进度"
-                    MyFoodListStatus.NEEDS_CHANGES -> if (item.work.status == "removed") "下架详情" else "退回原因"
+                    MyFoodListStatus.REMOVED -> "下架详情"
+                    MyFoodListStatus.NEEDS_CHANGES -> "退回原因"
                     else -> "发布状态"
                 }
                 TextButton(
@@ -901,7 +904,7 @@ private fun statusColors(status: MyFoodListStatus): Pair<Color, Color> {
     return when (status) {
         MyFoodListStatus.PRIVATE -> scheme.surfaceVariant to scheme.onSurfaceVariant
         MyFoodListStatus.UNSUBMITTED_CHANGES -> scheme.tertiaryContainer to scheme.onTertiaryContainer
-        MyFoodListStatus.PENDING_REVIEW -> scheme.secondaryContainer to scheme.onSecondaryContainer
+        MyFoodListStatus.REMOVED -> scheme.errorContainer to scheme.onErrorContainer
         MyFoodListStatus.NEEDS_CHANGES -> scheme.errorContainer to scheme.onErrorContainer
         MyFoodListStatus.PUBLISHED -> scheme.primaryContainer to scheme.onPrimaryContainer
     }

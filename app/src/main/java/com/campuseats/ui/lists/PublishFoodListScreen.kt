@@ -82,12 +82,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * 分享、备份与首次公开投稿页（C05 · #647）：
- * - 明确区分「私下分享」「备份导出」「公开投稿」，仅公开投稿需要邮箱登录。
+ * 分享、备份与首次公开发布页：
+ * - 明确区分「私下分享」「备份导出」「公开发布」，仅公开发布需要邮箱登录。
  * - 支持全部 4 种适用范围（单校区 / 多校区 / 地域 / 不限地点）。
  * - 公开摘要与派生出处预览，严格剥离私人群聊、私有字段与联系人二维码。
- * - 投稿前检查清单（无数字评分，常规缺失不阻断，绝不绕过停用联系方式限制）。
- * - 清晰说明首次投稿需审核的原因，支持查看审核进度、打开已发布作品、退回后回原草稿修改重提。
+ * - 发布前检查清单（无数字评分，常规缺失不阻断，绝不绕过停用联系方式限制）。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -129,7 +128,7 @@ fun PublishFoodListScreen(
     var feedbackMessage by remember { mutableStateOf("") }
     var showPublishedViewer by remember { mutableStateOf(false) }
 
-    // 状态卡位于顶部，公开投稿按钮位于底部。结果出现时切回状态卡。
+    // 状态卡位于顶部，公开发布按钮位于底部。结果出现时切回状态卡。
     LaunchedEffect(statusMessage, errorMessage) {
         if (statusMessage.isNotBlank() || errorMessage.isNotBlank()) listState.scrollToItem(1)
     }
@@ -143,8 +142,6 @@ fun PublishFoodListScreen(
             val mine = account.works(currentAuthor.id)
             mine.firstOrNull { it.id == targetWorkId }?.let { matched ->
                 activeWork = matched
-                if (matched.status != "pending") statusMessage = ""
-                // 首次审核通过后，许可在第一版上发起修订；保留审核期间的本机编辑和条目标识。
                 if (matched.status == "published" && draft.baseVersion == 0 && matched.contentVersion == 1) {
                     draft = draft.copy(baseVersion = 1, hasRevisionDetails = true)
                     save(draft)
@@ -153,7 +150,7 @@ fun PublishFoodListScreen(
             }
         }.onFailure {
             if (it is CancellationException) throw it
-            errorMessage = "暂时无法刷新审核进度，请稍后重试。"
+            errorMessage = "暂时无法获取发布状态，请稍后重试。"
         }
         runCatching {
             restrictions = account.contactRestrictions(currentAuthor.id).restrictions
@@ -195,10 +192,10 @@ fun PublishFoodListScreen(
         mapWorkToPublishStatus(draft, activeWork)
     }
 
-    val reviewLocked = activeWork?.status == "pending" ||
+    val publishLocked = activeWork?.removedBy == "admin_takedown" ||
         (activeWork?.status == "removed" && activeWork?.authorTakedown != true)
     val ownerMismatch = author != null && draft.owner != null && author?.id != draft.owner
-    val canSubmit = !busy && !reviewLocked && !ownerMismatch &&
+    val canSubmit = !busy && !publishLocked && !ownerMismatch &&
         (checklist.canSubmit || (author == null && checklist.blockers.all { it.id == "req_author" }))
 
     fun afterSave(snapshot: CampusListDraft, action: () -> Unit = {}) {
@@ -230,7 +227,7 @@ fun PublishFoodListScreen(
         if (!canSubmit || busy) return
         val currentAuthor = author
         if (currentAuthor == null) {
-            // 仅公开投稿需要登录；先本地落盘草稿，取消登录或离线均不丢失。
+            // 仅公开发布需要登录；先本地落盘草稿，取消登录或离线均不丢失。
             afterSave(draft) { showLoginDialog = true }
             return
         }
@@ -249,7 +246,7 @@ fun PublishFoodListScreen(
                         authorNickname = currentAuthor.nickname,
                     ).canSubmit
                 ) {
-                    errorMessage = "请先处理投稿前检查中标出的项目。"
+                    errorMessage = "请先处理发布前检查中标出的项目。"
                     return@launch
                 }
                 val submitDraft = if (activeWork != null && draft.workId == null) {
@@ -261,6 +258,7 @@ fun PublishFoodListScreen(
                 val linkedDraft = attachReturnedWorkToDraft(submitDraft, submitted, currentAuthor.id).copy(
                     entryIds = submitDraft.merchants.keys.zip(submitted.entryIds).toMap(),
                     hasRevisionDetails = true,
+                    restoredFromVersion = if (submitted.status == "published") null else submitDraft.restoredFromVersion,
                 )
                 draft = linkedDraft
                 activeWork = submitted
@@ -268,14 +266,14 @@ fun PublishFoodListScreen(
                 onWorkSubmitted(currentAuthor.id, linkedDraft, submitted)
                 statusMessage = when (submitted.status) {
                     "published" -> "已发布第 ${submitted.contentVersion} 版，本机草稿已保留。"
-                    else -> "已提交公开投稿，当前审核中；本机草稿已完整保留。"
+                    else -> "暂未确认发布结果，本机草稿已保留。"
                 }
                 refreshSignal++
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 val serviceError = failure as? CampusServiceError
-                errorMessage = when (serviceError?.status) {
+                errorMessage = serviceError?.publishMessage ?: when (serviceError?.status) {
                     400 -> formatCampusValidationError(
                         error = serviceError,
                         merchants = preview.submission.merchants,
@@ -286,7 +284,10 @@ fun PublishFoodListScreen(
                         showLoginDialog = true
                         "登录已失效，请重新登录；草稿已保留。"
                     }
-                    409 -> "当前状态已变化，请先刷新审核进度；草稿已保留。"
+                    409 -> {
+                        refreshSignal++
+                        "当前状态已变化，请核对最新版本；草稿已保留。"
+                    }
                     else -> "当前网络不可用或提交未确认，本机草稿已完整保留，请稍后重试。"
                 }
             } finally {
@@ -308,7 +309,7 @@ fun PublishFoodListScreen(
                     }
                     val handled = account.handleFeedback(owner, item.id, action)
                     feedbackItems = feedbackItems.map { if (it.id == item.id) handled else it }
-                    feedbackMessage = if (action == "adopt") "已采纳到草稿，请核对后再投稿。" else "已忽略。"
+                    feedbackMessage = if (action == "adopt") "已采纳到草稿，请核对后再发布。" else "已忽略。"
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -350,7 +351,7 @@ fun PublishFoodListScreen(
                 showLoginDialog = false
                 refreshSignal++
                 errorMessage = ""
-                statusMessage = "已登录，请核对公开内容后确认投稿。"
+                statusMessage = "已登录，请核对公开内容后确认发布。"
             },
         )
     }
@@ -391,7 +392,7 @@ fun PublishFoodListScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // 1. 明确区分三类去向：私下分享 / 备份导出 / 公开投稿
+            // 1. 明确区分三类去向：私下分享 / 备份导出 / 公开发布
             item(key = "channel_separation") {
                 JinchiCard(
                     modifier = Modifier
@@ -410,7 +411,7 @@ fun PublishFoodListScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "私下分享和备份导出无需登录，也不会公开上架；只有「公开投稿」需要邮箱登录并经过审核。",
+                            text = "私下分享和备份导出无需登录，也不会公开上架；只有「公开发布」需要邮箱登录，确认后立即公开。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -443,7 +444,7 @@ fun PublishFoodListScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                text = "公开投稿前请核对下方信息。取消登录或离线时，草稿仍在本机。",
+                                text = "公开发布前请核对下方信息。取消登录或离线时，草稿仍在本机。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -453,7 +454,7 @@ fun PublishFoodListScreen(
                 }
             }
 
-            // 2. 当前审核/发布进度卡片
+            // 当前发布状态
             if (activeWork != null || statusMessage.isNotBlank() || errorMessage.isNotBlank()) {
                 item(key = "status_card") {
                     JinchiCard(
@@ -508,7 +509,7 @@ fun PublishFoodListScreen(
                                         .testTag("publish_return_reason"),
                                 ) {
                                     Text(
-                                        text = "退回原因：$reason",
+                                        text = if (statusSummary.stage == PublishWorkStage.REMOVED) "下架原因：$reason" else "退回原因：$reason",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onErrorContainer,
                                         modifier = Modifier.padding(12.dp),
@@ -535,18 +536,6 @@ fun PublishFoodListScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                if (author != null && activeWork != null) {
-                                    TextButton(
-                                        onClick = {
-                                            errorMessage = ""
-                                            refreshSignal++
-                                        },
-                                        enabled = !busy,
-                                        modifier = Modifier.testTag("publish_refresh_status_btn"),
-                                    ) {
-                                        Text("刷新审核进度")
-                                    }
-                                }
                                 if (statusSummary.canOpenPublished) {
                                     Button(
                                         onClick = { showPublishedViewer = true },
@@ -569,35 +558,6 @@ fun PublishFoodListScreen(
                                     }
                                 }
                             }
-                        }
-                    }
-                }
-            }
-
-            // 3. 首次投稿审核原因说明
-            if (activeWork == null || activeWork?.contentVersion == 0) {
-                item(key = "first_review_notice") {
-                    JinchiCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("publish_first_review_notice"),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = "为什么首次公开投稿需要审核？",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = FIRST_SUBMISSION_REVIEW_EXPLANATION,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                         }
                     }
                 }
@@ -681,7 +641,7 @@ fun PublishFoodListScreen(
                 )
             }
 
-            // 7. 投稿前检查清单（无数字评分）
+            // 7. 发布前检查清单（无数字评分）
             item(key = "checklist_section") {
                 PublishChecklistCard(
                     report = checklist,
@@ -689,8 +649,7 @@ fun PublishFoodListScreen(
                     onJumpToFix = { targetId ->
                         scope.launch {
                             val start = 1 +
-                                (if (activeWork != null || statusMessage.isNotBlank() || errorMessage.isNotBlank()) 1 else 0) +
-                                (if (activeWork == null || activeWork?.contentVersion == 0) 1 else 0)
+                                (if (activeWork != null || statusMessage.isNotBlank() || errorMessage.isNotBlank()) 1 else 0)
                             when {
                                 targetId.startsWith("feedback:") -> showFeedback = true
                                 targetId == "scope" -> listState.animateScrollToItem(start)
@@ -703,7 +662,7 @@ fun PublishFoodListScreen(
                 )
             }
 
-            // 8. 公开投稿提交操作
+            // 8. 公开发布提交操作
             item(key = "submit_section") {
                 JinchiCard(
                     modifier = Modifier
@@ -717,9 +676,9 @@ fun PublishFoodListScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         val accountHint = if (author != null) {
-                            "当前已登录作者：${author!!.nickname}（公开投稿将使用此账号追踪审核进度）"
+                            "当前已登录作者：${author!!.nickname}"
                         } else {
-                            "当前未登录：点击公开投稿后将弹出邮箱验证码登录，取消或离线不会丢失草稿。"
+                            "当前未登录：点击公开发布后将弹出邮箱验证码登录，取消或离线不会丢失草稿。"
                         }
                         Text(
                             text = accountHint,
@@ -727,16 +686,16 @@ fun PublishFoodListScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         val submitLabel = when {
-                            busy -> "提交中…"
+                            busy -> "发布中…"
                             ownerMismatch -> "请使用原作者账号"
-                            activeWork?.status == "pending" -> "审核中，请勿重复提交"
-                            activeWork?.authorTakedown == true -> "重新投稿审核"
-                            activeWork?.status == "removed" -> "已下架，暂不可提交"
-                            draft.restoredFromVersion != null -> "确认提交恢复稿审核"
-                            author == null -> "邮箱登录后核对投稿"
-                            activeWork?.status == "returned" -> "重新提交审核"
-                            draft.baseVersion > 0 -> "提交公开修订"
-                            else -> "公开投稿"
+                            activeWork?.removedBy == "admin_takedown" -> "管理员已下架，无法发布"
+                            activeWork?.authorTakedown == true -> "重新发布"
+                            activeWork?.status == "removed" -> "已下架，暂不可发布"
+                            draft.restoredFromVersion != null -> "确认发布恢复稿"
+                            author == null -> "邮箱登录后核对发布"
+                            activeWork?.status == "returned" -> "确认发布"
+                            draft.baseVersion > 0 -> "确认发布更新"
+                            else -> "公开发布"
                         }
                         Button(
                             onClick = { performPublicSubmit() },
@@ -1089,18 +1048,18 @@ private fun PublishChecklistCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "投稿前检查清单",
+                text = "发布前检查清单",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = "常规缺失项仅作提醒，不会阻止投稿；但已停用的联系方式和必要基础字段需先处理。",
+                text = "常规缺失项仅作提醒，不会阻止发布；但已停用的联系方式和必要基础字段需先处理。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (report.items.isEmpty()) {
                 Text(
-                    text = "各项检查均无提醒，可以直接提交公开投稿。",
+                    text = "各项检查均无提醒，可以直接发布。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.testTag("publish_checklist_clean"),
@@ -1183,11 +1142,11 @@ private fun PublishEmailLoginDialog(
             .fillMaxWidth(0.92f)
             .testTag("publish_login_dialog"),
         onDismissRequest = { if (!busy) onDismissCancel() },
-        title = { Text("公开投稿前请邮箱登录") },
+        title = { Text("公开发布前请邮箱登录") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "仅公开投稿需要邮箱登录以追踪审核进度；取消登录或网络失败不会丢失你的本机草稿。",
+                    text = "仅公开发布需要邮箱登录；取消登录或网络失败不会丢失你的本机草稿。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

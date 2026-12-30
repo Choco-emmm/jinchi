@@ -16,6 +16,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.campuseats.campus.AuthorAccount
 import com.campuseats.campus.AuthorWork
 import com.campuseats.campus.CampusListService
+import com.campuseats.campus.CampusServiceError
 import com.campuseats.campus.CampusScopeTarget
 import com.campuseats.campus.ContactRestriction
 import com.campuseats.campus.FeedbackItem
@@ -343,7 +344,7 @@ class PublishFoodListUiTest {
     }
 
     @Test
-    fun fullLoopbackFlowCoversCancelLoginFirstSubmitReturnedFixResubmitAndApproved() {
+    fun loginThenPublishImmediatelyAndOpenPublishedVersion() {
         val state = LoopbackCampusState()
         val server = startLoopbackServer(state)
         val baseUrl = "http://127.0.0.1:${server.localPort}/v1"
@@ -353,7 +354,6 @@ class PublishFoodListUiTest {
         val savedDrafts = mutableListOf(initialDraft)
         var privateShareTriggered = false
         var backupExportTriggered = false
-        var resumedDraft: CampusListDraft? = null
 
         compose.setThemedContent {
             PublishFoodListScreen(
@@ -363,7 +363,7 @@ class PublishFoodListUiTest {
                 onUpdateDraft = { updated -> savedDrafts += updated },
                 onPrivateShare = { privateShareTriggered = true },
                 onBackupExport = { backupExportTriggered = true },
-                onResumeEdit = { resumedDraft = it },
+                onResumeEdit = {},
             )
         }
 
@@ -376,9 +376,7 @@ class PublishFoodListUiTest {
         assertThat(backupExportTriggered).isTrue()
         assertThat(state.calledPaths).isEmpty()
 
-        // 2. 首次投稿审核原因清晰可见
-        scrollToTag("publish_first_review_notice")
-        compose.onNodeWithText("为什么首次公开投稿需要审核？").assertIsDisplayed()
+        compose.onNodeWithText("审核", substring = true).assertDoesNotExist()
 
         scrollToTag("publish_contact_local-m1_0")
         compose.onNodeWithTag("publish_contact_local-m1_0").performClick()
@@ -403,55 +401,118 @@ class PublishFoodListUiTest {
         compose.onNodeWithTag("publish_login_code").performTextInput("654321")
         compose.onNodeWithTag("publish_login_confirm").performClick()
 
-        // 提交成功进入「审核中」，且脱敏校验通过
-        compose.waitForText("已登录，请核对公开内容后确认投稿。")
+        compose.waitForText("已登录，请核对公开内容后确认发布。")
         assertThat(state.submissions).isEmpty()
         scrollToTag("publish_submit_btn")
         compose.onNodeWithTag("publish_submit_btn").performClick()
-        compose.waitForText("审核中").assertIsDisplayed()
+        compose.waitForText("已发布 · 第 1 版").assertIsDisplayed()
+        compose.onNodeWithText("审核", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("publish_refresh_status_btn").assertDoesNotExist()
         assertThat(state.submissions).hasSize(1)
-        scrollToTag("publish_submit_btn")
-        compose.onNodeWithTag("publish_submit_btn").assertIsNotEnabled()
-        scrollToTag("publish_refresh_status_btn")
         val firstPayload = state.submissions.first().toString()
         assertThat(firstPayload).doesNotContain("内部私密群")
         assertThat(firstPayload).doesNotContain("iVBORw0KGgo")
         assertThat(firstPayload).doesNotContain("private-menu-99")
         assertThat(firstPayload).contains("bakery_wx")
 
-        // 5. 服务端退回作品并附退回原因 -> 刷新进度 -> 显示退回原因 -> 返回原草稿修改（保留原 draft.id 与 workId）
-        state.workStatus = "returned"
-        state.returnReason = "请补充东区取餐点具体位置"
-        compose.onNodeWithTag("publish_refresh_status_btn").performClick()
-        compose.waitForTag("publish_return_reason").assertIsDisplayed()
-        compose.onNodeWithText("退回原因：请补充东区取餐点具体位置").assertIsDisplayed()
-        scrollToTag("publish_resume_return_edit_btn")
-        compose.onNodeWithTag("publish_resume_return_edit_btn").performClick()
-        compose.waitForIdle()
-        assertThat(resumedDraft).isNotNull()
-        assertThat(resumedDraft!!.id).isEqualTo("draft-loopback-1")
-        assertThat(resumedDraft!!.workId).isEqualTo("work-loopback-1")
-
-        // 6. 修改简介并重新提交 -> 携带同一个 workId，不创建重复投稿
-        scrollToTag("publish_input_note")
-        compose.onNodeWithTag("publish_input_note").performTextInput("（已补充东区门岗）")
-        scrollToTag("publish_submit_btn")
-        compose.onNodeWithTag("publish_submit_btn").performClick()
-        compose.waitForText("审核中")
-        assertThat(state.submissions).hasSize(2)
-        assertThat(state.submissions.last()["id"]?.jsonPrimitive?.content).isEqualTo("work-loopback-1")
-
-        // 7. 服务端审核通过 -> 刷新进度 -> 显示「已发布」并可打开查看已发布作品
-        state.workStatus = "published"
-        state.contentVersion = 1
-        state.returnReason = ""
-        scrollToTag("publish_refresh_status_btn")
-        compose.onNodeWithTag("publish_refresh_status_btn").performClick()
+        scrollToTag("publish_view_published_btn")
         compose.waitForTag("publish_view_published_btn").assertIsDisplayed()
         compose.onNodeWithTag("publish_view_published_btn").performClick()
         compose.waitForTag("publish_published_viewer").assertIsDisplayed()
         compose.onNodeWithText("已发布作品 · 第 1 版").assertIsDisplayed()
         compose.onNodeWithTag("publish_published_viewer_close").performClick()
+    }
+
+    @Test
+    fun restoredVersionPublishesWithoutReviewFlag() = verifyDirectRepublish(restoring = true)
+
+    @Test
+    fun authorTakedownCanBeRepublished() = verifyDirectRepublish(restoring = false)
+
+    private fun verifyDirectRepublish(restoring: Boolean) {
+        val state = LoopbackCampusState().apply { contentVersion = 2 }
+        val server = startLoopbackServer(state)
+        val account = AuthorAccount(HttpCampusListService("http://127.0.0.1:${server.localPort}/v1"), FakeSecretStore())
+        runBlocking { account.login("author@example.org", "123456") }
+        val draft = sampleDraft().copy(
+            workId = "work-loopback-1", baseVersion = 2, owner = "author-loopback",
+            restoredFromVersion = if (restoring) 1 else null, entryIds = mapOf("local-m1" to "entry-loopback-1"),
+        )
+        val work = AuthorWork("work-loopback-1", if (restoring) "published" else "removed", "", 2,
+            draft.forReview("作者"), listOf("entry-loopback-1"), removedBy = if (restoring) null else "author_takedown")
+        compose.setThemedContent {
+            PublishFoodListScreen(initialDraft = draft, initialWork = work, account = account, onBack = {},
+                onUpdateDraft = {}, onPrivateShare = {}, onBackupExport = {}, onResumeEdit = {})
+        }
+        scrollToTag("publish_submit_btn")
+        compose.onNodeWithText(if (restoring) "确认发布恢复稿" else "重新发布").performClick()
+        compose.waitForText("已发布 · 第 3 版").assertIsDisplayed()
+        val request = state.submissions.single()
+        assertThat(request.keys).doesNotContain("requireReview")
+        assertThat(request.getValue("id").jsonPrimitive.content).isEqualTo("work-loopback-1")
+    }
+
+    @Test
+    fun publishingShowsRateLimitAndBanDetailsWithoutLosingDraft() {
+        var attempt = 0
+        val account = AuthorAccount(CampusListService { path, _, _ ->
+            when (path) {
+                "auth/login" -> buildJsonObject {
+                    put("id", "author")
+                    put("nickname", "作者")
+                    put("token", "test")
+                }
+                "works/contact-restrictions" -> buildJsonObject {
+                    put("emailNotifications", false)
+                    put("restrictions", JsonArray(emptyList()))
+                }
+                "works/feedback" -> buildJsonObject { put("feedback", JsonArray(emptyList())) }
+                "works/submit" -> {
+                    if (++attempt == 1) throw CampusServiceError(429, "rate_limited", detail = "每小时最多发布 5 次")
+                    throw CampusServiceError(403, "author_banned", detail = "重复违规，已限制发布")
+                }
+                else -> error(path)
+            }
+        }, FakeSecretStore())
+        runBlocking { account.login("author@example.org", "123456") }
+        val draft = sampleDraft()
+        var saved: CampusListDraft? = null
+        compose.setThemedContent {
+            PublishFoodListScreen(initialDraft = draft, account = account, onBack = {},
+                onUpdateDraft = { saved = it }, onPrivateShare = {}, onBackupExport = {}, onResumeEdit = {})
+        }
+        listOf("每小时最多发布 5 次", "重复违规，已限制发布").forEach { message ->
+            scrollToTag("publish_submit_btn")
+            compose.onNodeWithTag("publish_submit_btn").performClick()
+            compose.waitForText(message).assertIsDisplayed()
+            assertThat(saved?.id).isEqualTo(draft.id)
+        }
+    }
+
+    @Test
+    fun publishErrorsUseServerDetailsOrActionableDefaults() {
+        assertThat(CampusServiceError(429, "rate_limited").publishMessage).isEqualTo("发布过于频繁，请稍后再试")
+        assertThat(CampusServiceError(403, "author_banned", detail = " ").publishMessage).isEqualTo("当前账号已被限制发布")
+        assertThat(CampusServiceError(429, "rate_limited", detail = "每小时最多发布 5 次").publishMessage)
+            .isEqualTo("每小时最多发布 5 次")
+        assertThat(CampusServiceError(403, "author_banned", detail = "重复违规").publishMessage).isEqualTo("重复违规")
+    }
+
+    @Test
+    fun adminTakedownShowsReasonAndBlocksPublishing() {
+        val draft = sampleDraft(id = "removed").copy(workId = "work", baseVersion = 1)
+        val work = AuthorWork("work", "removed", "", 1, draft.forReview("作者"), listOf("e"),
+            removedBy = "admin_takedown", removalReason = "违规广告")
+        val account = AuthorAccount(CampusListService { path, _, _ -> error(path) }, FakeSecretStore())
+        compose.setThemedContent {
+            PublishFoodListScreen(initialDraft = draft, initialWork = work, account = account, onBack = {},
+                onUpdateDraft = {}, onPrivateShare = {}, onBackupExport = {}, onResumeEdit = {})
+        }
+        scrollToTag("publish_return_reason")
+        compose.onNodeWithText("下架原因：违规广告").assertIsDisplayed()
+        scrollToTag("publish_submit_btn")
+        compose.onNodeWithTag("publish_submit_btn").assertIsNotEnabled()
+        compose.onNodeWithText("重新发布").assertDoesNotExist()
     }
 
     @Test
@@ -652,7 +713,7 @@ class PublishFoodListUiTest {
     private class LoopbackCampusState {
         val calledPaths = CopyOnWriteArrayList<String>()
         val submissions = CopyOnWriteArrayList<JsonObject>()
-        @Volatile var workStatus: String = "pending"
+        @Volatile var workStatus: String = "published"
         @Volatile var returnReason: String = ""
         @Volatile var contentVersion: Int = 0
         @Volatile var lastContent: JsonObject? = null
@@ -698,7 +759,7 @@ class PublishFoodListUiTest {
             }
             "works/submit" -> {
                 state.submissions += body
-                state.workStatus = "pending"
+                state.contentVersion++
                 state.returnReason = ""
                 state.lastContent = body.getValue("content").jsonObject
                 buildWorkJson(state)

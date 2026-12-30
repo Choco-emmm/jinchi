@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -40,20 +41,13 @@ import com.campuseats.storage.backup.RulePackContact
 import kotlinx.coroutines.launch
 
 const val REVISION_ACTION_PUBLISH = "确认发布更新"
-const val REVISION_ACTION_REVIEW = "提交审核"
-
-/** 提交动作的预判：与服务端规则一致，最终结果以服务端返回的状态为准。 */
 data class RevisionActionPlan(
-    val needsReview: Boolean,
     val reasons: List<String>,
     val merchantCount: Int,
 ) {
-    val actionLabel: String get() = if (needsReview) REVISION_ACTION_REVIEW else REVISION_ACTION_PUBLISH
+    val actionLabel: String get() = REVISION_ACTION_PUBLISH
     val reasonText: String get() = reasons.joinToString("；")
 }
-
-/** 商家数量达到该值时必须进入审核（9 家仍可直接发布）。 */
-const val REVISION_REVIEW_MERCHANT_THRESHOLD = 10
 
 fun selectedMerchantChanges(diff: PartialRevisionDiff, selection: PartialSubmissionSelection): List<PartialEntryChange> =
     diff.added.filter { it.changeKey in selection.addedKeys && it.entryType == PartialEntryType.MERCHANT } +
@@ -63,9 +57,7 @@ fun selectedMerchantChanges(diff: PartialRevisionDiff, selection: PartialSubmiss
 fun planRevisionAction(diff: PartialRevisionDiff, selection: PartialSubmissionSelection): RevisionActionPlan {
     val merchants = selectedMerchantChanges(diff, selection)
     val reasons = mutableListOf<String>()
-    if (merchants.size >= REVISION_REVIEW_MERCHANT_THRESHOLD) {
-        reasons += "涉及 ${merchants.size} 家商家（${REVISION_REVIEW_MERCHANT_THRESHOLD} 家及以上需审核）"
-    }
+    if (merchants.isNotEmpty()) reasons += "涉及 ${merchants.size} 家商家"
     val contactChanged = (diff.added + diff.modified).any {
         it.entryType == PartialEntryType.MERCHANT && it.contactsChanged &&
             (it.changeKey in selection.addedKeys || it.changeKey in selection.modifiedKeys)
@@ -76,11 +68,7 @@ fun planRevisionAction(diff: PartialRevisionDiff, selection: PartialSubmissionSe
         reasons += "修改了食单名称或说明"
     }
     if (PartialMetadataField.SCOPE in selectedMeta) reasons += "修改了适用范围"
-    return if (reasons.isEmpty()) {
-        RevisionActionPlan(false, listOf("仅普通规则调整（${merchants.size} 家商家），确认后立即发布"), merchants.size)
-    } else {
-        RevisionActionPlan(true, reasons, merchants.size)
-    }
+    return RevisionActionPlan(reasons.ifEmpty { listOf("未选择改动") }, merchants.size)
 }
 
 /** 根据勾选的改动生成可编辑的更新说明。 */
@@ -142,7 +130,12 @@ fun PublishedRevisionSubmitScreen(
         content.scopeTargets.orEmpty().forEach { add("${it.school} ${it.campus}".trim()) }
     }.distinct().joinToString("、")
 
+    val listState = rememberLazyListState()
+    androidx.compose.runtime.LaunchedEffect(banner) {
+        if (banner != null) listState.scrollToItem(3)
+    }
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize().testTag("revision_submit_screen"),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -150,19 +143,24 @@ fun PublishedRevisionSubmitScreen(
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onBack, modifier = Modifier.testTag("revision_back")) { Text("返回") }
-                Text("提交食单更新", style = MaterialTheme.typography.titleLarge)
+                Text("发布食单更新", style = MaterialTheme.typography.titleLarge)
             }
         }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                 Column(Modifier.padding(12.dp).testTag("revision_live_card"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val liveTitle = if (baseWork.status == "returned") {
+                    val liveTitle = if (baseWork.removedBy == "admin_takedown") {
+                        "已下架 · 第 ${baseWork.contentVersion} 版"
+                    } else if (baseWork.status == "returned") {
                         "线上已发布版本 · 第 ${baseWork.contentVersion} 版（上次提交已退回）"
                     } else {
                         "线上已发布版本 · 第 ${baseWork.contentVersion} 版"
                     }
                     Text(liveTitle, style = MaterialTheme.typography.titleSmall)
-                    Text("《${content.name}》共 ${baseWork.entryIds.size} 家商家。审核期间线上版本继续可用。", style = MaterialTheme.typography.bodySmall)
+                    Text("《${content.name}》共 ${baseWork.entryIds.size} 家商家。", style = MaterialTheme.typography.bodySmall)
+                    if (baseWork.removedBy == "admin_takedown") {
+                        Text("管理员已下架：${baseWork.removalReason.ifBlank { baseWork.reason }}")
+                    }
                     if (baseWork.status == "returned" && baseWork.reason.isNotBlank()) {
                         Text(
                             "退回原因：${baseWork.reason}",
@@ -177,7 +175,7 @@ fun PublishedRevisionSubmitScreen(
         item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
                 Column(Modifier.padding(12.dp).testTag("revision_local_card"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("本机草稿改动 · 尚未发布", style = MaterialTheme.typography.titleSmall)
+                    Text(if (diff.isEmpty) "本机草稿与线上版本一致" else "本机草稿改动 · 尚未发布", style = MaterialTheme.typography.titleSmall)
                     Text(
                         "共 ${diff.totalChangeCount} 项改动（新增 ${diff.addedCount}、修改 ${diff.modifiedCount}、移除 ${diff.removedCount}）。" +
                             "已勾选 ${selectedCount(diff, selection)} 项；未勾选的改动会继续保留在草稿里。",
@@ -251,9 +249,9 @@ fun PublishedRevisionSubmitScreen(
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("提交方式：${plan.actionLabel}", style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.testTag("revision_plan_label"))
-                    Text("原因：${plan.reasonText}", style = MaterialTheme.typography.bodySmall,
+                    Text("改动：${plan.reasonText}", style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.testTag("revision_plan_reason"))
-                    Text("最终是否直接发布以服务端判定为准。", style = MaterialTheme.typography.labelSmall)
+                    Text("确认后立即发布所选改动。", style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
@@ -265,8 +263,13 @@ fun PublishedRevisionSubmitScreen(
                     val chosen = selection
                     val text = note.trim()
                     scope.launch {
-                        val outcome = onSubmit(chosen, text)
-                        busy = false
+                        val outcome = try {
+                            onSubmit(chosen, text)
+                        } catch (failure: com.campuseats.campus.CampusServiceError) {
+                            PartialSubmitOutcome.Failed(failure.publishMessage ?: "发布失败，请稍后重试", draft)
+                        } finally {
+                            busy = false
+                        }
                         when (outcome) {
                             is PartialSubmitOutcome.Published -> {
                                 bannerIsError = false
@@ -277,8 +280,8 @@ fun PublishedRevisionSubmitScreen(
                                 }
                             }
                             is PartialSubmitOutcome.PendingReview -> {
-                                bannerIsError = false
-                                banner = "已提交审核，线上版本继续可用，本机草稿已保留。"
+                                bannerIsError = true
+                                banner = "暂未确认发布结果，本机草稿已保留。"
                             }
                             is PartialSubmitOutcome.Conflict -> {
                                 bannerIsError = true
@@ -291,12 +294,12 @@ fun PublishedRevisionSubmitScreen(
                         }
                     }
                 },
-                enabled = !busy && !selection.isEmpty,
+                enabled = !busy && baseWork.removedBy != "admin_takedown" && !selection.isEmpty,
                 modifier = Modifier.fillMaxWidth().testTag("revision_submit"),
-            ) { Text(if (busy) "提交中…" else plan.actionLabel) }
+            ) { Text(if (busy) "发布中…" else plan.actionLabel) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                 OutlinedButton(onClick = onResumeEdit, modifier = Modifier.testTag("revision_resume_edit")) { Text("继续编辑草稿") }
-                OutlinedButton(onClick = onViewStatus, modifier = Modifier.testTag("revision_view_status")) { Text("查看审核状态") }
+                OutlinedButton(onClick = onViewStatus, modifier = Modifier.testTag("revision_view_status")) { Text("查看发布状态") }
             }
         }
     }

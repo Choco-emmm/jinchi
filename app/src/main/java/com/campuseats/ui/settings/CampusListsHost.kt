@@ -43,6 +43,7 @@ import com.campuseats.campus.AuthorWork
 import com.campuseats.campus.CatalogWork
 import com.campuseats.campus.FavoriteMenuItem
 import com.campuseats.campus.PartialSubmitOutcome
+import com.campuseats.campus.submitWorkReport
 import com.campuseats.campus.SavedPublicWork
 import com.campuseats.storage.backup.ListRecommendation
 import com.campuseats.campus.adoptFeedback
@@ -883,6 +884,9 @@ internal fun CampusListsHost(
                     ) {
                         DiscoverLists(
                             container, onUpdate, onMessage,
+                            onReportWork = { id, reason, note ->
+                                container.campusListService.submitWorkReport(id, reason, note)
+                            },
                             onOpenMyLists = { section = Section.CREATOR },
                             savedToOpen = savedToOpen,
                             onSavedConsumed = { savedToOpen = null },

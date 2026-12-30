@@ -300,7 +300,6 @@ suspend fun AuthorAccount.submit(owner: String, draft: CampusListDraft, content:
     return wire.decodeFromJsonElement(post(owner, "works/submit", buildJsonObject {
         draft.workId?.let { put("id", it) }
         if (draft.baseVersion > 0) {
-            if (draft.restoredFromVersion != null) put("requireReview", true)
             put("baseVersion", draft.baseVersion)
             put("entryIds", wire.encodeToJsonElement(draft.orderedMerchantKeys().map { draft.entryIds[it] }))
         }
@@ -355,6 +354,28 @@ suspend fun AuthorAccount.submitContactAppeal(
 suspend fun AuthorAccount.setEmailNotifications(owner: String, enabled: Boolean): Boolean =
     post(owner, "works/notifications", buildJsonObject { put("enabled", enabled) })
         .getValue("enabled").jsonPrimitive.boolean
+
+enum class WorkReportReason(val code: String) {
+    SPAM("spam"), IRRELEVANT("irrelevant"), INAPPROPRIATE_MEDIA("inappropriate_media"), OTHER("other"),
+}
+
+@Serializable
+data class WorkViolationReport(val id: String, val status: String)
+
+suspend fun CampusListService.submitWorkReport(
+    workId: String,
+    reason: WorkReportReason,
+    note: String = "",
+    installation: String? = null,
+): WorkViolationReport {
+    require(note.length <= 200)
+    return wire.decodeFromJsonElement(post("work-reports/submit", buildJsonObject {
+        put("workId", workId)
+        put("reasonCode", reason.code)
+        if (note.isNotBlank()) put("note", note.trim())
+        if (!installation.isNullOrBlank()) put("installation", installation)
+    }, null))
+}
 
 suspend fun CampusListService.submitFeedback(
     workId: String,
