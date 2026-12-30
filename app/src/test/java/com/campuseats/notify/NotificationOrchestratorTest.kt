@@ -1937,6 +1937,7 @@ class NotificationOrchestratorTest {
         dismissPort = dismissPort,
         deliveryTrackingService = deliveryService,
         groupBuyReminderPort = reminder,
+        clock = clock,
     )
 
     @Test
@@ -2066,6 +2067,30 @@ class NotificationOrchestratorTest {
         orch.handle(snap(title = "客服", text = "有人@我", id = 3))
         assertThat(reminderPort.messages).hasSize(1)
         assertThat(l2.calls).isEmpty()
+    }
+
+    @Test
+    fun filteredGroupMentionRespectsIgnoredSourcesAndFoldedUpdatesDeduplicate() = runTest {
+        watchSources.save(createMerchant().merchant.id, "甜品团", WatchSourceType.GROUP_CHAT)
+        val orch = buildOrchestrator(FakeDismissPort())
+        val delivery = snap(text = "商家X: [有人@我] 到了")
+        val result = orch.handle(delivery)
+        assertThat((result.decision as ChannelDecision.Rejected).reason).isEqualTo(RejectReason.FULFILLMENT_NOTICE)
+        assertThat(reminderPort.messages).hasSize(1)
+
+        preferences.addIgnoredSource("甜品团")
+        orch.handle(snap(text = delivery.text.orEmpty(), id = 2))
+        assertThat(reminderPort.messages).hasSize(1)
+        preferences.removeIgnoredSource("甜品团")
+
+        val order = orch.handle(snap(text = "[有人@我] 群接龙: 下单成功", id = 4))
+        assertThat((order.decision as ChannelDecision.Rejected).reason).isEqualTo(RejectReason.ORDER_STATUS_NOTICE)
+        assertThat(reminderPort.messages).hasSize(2)
+
+        val folded = snap(text = "[2条] [有人@我] 小王：在吗", id = 3)
+        orch.handle(folded)
+        orch.handle(folded.copy(text = "[3条] [有人@我] 小王：在吗", systemPostTimeMillis = now + 1))
+        assertThat(reminderPort.messages).hasSize(3)
     }
 
     @Test

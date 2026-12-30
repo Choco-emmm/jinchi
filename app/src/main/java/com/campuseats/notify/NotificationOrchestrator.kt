@@ -3,6 +3,8 @@ package com.campuseats.notify
 import com.campuseats.capture.GroupBuyCaptureOutcome
 import com.campuseats.delivery.DeliveryTrackingService
 import com.campuseats.capture.withManagedOpenReminder
+import com.campuseats.core.Clock
+import com.campuseats.core.SystemClock
 import com.campuseats.reminder.GroupBuyReminderGate
 import com.campuseats.reminder.GroupBuyReminderPort
 import com.campuseats.reminder.NoOpGroupBuyReminderPort
@@ -54,6 +56,7 @@ class NotificationCaptureOrchestrator(
     private val deliveryTrackingService: DeliveryTrackingService? = null,
     /** 到餐提醒接缝；命中本人点位将到 / 已到证据时即时通知本人。 */
     private val groupBuyReminderPort: GroupBuyReminderPort = NoOpGroupBuyReminderPort,
+    private val clock: Clock = SystemClock(),
 ) {
 
     /**
@@ -89,9 +92,23 @@ class NotificationCaptureOrchestrator(
             conversationEvidence = WechatFoldedEvidenceEvaluator.capture(snapshot),
         )
         val title = snapshot.title?.trim().orEmpty()
-        val filteredMessage = decision is ChannelDecision.Rejected && when (decision.reason) {
-            RejectReason.FULFILLMENT_NOTICE, RejectReason.ORDER_STATUS_NOTICE, RejectReason.IGNORED_SOURCE -> true
-            else -> false
+        val rejection = (decision as? ChannelDecision.Rejected)?.reason
+        val statusNotice = rejection == RejectReason.FULFILLMENT_NOTICE || rejection == RejectReason.ORDER_STATUS_NOTICE
+        val filteredMessage = statusNotice || rejection == RejectReason.IGNORED_SOURCE
+        val filteredGroup = statusNotice && snapshot.packageName == NotificationChannelPolicy.WECHAT_PACKAGE &&
+            title.isNotBlank() && title != NotificationChannelPolicy.WECHAT_SERVICE_NOTICE_TITLE &&
+            notificationPolicy.ignoredSources.none { policy.normalize(it) == policy.normalize(title) }
+        if (!snapshot.isGroupSummary && (accepted?.source == NotifySource.WECHAT_GROUP || filteredGroup)) {
+            val compact = snapshot.text.orEmpty()
+            val evidence = when {
+                compact.isBlank() -> snapshot.expandedText.orEmpty()
+                "[有人@我]" in compact -> policy.stripFoldedPrefix(compact)
+                else -> policy.stripFoldedPrefix(snapshot.resolvableBody)
+            }
+            mentions.onMessage(
+                accepted?.sourceKey ?: title, evidence, policy.isFolded(snapshot), snapshot.key,
+                snapshot.systemPostTimeMillis ?: snapshot.postTimeMillis,
+            )
         }
         val entryResult = if (title != NotificationChannelPolicy.WECHAT_SERVICE_NOTICE_TITLE &&
             (filteredMessage || (accepted?.source == NotifySource.WECHAT_GROUP && inboxEnqueuer == null))
@@ -131,18 +148,6 @@ class NotificationCaptureOrchestrator(
         // 扩展长文本更完整时优先采用，避免折叠摘要截断完整开团详情。
         val bodyText = policy.stripFoldedPrefix(snapshot.resolvableBody)
         val folded = policy.isFolded(snapshot)
-        if (accepted.source == NotifySource.WECHAT_GROUP && !snapshot.isGroupSummary) {
-            val compact = snapshot.text.orEmpty()
-            val evidence = when {
-                compact.isBlank() -> snapshot.expandedText.orEmpty()
-                "[有人@我]" in compact -> compact
-                else -> bodyText
-            }
-            mentions.onMessage(
-                accepted.sourceKey, evidence, folded, snapshot.key,
-                snapshot.systemPostTimeMillis ?: snapshot.postTimeMillis,
-            )
-        }
         inboxEnqueuer?.let { enqueuer ->
             // 两段式管线采集段：白名单判定通过后毫秒级入队，立即释放唤醒锁；
             // 解析入库由消费段调度完成，本路径不等待网络或大模型响应。
@@ -254,7 +259,7 @@ class NotificationCaptureOrchestrator(
         }
 
         if (outcome is GroupBuyCaptureOutcome.AutoPromoted && outcome.createdCount > 0) {
-            GroupBuyReminderGate.notifyCreated(outcome, preferences, groupBuyReminderPort)
+            GroupBuyReminderGate.notifyCreated(outcome, preferences, groupBuyReminderPort, nowMillis = clock.nowEpochMillis())
             outcome.activities.firstOrNull()?.id?.let { firstId ->
                 runCatching { preferences.recordFirstCapturedGroupBuyActivity(firstId) }
             }

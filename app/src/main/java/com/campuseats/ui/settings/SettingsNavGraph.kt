@@ -582,6 +582,9 @@ internal fun NavGraphBuilder.scheduleAndPreferenceDestinations(
         }
         ScheduleReminderSettingsScreen(
             deliveryPreferences = preferences,
+            onTogglePersonalMention = { enabled ->
+                scope.launch { container.preferencesRepository.setPersonalMentionReminderEnabled(enabled) }
+            },
             onDeliveryToggle = { kind, enabled ->
                 scope.launch { container.preferencesRepository.setDeliveryReminderEnabled(kind, enabled) }
             },

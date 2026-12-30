@@ -2380,7 +2380,7 @@ private fun WatchSourceEditDialog(
                     )
 
                     if (onGroupMuteChange != null) {
-                        val muted = sourcePreferences.groupMuteOverrideFor(source.id) == GroupNotificationMuteOverride.MUTE
+                        val muted = sourcePreferences.effectiveGroupMute(source.id)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
@@ -2393,6 +2393,11 @@ private fun WatchSourceEditDialog(
                         ) {
                             Text("屏蔽微信群通知", modifier = Modifier.weight(1f))
                             androidx.compose.material3.Switch(checked = muted, onCheckedChange = null)
+                        }
+                        if (muted != sourcePreferences.globalGroupNotificationMuteDefault) {
+                            TextButton(onClick = { onGroupMuteChange(GroupNotificationMuteOverride.FOLLOW_DEFAULT) }) {
+                                Text("恢复跟随默认")
+                            }
                         }
                     }
 

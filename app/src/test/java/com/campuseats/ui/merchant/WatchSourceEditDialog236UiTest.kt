@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -88,6 +89,15 @@ class WatchSourceEditDialog236UiTest {
                 runBlocking { preferences.first().groupMuteOverrideFor(source.id) } == GroupNotificationMuteOverride.KEEP
             }
             toggle.assertIsOff()
+            runBlocking { repository.setGlobalGroupNotificationMuteDefault(true) }
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("恢复跟随默认").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("恢复跟随默认").performScrollTo().performClick()
+            composeRule.waitUntil(5_000) {
+                runBlocking { preferences.first().groupMuteOverrideFor(source.id) } == GroupNotificationMuteOverride.FOLLOW_DEFAULT
+            }
+            toggle.performScrollTo().assertIsOn()
         } finally {
             scope.cancel()
         }

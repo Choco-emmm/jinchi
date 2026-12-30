@@ -553,7 +553,8 @@ open class AppContainer(
             watchSources = watchSourceRepository,
             alerts = captureAlertPort,
             alertsEnabled = {
-                preferencesRepository.observePreferences().first().captureAlertsEnabled
+                val prefs = preferencesRepository.observePreferences().first()
+                prefs.captureAlertsEnabled && prefs.groupBuyRemindersMasterEnabled
             },
             ignoredSourcesProvider = { preferencesRepository.observePreferences().first().ignoredSources },
             mutedUnboundGroupsProvider = {
@@ -632,6 +633,7 @@ open class AppContainer(
 
     val notificationOrchestrator: NotificationCaptureOrchestrator by lazy {
         NotificationCaptureOrchestrator(
+            clock = clock,
             sink = groupBuyCaptureService,
             auditRepository = captureAuditLogRepository,
             preferences = preferencesRepository,

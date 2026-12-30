@@ -45,6 +45,7 @@ class ScheduleReminderSettingsScreenUiTest {
     fun sectionsRender_showMissingPermissionAndFireToggleCallbacks() {
         var deliveryToggle: Pair<String, Boolean>? = null
         var masterToggled: Boolean? = null
+        var mentionToggled: Boolean? = null
         var expiryToggled: Boolean? = null
         var adviceToggled: Boolean? = null
         var adviceNotifyToggled: Boolean? = null
@@ -55,6 +56,7 @@ class ScheduleReminderSettingsScreenUiTest {
                 onDeliveryToggle = { kind, enabled -> deliveryToggle = kind.name to enabled },
                 groupBuyRemindersMasterEnabled = true,
                 onToggleGroupBuyReminders = { masterToggled = it },
+                onTogglePersonalMention = { mentionToggled = it },
                 needsReminderPermission = true,
                 expirySummaryEnabled = true,
                 expirySummaryHour = 10,
@@ -80,6 +82,9 @@ class ScheduleReminderSettingsScreenUiTest {
         composeRule.onNodeWithText("系统通知权限未开启", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("group_buy_reminders_master_switch").performScrollTo().performClick()
         assertThat(masterToggled).isFalse()
+        composeRule.onNodeWithText("有人单独 @ 我时提醒").assertExists()
+        composeRule.onNodeWithTag("personal_mention_reminder_switch").performScrollTo().performClick()
+        assertThat(mentionToggled).isFalse()
         composeRule.onNodeWithTag("delivery_approaching_switch").performScrollTo().assertIsOff().performClick()
         assertThat(deliveryToggle).isEqualTo("APPROACHING" to true)
         composeRule.onNodeWithTag("delivery_arrived_switch").performScrollTo().assertIsOn().performClick()

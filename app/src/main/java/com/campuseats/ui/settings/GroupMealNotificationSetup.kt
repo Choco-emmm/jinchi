@@ -91,7 +91,9 @@ internal fun GroupSetupContent(
             }) { Text("设置通知使用权") }
         }
         Text(if (needsPost) "今吃缺少发送通知权限，无法发出提醒。" else "无需申请发送通知权限，提醒仍受系统通知设置影响。")
-        OutlinedButton(onClick = { openNotifications(context.packageName) }) {
+        OutlinedButton(onClick = {
+            if (!gateway.openAppNotificationSettings()) error = "请在系统设置的应用管理中查看通知权限。"
+        }) {
             Text("设置今吃提醒通知")
         }
         Text("屏蔽微信群通知", style = MaterialTheme.typography.titleMedium)

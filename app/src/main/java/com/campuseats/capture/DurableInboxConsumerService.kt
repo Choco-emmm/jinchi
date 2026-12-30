@@ -98,14 +98,14 @@ class DurableInboxConsumerService(
             )
             // 收起确认可能早于消费，先落脱敏记录，再按收件箱 id 补解析结果。
             val attempt = result?.collapse?.first
-            if (result != null && !result.repeated && attempt != null) {
+            if (result != null && !result.repeated &&
+                (attempt?.status == DismissStatus.CONFIRMED || attempt?.status == DismissStatus.REQUESTED)
+            ) {
                 auditRepository.record(
                     sourceName = null,
                     channelId = null,
                     title = request.sourceKey,
-                    bodyPreview = request.text.takeIf {
-                        attempt.status == DismissStatus.CONFIRMED || attempt.status == DismissStatus.REQUESTED
-                    },
+                    bodyPreview = request.text,
                     outcome = "Notification",
                     cleaned = false,
                     dismissAttempt = attempt,
@@ -240,7 +240,9 @@ class DurableInboxConsumerService(
                 } else {
                     if (outcome is GroupBuyCaptureOutcome.AutoPromoted && outcome.createdCount > 0) {
                         if (entry.retryCount == 0 && preferences != null) {
-                            GroupBuyReminderGate.notifyCreated(outcome, preferences, groupBuyReminderPort, entry.id)
+                            GroupBuyReminderGate.notifyCreated(
+                                outcome, preferences, groupBuyReminderPort, entry.id, clock.nowEpochMillis(),
+                            )
                         }
                         outcome.activities.firstOrNull()?.id?.let { firstId ->
                             runCatching { preferences?.recordFirstCapturedGroupBuyActivity(firstId) }
@@ -272,7 +274,9 @@ class DurableInboxConsumerService(
                 else -> {
                     if (outcome is GroupBuyCaptureOutcome.AutoPromoted && outcome.createdCount > 0) {
                         if (entry.retryCount == 0 && preferences != null) {
-                            GroupBuyReminderGate.notifyCreated(outcome, preferences, groupBuyReminderPort, entry.id)
+                            GroupBuyReminderGate.notifyCreated(
+                                outcome, preferences, groupBuyReminderPort, entry.id, clock.nowEpochMillis(),
+                            )
                         }
                         outcome.activities.firstOrNull()?.id?.let { firstId ->
                             runCatching { preferences?.recordFirstCapturedGroupBuyActivity(firstId) }
@@ -295,7 +299,7 @@ class DurableInboxConsumerService(
         outcome: GroupBuyCaptureOutcome?,
     ): Pair<DismissAttempt?, String?> {
         val target = pendingDismissTargets.remove(entry.id) ?: return null to null
-        target.entryResult?.let { return null to it.collapse.second }
+        target.entryResult?.let { return it.collapse }
         return collapseCoordinator.maybeCollapse(
             entry.sourceKey, outcome, target.request, target.isFolded, target.isGroupSummary,
         )
@@ -344,6 +348,9 @@ class DurableInboxConsumerService(
         if (auditRepository.completeInboxAudit(
                 entry.id, outcomeLabel, leadId, activityId, rejectReason, hit?.keyword, hit?.origin?.name,
             )
+        ) return
+        if (outcome == GroupBuyCaptureOutcome.Ignored &&
+            attempt?.status != DismissStatus.REQUESTED && attempt?.status != DismissStatus.CONFIRMED
         ) return
         auditRepository.record(
             sourceName = null,
