@@ -122,6 +122,7 @@ fun MyFoodListsScreen(
     onOpenDraftBackup: () -> Unit = {},
     onOpenShares: () -> Unit = {},
     onOpenAccount: () -> Unit = {},
+    onOpenSync: (() -> Unit)? = null,
     todoBannerText: String? = null,
     onOpenTodo: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -224,10 +225,11 @@ fun MyFoodListsScreen(
                     expanded = moreMenuOpen,
                     onDismissRequest = { moreMenuOpen = false },
                 ) {
-                    listOf(
+                    listOfNotNull(
                         Triple("已导入与更新", "my_food_lists_menu_imported", onOpenImported),
                         Triple("待处理分享", "my_food_lists_menu_pending", onOpenPending),
                         Triple("我的分享", "my_food_lists_menu_shares", onOpenShares),
+                        onOpenSync?.let { Triple("同步本机商家改动", "my_food_lists_menu_sync", it) },
                         Triple("作者账号", "my_food_lists_menu_account", onOpenAccount),
                         Triple("个人备份与恢复", "my_food_lists_menu_backup", onOpenBackup),
                     ).forEach { (label, tag, action) ->

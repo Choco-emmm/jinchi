@@ -43,7 +43,6 @@ import com.campuseats.campus.AuthorWork
 import com.campuseats.campus.CatalogWork
 import com.campuseats.campus.FavoriteMenuItem
 import com.campuseats.campus.PartialSubmitOutcome
-import com.campuseats.campus.submitWorkReport
 import com.campuseats.campus.SavedPublicWork
 import com.campuseats.storage.backup.ListRecommendation
 import com.campuseats.campus.adoptFeedback
@@ -153,7 +152,10 @@ internal fun CampusListsHost(
     var myImportedCount by remember { mutableIntStateOf(0) }
     var myPendingCount by remember { mutableIntStateOf(0) }
     var pendingShareCodeCount by remember { mutableIntStateOf(0) }
-    var pendingUpdateCount by remember { mutableIntStateOf(0) }
+    var importedVersions by remember { mutableStateOf(emptyMap<String, Int>()) }
+    val pendingUpdateCount = remember(catalogWorks, importedVersions) {
+        catalogWorks.count { work -> importedVersions[work.id]?.let { it < work.contentVersion } == true }
+    }
     var pendingNoticeCount by remember { mutableIntStateOf(0) }
     var pendingSyncWorks by remember { mutableIntStateOf(0) }
     var pendingSyncStaged by remember { mutableIntStateOf(0) }
@@ -310,6 +312,17 @@ internal fun CampusListsHost(
         }
     }
 
+    // One request serves both revision checks and the update count, including during session restore.
+    val needsCatalog = (section == Section.CREATOR && (author != null || drafts.any { it.owner == null })) ||
+        ((section == Section.CREATOR || embedded) && importedVersions.isNotEmpty())
+    LaunchedEffect(store, needsCatalog, draftRefresh, publicationRefresh) {
+        if (!needsCatalog) return@LaunchedEffect
+        catalogCheckFailed = false
+        runCatchingUnlessCancelled { container.campusListService.catalog() }
+            .onSuccess { catalogWorks = it }
+            .onFailure { catalogCheckFailed = true }
+    }
+
     LaunchedEffect(section, draftRefresh, publicationRefresh, syncRefresh) {
         if (section == Section.CREATOR || embedded) {
             runCatchingUnlessCancelled { container.workFavoriteStore.list() }
@@ -317,14 +330,7 @@ internal fun CampusListsHost(
             runCatchingUnlessCancelled { container.database.catalogImportDao().all() }
                 .onSuccess { imports ->
                     myImportedCount = imports.size
-                    runCatchingUnlessCancelled { container.campusListService.catalog() }
-                        .onSuccess { works ->
-                            val byId = works.associateBy { it.id }
-                            pendingUpdateCount = imports.count { imp ->
-                                val w = byId[imp.workId]
-                                w != null && w.contentVersion > imp.contentVersion
-                            }
-                        }
+                    importedVersions = imports.groupBy { it.workId }.mapValues { (_, rows) -> rows.minOf { it.contentVersion } }
                 }
             runCatchingUnlessCancelled { container.pendingListImports.entries().size }
                 .onSuccess { myPendingCount = it }
@@ -884,9 +890,6 @@ internal fun CampusListsHost(
                     ) {
                         DiscoverLists(
                             container, onUpdate, onMessage,
-                            onReportWork = { id, reason, note ->
-                                container.campusListService.submitWorkReport(id, reason, note)
-                            },
                             onOpenMyLists = { section = Section.CREATOR },
                             savedToOpen = savedToOpen,
                             onSavedConsumed = { savedToOpen = null },
@@ -957,15 +960,6 @@ internal fun CampusListsHost(
                             .onFailure { onMessage("无法读取本机草稿，请重试") }
                     }
                     val mine = drafts.filter { it.owner == null || it.owner == author?.id }
-                    val hasLocalDraft = mine.isNotEmpty()
-                    val needsCatalog = author != null || hasLocalDraft
-                    LaunchedEffect(store, draftRefresh, needsCatalog) {
-                        if (!needsCatalog) return@LaunchedEffect
-                        catalogCheckFailed = false
-                        runCatchingUnlessCancelled { container.campusListService.catalog() }
-                            .onSuccess { catalogWorks = it; catalogCheckFailed = false }
-                            .onFailure { catalogCheckFailed = true }
-                    }
                     val activeWorks = if (author != null && myWorksOwner == author?.id) {
                         myPublishedWorks
                     } else {
@@ -1136,6 +1130,7 @@ internal fun CampusListsHost(
                         onOpenDraftBackup = { showDraftBackupDialog = true },
                         onOpenShares = { importedReturn = Section.CREATOR; section = Section.IMPORTED },
                         onOpenAccount = { showAccountDialog = true },
+                        onOpenSync = if (author != null) ({ showSyncDialog = true }) else null,
                         todoBannerText = todoText,
                         onOpenTodo = openTodo,
                         modifier = Modifier.weight(1f),

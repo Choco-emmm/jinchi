@@ -43,12 +43,15 @@ internal class PrivateShopStore(private val dir: File) {
     }
 
     @Synchronized
-    private fun installation(): String {
+    private fun installation(name: String = "installation"): String {
         dir.mkdirs()
-        val id = dir.resolve("installation")
+        val id = dir.resolve(name)
         if (!id.exists()) id.writeText(UUID.randomUUID().toString())
         return id.readText()
     }
+
+    // Keep anonymous reporting independent from sharing and from the reverse proxy IP.
+    suspend fun reportInstallation() = withContext(Dispatchers.IO) { installation("report-installation") }
 
     suspend fun list() = withContext(Dispatchers.IO) {
         dir.listFiles().orEmpty().filter { parseShopCode(it.name) == it.name }.map {

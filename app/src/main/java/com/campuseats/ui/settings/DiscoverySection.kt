@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -130,7 +131,7 @@ internal fun DiscoverLists(
     onCreateList: () -> Unit = {},
     onLocateFeedback: (suspend (String, FeedbackItem) -> Boolean)? = null,
     onReportWork: suspend (String, WorkReportReason, String) -> Unit = { id, reason, note ->
-        container.campusListService.submitWorkReport(id, reason, note)
+        container.campusListService.submitWorkReport(id, reason, note, container.privateShopStore.reportInstallation())
     },
 ) {
     val locations = container.preferencesRepository.browseLocations
@@ -1211,7 +1212,8 @@ private fun WorkReportMenu(
         IconButton(onClick = { expanded = true }, modifier = Modifier.testTag("work_report_menu")) {
             Text("···")
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        // Dispose the popup before attaching a second focusable window.
+        if (!open) DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(text = { Text("举报违规食单") }, onClick = {
                 expanded = false
                 open = true
@@ -1228,7 +1230,7 @@ private fun WorkReportMenu(
         onDismissRequest = { if (!sending) open = false },
         title = { Text("举报违规食单") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                 WorkReportReason.values().forEach { option ->
                     val label = when (option) {
                         WorkReportReason.SPAM -> "垃圾广告"
@@ -1247,7 +1249,8 @@ private fun WorkReportMenu(
                 OutlinedTextField(
                     value = note, onValueChange = { note = it.take(200) },
                     label = { Text("补充说明（选填，${note.length}/200）") },
-                    enabled = !sending, maxLines = 4, modifier = Modifier.testTag("work_report_note"),
+                    enabled = !sending, maxLines = 4,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp, max = 160.dp).testTag("work_report_note"),
                 )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
