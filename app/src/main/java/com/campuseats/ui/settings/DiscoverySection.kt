@@ -1441,7 +1441,7 @@ private fun GuideDetailPane(
                 modifier = Modifier.fillMaxWidth().testTag("campus_detail_edit_own_work"),
             ) { Text("编辑我的食单", fontWeight = FontWeight.ExtraBold) }
             Text(
-                "仅作者本人可见；修改后保存草稿，并按审核规则提交修订。",
+                "仅作者本人可见；修改后保存草稿，随时可直接发布修订。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

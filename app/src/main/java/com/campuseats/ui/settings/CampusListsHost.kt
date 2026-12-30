@@ -390,7 +390,7 @@ internal fun CampusListsHost(
                         }
                         append(parts.joinToString("；"))
                         if (result.preservedConflicts.isNotEmpty()) append("；冲突字段保留你的修改")
-                        append("。未发布，投稿或修订后仍需审核")
+                        append("。未发布，可在编辑页随时直接发布生效")
                     }
                 })
             }.onFailure { onMessage("无法保存合并后的草稿，请重试") }

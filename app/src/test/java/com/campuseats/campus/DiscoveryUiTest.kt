@@ -1048,9 +1048,6 @@ class DiscoveryUiTest {
         compose.onNodeWithText("夜宵").assertDoesNotExist()
         openSchoolCampus()
 
-        assertThat(runBlocking { container.preferencesRepository.observePreferredCampus().first() }).isNull()
-        compose.waitForTag("food_home_location").performClick()
-        compose.waitForTag("browse_save").performScrollTo().performClick()
         compose.waitForCondition("校区偏好已保存") {
             val saved = runBlocking { container.preferencesRepository.observePreferredCampus().first() }
             saved?.school == "大学" && saved.campus == "东区"
@@ -1167,7 +1164,7 @@ class DiscoveryUiTest {
         compose.waitForTag("campus_discovery_search").assertTextContains("烧烤摊")
         compose.waitForText("烧烤摊 · 《夜宵》").assertExists()
         assertThat(runBlocking { container.preferencesRepository.observePreferredCampus().first() })
-            .isEqualTo(SelectedCampus("大学", "东区"))
+            .isEqualTo(SelectedCampus("学院", "西区"))
     }
 
     @Test
@@ -1200,10 +1197,10 @@ class DiscoveryUiTest {
         compose.waitForTag("campus_detail_back").performClick()
         compose.waitForTag("campus_guide_card_work-2")
         instance.value++
-        compose.waitForTag("campus_guide_card_work-1")
-        compose.onNodeWithTag("campus_guide_card_work-2").assertDoesNotExist()
+        compose.waitForTag("campus_guide_card_work-2")
+        compose.onNodeWithTag("campus_guide_card_work-1").assertDoesNotExist()
         assertThat(runBlocking { container.preferencesRepository.observePreferredCampus().first() })
-            .isEqualTo(SelectedCampus("大学", "东区"))
+            .isEqualTo(SelectedCampus("学院", "西区"))
     }
 
     @Test

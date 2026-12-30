@@ -86,17 +86,17 @@ class WorkHistoryAndTakedownUiTest {
     }
 
     @Test fun authorRemovalAllowsReview() {
-        show(work.copy(status = "removed", removedBy = "author_takedown", reason = "主动撤回", nextStep = "重新投稿审核"))
+        show(work.copy(status = "removed", removedBy = "author_takedown", reason = "主动撤回", nextStep = "可随时重新发布"))
         compose.waitForText("作者自行下架 · 主动撤回")
-        compose.waitForText("重新投稿审核")
-        compose.waitForText("核对并重新投稿")
+        compose.waitForText("可随时重新发布")
+        compose.waitForText("重新发布")
     }
 
     @Test fun adminRemovalShowsReasonWithoutResubmitAction() {
-        show(work.copy(status = "removed", removedBy = "admin_takedown", reason = "违规", nextStep = "联系管理员复核"))
+        show(work.copy(status = "removed", removedBy = "admin_takedown", reason = "违规", nextStep = "如需恢复请联系管理员"))
         compose.waitForText("管理员下架 · 违规")
-        compose.waitForText("联系管理员复核")
-        compose.onNodeWithText("核对并重新投稿").assertDoesNotExist()
+        compose.waitForText("如需恢复请联系管理员")
+        compose.onNodeWithText("重新发布").assertDoesNotExist()
         compose.onNodeWithText("自行下架").assertDoesNotExist()
     }
 }
