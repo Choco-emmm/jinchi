@@ -1639,7 +1639,7 @@ class UserPreferencesRepository(
     suspend fun setGroupMuteOverride(sourceId: String, override: GroupNotificationMuteOverride) {
         require(sourceId.isNotBlank())
         dataStore.edit { prefs ->
-            val modes = decodeNotifyPerGroupModes(prefs[KEY_GROUP_MUTE]).toMutableMap()
+            val modes = decodeStringMap(prefs[KEY_GROUP_MUTE]).toMutableMap()
             if (override == GroupNotificationMuteOverride.FOLLOW_DEFAULT) modes.remove(sourceId)
             else modes[sourceId] = override.name
             if (modes.isEmpty()) prefs.remove(KEY_GROUP_MUTE)
