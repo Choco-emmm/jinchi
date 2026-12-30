@@ -1,5 +1,6 @@
 package com.campuseats.ui.groupbuy
 
+import com.campuseats.ui.theme.WarmPaperPalette
 import androidx.compose.runtime.*
 import androidx.compose.material3.*
 import androidx.compose.ui.draw.drawBehind
@@ -85,15 +86,15 @@ internal fun compactTimeText(epochMillis: Long, zoneId: ZoneId): String =
     java.time.Instant.ofEpochMilli(epochMillis).atZone(zoneId).format(COMPACT_TIME_FORMATTER)
 
 internal class GroupPaper(dark: Boolean) {
-    val paper = if (dark) Color(0xFF241F1A) else Color(0xFFFFF8E9)
-    val card = if (dark) Color(0xFF322B24) else Color(0xFFFFFDF6)
-    val line = if (dark) Color(0xFF62503E) else Color(0xFFDECCB1)
-    val ink = if (dark) Color(0xFFFFF2D6) else Color(0xFF322214)
-    val muted = if (dark) Color(0xFFD2B99E) else Color(0xFF795F49)
-    val green = if (dark) Color(0xFFACDCB5) else Color(0xFF20543C)
-    val hot = if (dark) Color(0xFFFF936C) else Color(0xFFB5370D)
-    val yellow = if (dark) Color(0xFF523E1E) else Color(0xFFFFEDB4)
-    val mint = if (dark) Color(0xFF2B4333) else Color(0xFFE1EDDA)
+    val paper = if (dark) WarmPaperPalette.PaperDark else WarmPaperPalette.PaperLight
+    val card = if (dark) WarmPaperPalette.CardDark else WarmPaperPalette.CardLight
+    val line = if (dark) WarmPaperPalette.LineDark else WarmPaperPalette.LineLight
+    val ink = if (dark) WarmPaperPalette.InkDark else WarmPaperPalette.InkLight
+    val muted = if (dark) WarmPaperPalette.MutedDark else WarmPaperPalette.MutedLight
+    val green = if (dark) WarmPaperPalette.GreenDark else WarmPaperPalette.GreenLight
+    val hot = if (dark) WarmPaperPalette.HotDark else WarmPaperPalette.HotLight
+    val yellow = if (dark) WarmPaperPalette.PaleDark else WarmPaperPalette.PaleLight
+    val mint = if (dark) WarmPaperPalette.MintDark else WarmPaperPalette.MintLight
 }
 
 @Composable
@@ -118,10 +119,10 @@ internal fun PaperDivider(notches: Boolean = false) {
 @Composable
 internal fun PaperButton(onClick: () -> Unit, modifier: Modifier = Modifier,
                          content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
-    val edge = Color(0xFF312113)
+    val edge = WarmPaperPalette.ActionEdge
     val shape = RoundedCornerShape(14.dp)
     Button(onClick = onClick, shape = shape, border = BorderStroke(1.5.dp, edge),
-        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF6838), contentColor = edge),
+        colors = ButtonDefaults.buttonColors(containerColor = WarmPaperPalette.ActionOrange, contentColor = edge),
         modifier = modifier.padding(bottom = 2.dp).drawBehind {
             drawRoundRect(edge, topLeft = Offset(0f, 2.dp.toPx()), size = size,
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx()))

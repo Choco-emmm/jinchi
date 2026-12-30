@@ -1,5 +1,6 @@
 package com.campuseats.ui.place
 
+import com.campuseats.ui.theme.WarmPaperPalette
 import androidx.compose.foundation.border
 import com.campuseats.ui.merchant.Paper
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -43,7 +44,7 @@ import kotlinx.coroutines.launch
 internal fun DirectoryTab(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
     val mode = tag.startsWith("merchant_mode_")
     val ink = Paper.ink
-    val marker = if (mode) Color(0xFFFF6838) else Paper.yellow
+    val marker = if (mode) WarmPaperPalette.ActionOrange else Paper.yellow
     Box(
         Modifier.testTag(tag).selectable(selected, role = Role.Tab, onClick = onClick)
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)

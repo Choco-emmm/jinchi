@@ -32,4 +32,9 @@ object WarmPaperPalette {
     val LavenderDark = Color(0xFF3E304B)
     val BlushLight = Color(0xFFFDE6DE)
     val BlushDark = Color(0xFF4D2921)
+    val ActionEdge = Color(0xFF312113)
+    val CalendarCutoff = Color(0xFFC35166)
+    val CalendarReceipt = Color(0xFF607FC6)
+    val StripeInk = Color(0x18322214)
+    val White = Color(0xFFFFFFFF)
 }

@@ -1,5 +1,6 @@
 package com.campuseats.ui.groupbuy
 
+import com.campuseats.ui.theme.WarmPaperPalette
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -35,10 +36,10 @@ enum class OnlineCalendarViewMode(val label: String) {
 @Composable
 private fun EventMark(type: OnlineCalendarEventType) {
     val color = when (type) {
-        OnlineCalendarEventType.OPEN -> Color(0xFFFF6838)
-        OnlineCalendarEventType.CUTOFF -> Color(0xFFC35166)
-        OnlineCalendarEventType.SHIP -> Color(0xFF30805A)
-        OnlineCalendarEventType.RECEIPT -> Color(0xFF607FC6)
+        OnlineCalendarEventType.OPEN -> WarmPaperPalette.ActionOrange
+        OnlineCalendarEventType.CUTOFF -> WarmPaperPalette.CalendarCutoff
+        OnlineCalendarEventType.SHIP -> WarmPaperPalette.DotJoined
+        OnlineCalendarEventType.RECEIPT -> WarmPaperPalette.CalendarReceipt
     }
     val round = type == OnlineCalendarEventType.OPEN || type == OnlineCalendarEventType.RECEIPT
     Box(Modifier.size(7.dp).rotate(if (type == OnlineCalendarEventType.CUTOFF) 45f else 0f)

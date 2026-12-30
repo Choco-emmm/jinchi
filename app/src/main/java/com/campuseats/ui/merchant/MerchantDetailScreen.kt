@@ -435,7 +435,7 @@ fun MerchantDetailScreen(
             val heroSummary = profile.merchant.publicIntro?.trim()?.takeIf { it.isNotEmpty() }
                 ?: heroPlaceText.takeIf { it.isNotEmpty() }
                 ?: preferredChannel?.platform?.displayName
-            val stripeInk = Color(0x18322214)
+            val stripeInk = WarmPaperPalette.StripeInk
 
             Card(
                 shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 10.dp, bottomEnd = 10.dp),

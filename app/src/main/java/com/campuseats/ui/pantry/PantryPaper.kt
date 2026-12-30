@@ -154,7 +154,7 @@ internal fun PaperTransit(snapshot: PantrySpaceSnapshot, query: String, open: (S
             color = MaterialTheme.colorScheme.surface,
         ) {
             Column(Modifier.fillMaxWidth()) {
-                Canvas(Modifier.fillMaxWidth().height(5.dp).background(Color.White)) {
+                Canvas(Modifier.fillMaxWidth().height(5.dp).background(WarmPaperPalette.White)) {
                     var x = 0f
                     while (x < size.width) {
                         drawLine(orange, Offset(x, size.height), Offset(x + size.height, 0f), 5.dp.toPx())
