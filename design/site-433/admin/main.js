@@ -230,7 +230,7 @@
     state.loading = true;
     $('refresh-btn').disabled = true;
     try {
-      const [works, reports, restrictionsData, downloads, bans, violations] = await Promise.all([
+      const [works, bans, violations, reports, restrictionsData, downloads] = await Promise.all([
         adminPost('admin/works', {}, state.token),
         adminPost('admin/authors/bans', {}, state.token),
         adminPost('admin/work-reports', {}, state.token),
@@ -281,7 +281,7 @@
     submit.textContent = '正在验证令牌…';
     showGateError('');
     try {
-      const [works, reports, restrictionsData, downloads, bans, violations] = await Promise.all([
+      const [works, bans, violations, reports, restrictionsData, downloads] = await Promise.all([
         adminPost('admin/works', {}, trimmed),
         adminPost('admin/authors/bans', {}, trimmed),
         adminPost('admin/work-reports', {}, trimmed),

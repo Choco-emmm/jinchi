@@ -284,7 +284,7 @@ class AdminUi(CatalogTest):
                 self.assertNotIn("CAMPUS_ADMIN_TOKEN=", (root / "admin" / name).read_text(encoding="utf-8"))
             browser.close()
 
-    def login(self, browser):
+    def login_admin(self, browser):
         page = browser.new_page()
         self.open_admin(page, "http://127.0.0.1:%d/" % self.server.server_port)
         page.locator("#admin-token").fill("admin")
@@ -297,7 +297,7 @@ class AdminUi(CatalogTest):
         self.publish_contacts(name="午餐推荐")
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
-            page = self.login(browser)
+            page = self.login_admin(browser)
             card = page.locator("#works-list article", has_text="早餐推荐")
             bans = page.locator("#bans-list")
             page.locator("summary", has_text="已封禁作者").click()
@@ -330,7 +330,7 @@ class AdminUi(CatalogTest):
             self.assertEqual("pending", result["status"])
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
-            page = self.login(browser)
+            page = self.login_admin(browser)
             page.locator("summary", has_text="违规举报").click()
             queue = page.locator("#violations-list")
             for text in ("被举报食单", "已发布", "垃圾广告", "内容无关", "违规图文", "其他", "广告说明"):
@@ -343,7 +343,14 @@ class AdminUi(CatalogTest):
             expect(queue).to_contain_text("暂无待处理的违规举报")
             row = self.post("admin/works", "admin")["works"][0]
             self.assertEqual(("removed", "垃圾广告"), (row["status"], row["reason"]))
-            reports = self.post("admin/work-reports", "admin", status="all")["reports"]
+            import http.client
+            conn = http.client.HTTPConnection(*self.server.server_address, timeout=5)
+            try:
+                conn.request("POST", "/v1/admin/work-reports", json.dumps({"status": "all"}),
+                             {"Content-Type": "application/json", "Authorization": "Bearer admin"})
+                reports = json.load(conn.getresponse())["reports"]
+            finally:
+                conn.close()
             self.assertCountEqual(["dismiss"] + ["takedown"] * 3, [r["handleAction"] for r in reports])
             browser.close()
 
