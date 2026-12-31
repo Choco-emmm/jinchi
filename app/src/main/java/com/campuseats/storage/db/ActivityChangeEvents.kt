@@ -84,6 +84,9 @@ interface ActivityChangeEventDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(entity: ActivityChangeEventEntity)
 
+    @Query("DELETE FROM activity_change_events WHERE activityId = :activityId AND id = :eventId AND kind = 'COMPLETED'")
+    suspend fun deleteCompletion(activityId: String, eventId: String): Int
+
     @Query("DELETE FROM activity_change_events WHERE activityId = :activityId")
     suspend fun deleteForActivity(activityId: String)
 }

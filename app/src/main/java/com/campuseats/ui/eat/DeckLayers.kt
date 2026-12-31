@@ -111,7 +111,7 @@ private fun DrawScope.sparkle(x: Float, y: Float, arm: Float, color: Color) {
 @Composable
 private fun PosterBackdrop(ink: Color, dark: Boolean) {
     Canvas(Modifier.fillMaxSize()) {
-        val dot = if (dark) ink.copy(alpha = 0.12f) else Color(0x28A03411)
+        val dot = if (dark) ink.copy(alpha = 0.12f) else PosterPalette.posterDot
         val pitch = 6.dp.toPx()
         for (row in 0..(size.height / pitch).toInt()) {
             for (col in 0..(size.width / pitch).toInt()) {
@@ -122,12 +122,12 @@ private fun PosterBackdrop(ink: Color, dark: Boolean) {
         val radius = minOf(size.width * 0.36f, size.height * 0.59f)
         val center = Offset(size.width / 2, size.height * 0.105f + radius)
         val rim = 7.dp.toPx()
-        drawCircle(if (dark) Color(0xFFB76A1E) else Color(0xFFFFAD17), radius + rim, center)
-        drawCircle(if (dark) PosterPalette.darkPaper else Color(0xFFFFF3CE), radius, center)
+        drawCircle(if (dark) PosterPalette.posterDarkRim else PosterPalette.posterRim, radius + rim, center)
+        drawCircle(if (dark) PosterPalette.darkPaper else PosterPalette.posterPlate, radius, center)
         drawCircle(ink, radius, center, style = Stroke(2.dp.toPx()))
         sparkle(center.x - radius * 0.94f, size.height * 0.39f, 11.dp.toPx(), ink)
         sparkle(center.x - radius * 1.17f, size.height * 0.46f, 6.dp.toPx(), ink)
-        sparkle(center.x + radius, size.height * 0.63f, 15.dp.toPx(), if (dark) PosterPalette.posterOrange else Color(0xFFAB3019))
+        sparkle(center.x + radius, size.height * 0.63f, 15.dp.toPx(), if (dark) PosterPalette.posterOrange else PosterPalette.posterSpark)
     }
 }
 
@@ -159,11 +159,11 @@ internal fun FoodPoster(
     }
     val dark = colors.surface.luminance() < 0.5f
     val ink = if (dark) PosterPalette.cream else PosterPalette.ink
-    val paper = if (dark) PosterPalette.darkPaper else Color(0xFFFFF5DB)
+    val paper = if (dark) PosterPalette.darkPaper else PosterPalette.framePaper
     val caption = if (dark) PosterPalette.darkMuted else PosterPalette.posterCaption
-    val yellow = if (dark) PosterPalette.darkArtBackground else Color(0xFFFFCC38)
+    val yellow = if (dark) PosterPalette.darkArtBackground else PosterPalette.frameYellow
     val green = PosterPalette.posterGreen
-    val orange = Color(0xFFFF6037)
+    val orange = PosterPalette.frameOrange
     val priceCents = card.pantryItem?.referencePriceCents ?: card.referencePriceCents
     val subtitle = when {
         card.pantryItem != null -> "家里囤货 · ${card.pantryItem.storageType.displayName}"

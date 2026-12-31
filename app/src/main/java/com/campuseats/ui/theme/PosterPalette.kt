@@ -4,6 +4,26 @@ import androidx.compose.ui.graphics.Color
 
 /** 今日海报、食单与商家插画共用的印刷色。深色背景与插画内固定配色分开选用。 */
 internal object PosterPalette {
+    val miniDarkPaper = Color(0xFF473822)
+    val miniPaper = Color(0xFFFFE9AA)
+    val miniDarkBorder = Color(0xFFD8C49B)
+    val miniDarkLink = Color(0xFFFFAA78)
+    val miniLink = Color(0xFF963416)
+    val posterDot = Color(0x28A03411)
+    val posterDarkRim = Color(0xFFB76A1E)
+    val posterRim = Color(0xFFFFAD17)
+    val posterPlate = Color(0xFFFFF3CE)
+    val posterSpark = Color(0xFFAB3019)
+    val framePaper = Color(0xFFFFF5DB)
+    val frameYellow = Color(0xFFFFCC38)
+    val frameOrange = Color(0xFFFF6037)
+    val ticketDarkLink = Color(0xFFFFAF83)
+    val ticketLink = Color(0xFFA43713)
+    val ticketGreen = Color(0xFF214F3C)
+    val ticketWarning = Color(0xFF922D1C)
+    val ticketChange = Color(0xFFFFCF4A)
+    val ticketPaper = Color(0xFFFFFCF3)
+
     val onAction = Color.White
     val ink = Color(0xFF2B1B12)
     val inkShade = Color(0x332B1B12)

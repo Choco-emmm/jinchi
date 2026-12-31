@@ -7,6 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
@@ -37,6 +38,66 @@ class FoodPosterFlipUiTest {
 
     @Test fun lightLargeText() = exercise(false)
     @Test fun darkLargeText() = exercise(true)
+
+    @Test fun compactReceiptPreviewResumesCardAndResetsAfterChangingMealOrClosingReceipt() {
+        val first = Recommendation(
+            merchantProfile("first", name = "第一家"), 1.0, emptyList(), null, null, 0, null,
+        )
+        val second = first.copy(profile = merchantProfile("second", name = "南门小厨"), referencePriceCents = 1250L)
+        val store = FlipSessionStore()
+        val deck = store.deck(100L, MealSlot.DINNER).apply {
+            history = listOf(first, second)
+            cursor = 1
+            kept = listOf(first)
+        }
+        val compact = mutableStateOf(true)
+        val slot = mutableStateOf(MealSlot.DINNER)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalCompactMealPoster provides compact.value,
+                LocalDensity provides Density(LocalDensity.current.density, 1.4f),
+            ) {
+                CampusEatsTheme(darkTheme = true) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        WhatToEatSection(
+                            recommendations = listOf(first, second), merchants = listOf(first.profile, second.profile),
+                            groups = emptyList(), filters = RecommendationFilters(), onFiltersChange = {},
+                            onLaunch = { error("unexpected launch") }, onOpenMerchant = { error("unexpected detail") },
+                            onAddMerchant = {}, onOpenMerchantList = {}, dailySection = {},
+                            onFlip = { error("preview must not draw a new card") },
+                            targetMealLabel = "今天${slot.value.displayName}", targetEpochDay = 100L,
+                            mealSlot = slot.value, sessionStore = store, state = deck,
+                        )
+                    }
+                }
+            }
+        }
+        val preview = compose.onNodeWithTag("compact_meal_poster")
+        preview.assertIsDisplayed()
+        compose.onNodeWithText("晚餐翻牌 · 02 / 02").assertExists()
+        compose.onNodeWithText("南门小厨").assertExists()
+        compose.onNodeWithText("本餐备选 1").assertExists()
+        compose.onNodeWithTag("meal_conditions_toggle").assertDoesNotExist()
+        compose.onNodeWithTag("eat_choose_button").assertDoesNotExist()
+        preview.performClick()
+        compose.onNodeWithTag("food_poster_body").assertIsDisplayed()
+        compose.onNodeWithText("南门小厨").assertExists()
+        compose.onNodeWithTag("eat_keep_button").performClick()
+        compose.onNodeWithText("本餐备选 2").assertExists()
+        compose.runOnIdle { slot.value = MealSlot.LUNCH }
+        compose.onNodeWithText("去选午餐 →").assertIsDisplayed()
+        compose.runOnIdle { slot.value = MealSlot.DINNER }
+        preview.assertIsDisplayed().performClick()
+        compose.runOnIdle { compact.value = false }
+        compose.onNodeWithTag("eat_choose_button").assertExists()
+        compose.runOnIdle { compact.value = true }
+        preview.assertIsDisplayed()
+        compose.onNodeWithText("本餐备选 2").assertExists()
+        compose.onNodeWithText("晚餐翻牌 · 02 / 02").assertExists()
+        compose.runOnIdle { compact.value = false }
+        preview.assertDoesNotExist()
+        compose.onNodeWithText("南门小厨").assertExists()
+    }
 
     private fun exercise(dark: Boolean) {
         val shop = Recommendation(

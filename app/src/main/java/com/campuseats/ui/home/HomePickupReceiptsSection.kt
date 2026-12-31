@@ -5,7 +5,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -35,11 +33,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.campuseats.delivery.DeliveryStage
 import com.campuseats.storage.ActivityChangeKind
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyTimes
@@ -51,7 +49,7 @@ import java.time.ZoneId
 
 /** 今日宿主传入随时钟刷新的时间、实验开关和已核实归属的证据。 */
 @Composable
-fun HomePickupReceiptsSection(
+internal fun HomePickupReceiptsSection(
     entries: List<PendingPickupEntry>,
     orders: List<TakeoutOrder>,
     takeoutEnabled: Boolean,
@@ -67,102 +65,69 @@ fun HomePickupReceiptsSection(
     pickupPointName: (String?) -> String? = { null },
     evidence: PickupEvidence = PickupEvidence(),
     onConfirmOwnMealSlot: ((TakeoutOrder, Long, MealSlot) -> Unit)? = null,
+    ticketState: PickupTicketState? = null,
 ) {
-    val receipts = pickupReceipts(entries, orders, takeoutEnabled, nowEpochMillis, evidence, pickupPointName)
+    val state = ticketState ?: rememberPickupTicketState(
+        pickupReceipts(entries, orders, takeoutEnabled, nowEpochMillis, evidence, zoneId, pickupPointName),
+    )
+    val receipts = state.receipts
     if (receipts.isEmpty()) return
     val distant = receipts.count { it.compact }
     var allDistant by rememberSaveable(distant > 1) { mutableStateOf(false) }
     val visible = if (allDistant || distant < 2) receipts else receipts.dropLast(distant - 1)
-    Surface(
-        modifier = Modifier.fillMaxWidth().testTag("home_pickup_receipts"),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shape = RoundedCornerShape(12.dp),
-    ) {
-        Column(Modifier.padding(horizontal = 12.dp)) {
-            visible.forEachIndexed { index, receipt ->
-                if (index > 0) HorizontalDivider()
-                key(receipt.key) {
-                    ReceiptRow(receipt, zoneId, todayEpochDay) {
-                        when (val entry = receipt.entry) {
-                            is PendingPickupEntry.CampusActivityEntry -> CampusReceiptActions(
-                                entry, onOpenActivity, onCompleteCampusActivity,
-                            )
-                            is PendingPickupEntry.LegacyOrderEntry -> LegacyPendingPickupRow(
-                                entry, todayEpochDay, pickupPointName, showPoint = false,
-                            ) { entry.activity?.let(onOpenActivity) }
-                            null -> TakeoutOrderRow(
-                                order = requireNotNull(receipt.order),
-                                onMarkedPickedUp = onMarkedPickedUp,
-                                onConfirmOwnMeal = onConfirmOwnMeal,
-                                onMarkOtherPerson = onMarkOtherPerson,
-                                onMarkDrink = onMarkDrink,
-                                onConfirmOwnMealSlot = onConfirmOwnMealSlot,
-                                todayEpochDay = todayEpochDay,
-                                nowEpochMillis = nowEpochMillis,
-                                zoneId = zoneId,
-                            )
+    Column(Modifier.fillMaxWidth().testTag("home_pickup_receipts"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        visible.forEach { receipt ->
+            key(receipt.key) {
+                val entry = receipt.entry
+                if (entry is PendingPickupEntry.CampusActivityEntry && state.isOpen(receipt)) {
+                    CampusPickupTicket(
+                        receipt, entry, zoneId, todayEpochDay,
+                        onDetails = { onOpenActivity(entry.activity) },
+                        onComplete = { onCompleteCampusActivity(entry.activity.id) },
+                        onCollapse = { state.toggle(receipt) },
+                    )
+                } else {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Box(Modifier.padding(horizontal = 12.dp)) {
+                            if (entry is PendingPickupEntry.CampusActivityEntry) {
+                                PickupSummary(receipt, zoneId, todayEpochDay) { state.toggle(receipt) }
+                            } else ReceiptRow(receipt, zoneId, todayEpochDay) {
+                                if (entry is PendingPickupEntry.LegacyOrderEntry) {
+                                    LegacyPendingPickupRow(entry, todayEpochDay, pickupPointName, showPoint = false) {
+                                        entry.activity?.let(onOpenActivity)
+                                    }
+                                } else TakeoutOrderRow(
+                                    order = requireNotNull(receipt.order),
+                                    onMarkedPickedUp = onMarkedPickedUp,
+                                    onConfirmOwnMeal = onConfirmOwnMeal,
+                                    onMarkOtherPerson = onMarkOtherPerson,
+                                    onMarkDrink = onMarkDrink,
+                                    onConfirmOwnMealSlot = onConfirmOwnMealSlot,
+                                    todayEpochDay = todayEpochDay,
+                                    nowEpochMillis = nowEpochMillis,
+                                    zoneId = zoneId,
+                                )
+                            }
                         }
                     }
                 }
             }
-            if (distant > 1) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Text(
-                    if (allDistant) "收起其余安排" else "还有 ${distant - 1} 单待取 · 展开",
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .testTag("pickup_more_distant").clickable { allDistant = !allDistant }
-                        .padding(vertical = 12.dp),
-                )
-            }
         }
-    }
-}
-
-@Composable
-private fun CampusReceiptActions(
-    entry: PendingPickupEntry.CampusActivityEntry,
-    open: (GroupBuyActivity) -> Unit,
-    complete: (String) -> Unit,
-) {
-    val activity = entry.activity
-    @Composable
-    fun Details(modifier: Modifier) {
-        Column(
-            modifier.heightIn(min = 48.dp).testTag("home_pending_pickup_${activity.id}")
-                .clickable(onClickLabel = "查看活动") { open(activity) }.padding(vertical = 6.dp),
-            verticalArrangement = Arrangement.Center,
-        ) {
+        if (distant > 1) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Text(
-                listOfNotNull(entry.merchantName, activity.mealSlot?.displayName).joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
+                if (allDistant) "收起其余安排" else "还有 ${distant - 1} 单待取 · 展开",
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .testTag("pickup_more_distant").clickable { allDistant = !allDistant }
+                    .padding(vertical = 12.dp),
             )
-            activity.pickupNote?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            entry.legacyOrders.filter { it.items.isNotEmpty() }.forEach { order ->
-                Text(order.items.joinToString("、") { "${it.name}×${it.quantity}" }, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-    }
-    @Composable
-    fun Confirm() {
-        Button(
-            onClick = { complete(activity.id) },
-            modifier = Modifier.testTag("home_pending_complete_${activity.id}"),
-        ) { Text("我拿到了") }
-    }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth.value < 240f * LocalDensity.current.fontScale) {
-            Column {
-                Details(Modifier.fillMaxWidth())
-                Confirm()
-            }
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Details(Modifier.weight(1f))
-                Confirm()
-            }
         }
     }
 }
@@ -187,24 +152,7 @@ private fun ReceiptRow(
             expanded = !expanded
         }
     if (receipt.compact && !expanded) {
-        val sameDay = receipt.eta?.let { Instant.ofEpochMilli(it).atZone(zoneId).toLocalDate().toEpochDay() } == todayEpochDay
-        Row(toggle, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(Modifier.size(7.dp).background(accent, CircleShape))
-            Text(
-                if (sameDay) time.orEmpty().substringAfter(' ') else time.orEmpty(),
-                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1,
-            )
-            Text(
-                receipt.pointName ?: "地点待定", Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                receipt.merchant, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                color = tone.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp))
-        }
+        PickupSummary(receipt, zoneId, todayEpochDay) { expanded = true }
         return
     }
     if (receipt.entry == null && time == null && receipt.arrived) {
@@ -248,5 +196,33 @@ private fun ReceiptRow(
             )
         }
         content()
+    }
+}
+
+@Composable
+private fun PickupSummary(receipt: PickupReceipt, zoneId: ZoneId, todayEpochDay: Long, expand: () -> Unit) {
+    val time = receipt.eta?.let { GroupBuyTimes.instantText(it, zoneId) }
+    val tone = MaterialTheme.colorScheme
+    val accent = if (receipt.stage == DeliveryStage.CANCELLED) tone.error else tone.secondary
+    val toggle = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("pickup_toggle_${receipt.key}")
+        .clickable(onClickLabel = "展开${receipt.merchant}的取餐凭条", onClick = expand)
+    val sameDay = receipt.eta?.let { Instant.ofEpochMilli(it).atZone(zoneId).toLocalDate().toEpochDay() } == todayEpochDay
+    Row(toggle, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(7.dp).background(accent, CircleShape))
+        Text(
+            if (receipt.stage == DeliveryStage.CANCELLED) "取消待核对"
+            else if (sameDay) time.orEmpty().substringAfter(' ') else time.orEmpty(),
+            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1,
+        )
+        Text(
+            receipt.pointName ?: "地点待定", Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            receipt.merchant, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+            color = tone.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp))
     }
 }

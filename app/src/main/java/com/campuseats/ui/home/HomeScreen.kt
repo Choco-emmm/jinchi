@@ -692,9 +692,16 @@ private fun TodayActionHomeBody(
         pending.none { "campus-${it.activity?.id}" == completing } &&
         takeoutOrders.none { "takeout-${it.id}" == completing }
 
+    val todayReceipts = pickupReceipts(
+        pendingPickupEntries, takeoutOrders, daily, nowEpochMillis, slots.pickupEvidence, zoneId, pickupPointName,
+    )
+    val ticketState = rememberPickupTicketState(todayReceipts)
+    val smallPoster = todayReceipts.any { it.entry is PendingPickupEntry.CampusActivityEntry && ticketState.isOpen(it) }
+
     @Composable
-    fun Receipts(entries: List<PendingPickupEntry>, orders: List<TakeoutOrder>) {
+    fun Receipts(entries: List<PendingPickupEntry>, orders: List<TakeoutOrder>, state: PickupTicketState? = null) {
         HomePickupReceiptsSection(
+            ticketState = state,
             entries = entries,
             orders = orders,
             takeoutEnabled = daily,
@@ -736,7 +743,7 @@ private fun TodayActionHomeBody(
             Column(Modifier.testTag("home_today_todos")) {
                 Box(if (pendingPickupEntries.isEmpty()) Modifier else Modifier.testTag("home_pending_pickup")) {
                     Box(if (takeoutOrders.isEmpty()) Modifier else Modifier.testTag("home_takeout")) {
-                        Receipts(pendingPickupEntries, takeoutOrders)
+                        Receipts(pendingPickupEntries, takeoutOrders, ticketState)
                     }
                 }
             }
@@ -845,7 +852,11 @@ private fun TodayActionHomeBody(
         val flipCardsSection: LazyListScope.() -> Unit = {
             if (slots.eatDecisionContent != null) {
                 item(key = "home_flip_cards") {
-                    slots.eatDecisionContent.invoke(merchants, mealTargetEpochDay, mealTargetSlot)
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        com.campuseats.ui.eat.LocalCompactMealPoster provides smallPoster,
+                    ) {
+                        slots.eatDecisionContent.invoke(merchants, mealTargetEpochDay, mealTargetSlot)
+                    }
                 }
             } else if (merchants.isEmpty()) {
                 item(key = "home_flip_cards") {

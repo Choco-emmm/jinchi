@@ -404,14 +404,12 @@ internal fun rememberDefaultHomeSlots(
                 changes.addAll(history)
                 val merchant = activeMerchants.firstOrNull { it.merchant.id == activity.merchantId }?.merchant
                 val school = preferences.preferredSchool?.trim()
-                // 配送记录本身没有学校字段。场次商家的学校、校区必须与用户选择一致。
-                if (!school.isNullOrBlank() && merchant != null && merchant.school?.trim() == school &&
+                // 同场记录可用于展示进度。只有学校和校区都核实后才允许标注本人送达。
+                val ownSchool = !school.isNullOrBlank() && merchant != null && merchant.school?.trim() == school &&
                     merchant.campus.orEmpty().trim() == preferences.preferredCampus.orEmpty().trim()
-                ) {
-                    val events by remember(container) { container.groupBuyRepository.observeDeliveryEvents(activity.id) }
-                        .collectAsStateWithLifecycle(initialValue = emptyList())
-                    events.mapTo(deliveries) { PickupDelivery(it, confirmedOwnSchool = true) }
-                }
+                val events by remember(container) { container.groupBuyRepository.observeDeliveryEvents(activity.id) }
+                    .collectAsStateWithLifecycle(initialValue = emptyList())
+                events.mapTo(deliveries) { PickupDelivery(it, confirmedOwnSchool = ownSchool) }
             }
         }
     }

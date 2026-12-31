@@ -193,12 +193,27 @@ fun WhatToEatSection(
                         Text("本餐备选 ${saved.size + dishAlternatives.size}")
                     }
                 }
+                val receiptExpanded = LocalCompactMealPoster.current
+                var expanded by remember(receiptExpanded, target, targetMealLabel) { mutableStateOf(false) }
+                val preview = receiptExpanded && !expanded
+                val position = deck.cursor + 1
+                val total = pool.size.coerceAtMost(5).coerceAtLeast(position)
+                val location = current.activityId?.let(pickupLocations::get)
                 val kept = current.key in saved
-                FoodPoster(
+                if (preview) {
+                    CompactMealPoster(
+                        card = current,
+                        meal = target?.second?.displayName ?: targetSlotLabel ?: targetMealLabel,
+                        position = position,
+                        total = total,
+                        pickupLocation = location,
+                        onExpand = { expanded = true },
+                    )
+                } else FoodPoster(
                     card = current,
-                    position = deck.cursor + 1,
-                    total = pool.size.coerceAtMost(5).coerceAtLeast(deck.cursor + 1),
-                    pickupLocation = current.activityId?.let(pickupLocations::get),
+                    position = position,
+                    total = total,
+                    pickupLocation = location,
                     kept = kept,
                     onToggleKeep = {
                         if (kept) remove(current.key) else {
@@ -232,7 +247,7 @@ fun WhatToEatSection(
                         confirmButton = { TextButton({ stockDetail = null }) { Text("关闭") } },
                     )
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                if (!preview) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     val compact = PaddingValues(horizontal = 2.dp, vertical = 8.dp)
                     if (deck.cursor > 0) {
                         TextButton({ deck.cursor-- }, Modifier.testTag("eat_previous_button_top"), contentPadding = compact) {
@@ -247,7 +262,7 @@ fun WhatToEatSection(
                     }
                     TextButton({ deck.reset() }, Modifier.testTag("meal_reshuffle_button"), contentPadding = compact) { Text("重新洗牌") }
                 }
-                if (current.profile.merchant.venueKind == OnSiteKind.CANTEEN) {
+                if (!preview && current.profile.merchant.venueKind == OnSiteKind.CANTEEN) {
                     TextButton({ onOpenCanteen(current.profile.merchant.id) },
                         Modifier.testTag("eat_open_canteen_picker")) { Text("按档口选菜") }
                 }

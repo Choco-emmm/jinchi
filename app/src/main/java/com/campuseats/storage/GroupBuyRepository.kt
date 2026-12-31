@@ -199,7 +199,7 @@ class GroupBuyRepository(
         detail: String? = null,
         pointId: String? = null,
         recordedAt: Long = clock.nowEpochMillis(),
-    ) {
+    ): String {
         val event = ActivityChangeEvent(
             id = UUID.randomUUID().toString(),
             activityId = activityId,
@@ -210,6 +210,7 @@ class GroupBuyRepository(
             pointId = pointId,
         )
         changeEventDao.insertIgnore(ActivityChangeEventEntity.fromDomain(event))
+        return event.id
     }
 
     /** 实体三态编码串还原为领域选择；引用态取 id，专用态取入口，缺失回落无入口。 */
@@ -1299,21 +1300,47 @@ class GroupBuyRepository(
             requireNotNull(activityDao.getById(snapshot.activityId)).toDomainWithLinks()
         }
 
-    /** 校园团餐「已取餐 / 结束」：置为已结束，立即退出首页待取餐。 */
-    suspend fun completeCampusActivity(activityId: String): GroupBuyActivity {
+    internal data class CampusPickupUndo(
+        val closed: GroupBuyActivityEntity,
+        val previousBooking: BookingState,
+        val completionId: String,
+    )
+
+    /** 详情页也允许结束未跟团场次，首页仅处理仍在待取列表的跟团。 */
+    suspend fun completeCampusActivity(activityId: String): GroupBuyActivity = database.withTransaction {
         val existing = requireNotNull(activityDao.getById(activityId)) { "开团活动不存在" }
         require(existing.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL) { "仅校园团餐可标记已取餐" }
+        if (!existing.isClosed || existing.bookingState != BookingState.CLOSED) finishCampusPickup(existing)
+        requireNotNull(activityDao.getById(activityId)).toDomainWithLinks()
+    }
+
+    internal suspend fun completePendingCampusPickup(activityId: String): CampusPickupUndo? = database.withTransaction {
+        val existing = activityDao.getById(activityId) ?: return@withTransaction null
+        if (!HomeGroupSummary.isPendingCampusPickup(existing.toActivityDomain())) return@withTransaction null
+        finishCampusPickup(existing)
+    }
+
+    private suspend fun finishCampusPickup(existing: GroupBuyActivityEntity): CampusPickupUndo? {
         val now = clock.nowEpochMillis()
-        val updated = existing.copy(
-            isClosed = true,
-            bookingState = BookingState.CLOSED,
-            updatedAtEpochMillis = now,
+        val closed = existing.copy(isClosed = true, bookingState = BookingState.CLOSED, updatedAtEpochMillis = now)
+        activityDao.updateActivity(closed)
+        if (existing.isClosed) return null
+        val completionId = recordChange(existing.id, ActivityChangeKind.COMPLETED, ChangeEvidenceSource.MANUAL, recordedAt = now)
+        return CampusPickupUndo(closed, existing.bookingState, completionId)
+    }
+
+    /** 只撤销这一次手动取餐。允许提醒调度清理日历关联，不覆盖后来对场次的编辑。 */
+    internal suspend fun undoCampusPickup(snapshot: CampusPickupUndo): Boolean = database.withTransaction {
+        val closed = snapshot.closed
+        val current = activityDao.getById(closed.id) ?: return@withTransaction false
+        val afterDismiss = closed.calendarEventId != null && current.calendarEventId == null &&
+            current == closed.copy(calendarEventId = null, updatedAtEpochMillis = current.updatedAtEpochMillis)
+        if (current != closed && !afterDismiss) return@withTransaction false
+        if (changeEventDao.deleteCompletion(closed.id, snapshot.completionId) != 1) return@withTransaction false
+        activityDao.updateActivity(
+            current.copy(isClosed = false, bookingState = snapshot.previousBooking, updatedAtEpochMillis = clock.nowEpochMillis()),
         )
-        upsertActivity(updated)
-        if (!existing.isClosed) {
-            recordChange(activityId, ActivityChangeKind.COMPLETED, ChangeEvidenceSource.MANUAL, recordedAt = now)
-        }
-        return requireNotNull(activityDao.getById(activityId)).toDomainWithLinks()
+        true
     }
 
     /**

@@ -161,4 +161,20 @@ class PickupReceiptUiTest {
         rule.onNodeWithTag("home_pickup_receipts").assertDoesNotExist()
         rule.runOnIdle { assertThat(actions).containsExactly("meal-a", "takeout-a").inOrder() }
     }
+
+    @Test
+    fun cancelledDeliveryCanBeFoldedWithoutCompletingOrder() {
+        orders.value = emptyList()
+        val event = com.campuseats.storage.DeliveryEvent(
+            "cancel", "a", com.campuseats.delivery.DeliveryStage.CANCELLED, null, null, null,
+            com.campuseats.delivery.DeliveryEvidenceKind.TEXT, "今日停送，原路退款", null, now,
+        )
+        show(true, PickupEvidence(deliveries = listOf(PickupDelivery(event, true))))
+        rule.onNodeWithTag("home_pending_complete_a").assertDoesNotExist()
+        rule.scrollAndClickTag("pickup_cancel_collapse")
+        rule.onNodeWithText("取消待核对").assertIsDisplayed()
+        rule.scrollAndClickTag("pickup_toggle_campus-a")
+        rule.onNodeWithText("今日停送，原路退款").assertIsDisplayed()
+        assertThat(actions).isEmpty()
+    }
 }

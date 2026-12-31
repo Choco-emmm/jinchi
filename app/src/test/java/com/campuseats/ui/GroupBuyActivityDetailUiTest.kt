@@ -457,7 +457,10 @@ class GroupBuyActivityDetailUiTest {
         composeRule.waitForTag("home_today_action_list").performScrollToNode(hasTestTag(toggle))
         composeRule.onNodeWithTag(toggle).performClick()
         composeRule.waitForTag("home_today_action_list").performScrollToNode(hasTestTag(pickup))
-        composeRule.onNodeWithText("预计取餐 10/9 18:53", useUnmergedTree = true).assertIsDisplayed()
+        val ticket = hasAnyAncestor(hasTestTag("ticket_campus-${activity.id}"))
+        for (label in listOf("晚餐 · 已跟团", "预计取餐", "18:53")) {
+            composeRule.onNode(ticket and androidx.compose.ui.test.hasText(label), useUnmergedTree = true).assertIsDisplayed()
+        }
         composeRule.onNodeWithText("取餐点：三饭", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("home_pending_complete_${activity.id}").performScrollTo().performClick()
         composeRule.waitForCondition("已取餐场次退出待取餐") {
