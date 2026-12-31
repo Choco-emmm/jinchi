@@ -60,7 +60,7 @@ class PickupReceiptPolicyTest {
     private val meal = receiptMeal(now, now + 31 * 60_000L)
 
     private fun state(evidence: PickupEvidence = PickupEvidence()) =
-        pickupReceipts(listOf(meal), emptyList(), false, clock.nowEpochMillis(), evidence) {
+        pickupReceipts(listOf(meal), emptyList(), false, clock.nowEpochMillis(), evidence, clock.zoneId()) {
             if (it == "north") "北门" else null
         }.single()
 
@@ -74,6 +74,17 @@ class PickupReceiptPolicyTest {
         clock.advanceByMillis(1)
         assertThat(state().compact).isFalse()
         assertThat(state().arrived).isFalse()
+    }
+
+    @Test
+    fun distantReceiptsAreChronologicalAndKeepTheirOwnPickupPoint() {
+        val later = receiptMeal(now, now + 120 * 60_000L, "later")
+        val rows = pickupReceipts(listOf(later, meal), emptyList(), false, now) {
+            if (it == "south") "南门" else null
+        }
+        assertThat(rows.map { it.key }).containsExactly("campus-a", "campus-later").inOrder()
+        assertThat(rows.first().pointName).isEqualTo("南门")
+        assertThat(rows.first().compact).isTrue()
     }
 
     @Test
@@ -116,6 +127,83 @@ class PickupReceiptPolicyTest {
         assertThat(row(arrival.copy(pointId = null)).arrived).isFalse()
         assertThat(row(arrival.copy(stage = DeliveryStage.NEAR)).arrived).isFalse()
         assertThat(row(arrival.copy(evidenceKind = DeliveryEvidenceKind.AMBIGUOUS)).arrived).isFalse()
+    }
+
+    private fun event(
+        stage: DeliveryStage,
+        point: String? = null,
+        at: Long = now,
+        detail: String? = null,
+        kind: DeliveryEvidenceKind = DeliveryEvidenceKind.TEXT,
+    ) = DeliveryEvent("$stage-$at", "a", stage, point, null, null, kind, detail, null, at)
+
+    private fun withEvents(vararg events: DeliveryEvent) =
+        state(PickupEvidence(deliveries = events.map { PickupDelivery(it, true) }))
+
+    @Test
+    fun timelineKeepsFirstOccurrenceOfEachFactAndOnlyShowsThisMealNewestFirst() {
+        val departure = event(DeliveryStage.EN_ROUTE, at = now - 2)
+        val other = event(DeliveryStage.ARRIVED, "north", now - 1)
+        val arrival = event(DeliveryStage.ARRIVED, "south", detail = "放在门口桌子上", kind = DeliveryEvidenceKind.IMAGE_WITH_TEXT)
+        val duplicate = departure.copy(id = "again", recordedAtEpochMillis = now + 1)
+        val row = withEvents(other, arrival, departure, duplicate, other.copy(activityId = "b", pointId = "west"))
+        assertThat(row.timeline.map { it.time }).containsExactly(now, now - 1, now - 2).inOrder()
+        assertThat(row.timeline.map { it.label }).containsExactly("已送达我的取餐点", "已送达北门", "商家已出发").inOrder()
+        assertThat(row.timeline.first().detail).isEqualTo("放在门口桌子上")
+        assertThat(row.timeline.map { it.ownPoint }).containsExactly(true, false, false).inOrder()
+        assertThat(row.stage).isEqualTo(DeliveryStage.ARRIVED)
+        assertThat(row.arrived).isTrue()
+    }
+
+    @Test
+    fun otherPointDeliveryCannotOverrideDepartureOrClaimArrival() {
+        val other = event(DeliveryStage.ARRIVED, "north")
+        assertThat(withEvents(other).compact).isTrue()
+        val row = withEvents(event(DeliveryStage.EN_ROUTE, at = now - 1), other)
+        assertThat(row.stage).isEqualTo(DeliveryStage.EN_ROUTE)
+        assertThat(row.compact).isFalse()
+        assertThat(row.arrived).isFalse()
+        assertThat(row.timeline.first().label).isEqualTo("已送达北门")
+        assertThat(withEvents(event(DeliveryStage.NEAR, "south")).stage).isEqualTo(DeliveryStage.NEAR)
+    }
+
+    @Test
+    fun imageAndAmbiguousMessagesAreCluesOnly() {
+        val row = withEvents(
+            event(DeliveryStage.ARRIVED, "south", now - 1, "到南门", DeliveryEvidenceKind.IMAGE_ONLY),
+            event(DeliveryStage.CANCELLED, "south", kind = DeliveryEvidenceKind.AMBIGUOUS),
+        )
+        assertThat(row.compact).isTrue()
+        assertThat(row.stage).isNull()
+        assertThat(row.timeline.map { it.stage }).containsExactly(DeliveryStage.PENDING, DeliveryStage.UNKNOWN).inOrder()
+        assertThat(row.timeline.any { it.ownPoint }).isFalse()
+        assertThat(row.timeline.last().detail).isNull()
+        assertThat(row.timeline.last().label).contains("图片")
+    }
+
+    @Test
+    fun delayPreservesOriginalAndNeverBorrowsOtherPointsTime() {
+        val delay = event(DeliveryStage.DELAYED, detail = "晚到15分钟")
+        val other = event(DeliveryStage.DELAYED, "north", now + 1, "延迟60分钟")
+        val row = withEvents(other, delay)
+        assertThat(row.stage).isEqualTo(DeliveryStage.DELAYED)
+        assertThat(row.compact).isFalse()
+        assertThat(row.previousEta).isEqualTo(meal.activity.pickupAtEpochMillis)
+        assertThat(row.eta).isEqualTo(now + 46 * 60_000L)
+        val unclear = withEvents(delay.copy(detail = "路上堵车"))
+        assertThat(unclear.eta).isEqualTo(meal.activity.pickupAtEpochMillis)
+        assertThat(unclear.previousEta).isNull()
+    }
+
+    @Test
+    fun cancellationKeepsTheOrderAndLateProgressDoesNotReopenIt() {
+        val cancelled = event(DeliveryStage.CANCELLED, "south")
+        val row = withEvents(cancelled, event(DeliveryStage.EN_ROUTE, at = now + 1))
+        assertThat(row.stage).isEqualTo(DeliveryStage.CANCELLED)
+        assertThat(row.entry).isEqualTo(meal)
+        assertThat(row.compact).isFalse()
+        assertThat(row.arrived).isFalse()
+        assertThat(withEvents(cancelled.copy(pointId = "north")).stage).isNull()
     }
 
     @Test

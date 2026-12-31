@@ -161,6 +161,43 @@ class ActivityChangeEventsRepositoryTest {
     }
 
     @Test
+    fun pickupUndoRestoresOnlyThisReceiptAndPreservesEarlierHistory() = runTest {
+        val id = createCampusActivity().id
+        assertThat(repository.completePendingCampusPickup(id)).isNull()
+        val joined = repository.joinCampusActivity(id, "pp-2", "少辣")
+        val history = repository.listActivityChanges(id)
+        val undo = requireNotNull(repository.completePendingCampusPickup(id))
+        assertThat(repository.completePendingCampusPickup(id)).isNull()
+        assertThat(HomeGroupSummary.isPendingCampusPickup(requireNotNull(repository.getActivity(id)))).isFalse()
+
+        assertThat(repository.undoCampusPickup(undo)).isTrue()
+        assertThat(repository.undoCampusPickup(undo)).isFalse()
+        val restored = requireNotNull(repository.getActivity(id))
+        assertThat(HomeGroupSummary.isPendingCampusPickup(restored)).isTrue()
+        assertThat(restored.bookingState).isEqualTo(joined.bookingState)
+        assertThat(restored.actualPickupPointId).isEqualTo("pp-2")
+        assertThat(restored.pickupNote).isEqualTo("少辣")
+        assertThat(repository.listActivityChanges(id)).isEqualTo(history)
+
+        // 同一毫秒再次完成，旧撤销动作也不能撤销新的一次。
+        val second = requireNotNull(repository.completePendingCampusPickup(id))
+        assertThat(repository.undoCampusPickup(undo)).isFalse()
+        assertThat(repository.undoCampusPickup(second)).isTrue()
+    }
+
+    @Test
+    fun pickupUndoDoesNotReopenAnActivityEditedAfterPickup() = runTest {
+        val id = createCampusActivity().id
+        repository.joinCampusActivity(id, null, null)
+        val undo = requireNotNull(repository.completePendingCampusPickup(id))
+        clock.advanceByMillis(1000)
+        repository.setDisposition(id, GroupBuyDisposition.SKIPPED)
+        assertThat(repository.undoCampusPickup(undo)).isFalse()
+        assertThat(repository.getActivity(id)?.disposition).isEqualTo(GroupBuyDisposition.SKIPPED)
+        assertThat(repository.listActivityChanges(id).map { it.kind }).contains(ActivityChangeKind.COMPLETED)
+    }
+
+    @Test
     fun skipRecordsCancelAndManualCloseRecordsClosed() = runTest {
         val skipped = createCampusActivity(merchantName = "取消场")
         val closed = createCampusActivity(merchantName = "停接场")

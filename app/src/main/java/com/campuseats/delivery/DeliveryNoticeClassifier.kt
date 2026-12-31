@@ -97,6 +97,15 @@ object DeliveryNoticeClassifier {
             ownMatches.isNotEmpty() && otherMatches.isNotEmpty() -> DeliveryPointMatch.AMBIGUOUS
             else -> DeliveryPointMatch.UNMATCHED
         }
+        // The event store keeps evidenceKind and pointId, not pointMatch. Never persist
+        // a guessed destination when one notice refers to multiple points.
+        if (pointMatch == DeliveryPointMatch.AMBIGUOUS) {
+            return DeliveryClassification(
+                stage = stage, pointMatch = pointMatch, matchedPointId = null, matchedAlias = null,
+                evidenceKind = DeliveryEvidenceKind.AMBIGUOUS, remindUser = false, preserveOriginal = true,
+                reason = "同时提到多个点位，保留原通知",
+            )
+        }
         val matched = ownMatches.firstOrNull() ?: otherMatches.firstOrNull()
 
         // 未确认通知习惯：裸地点文字不构成到餐依据；缺明确阶段语义时阶段保持未知。

@@ -173,6 +173,9 @@ class DeliveryNoticeClassifierTest {
         )
 
         assertThat(result.pointMatch).isEqualTo(DeliveryPointMatch.AMBIGUOUS)
+        assertThat(result.matchedPointId).isNull()
+        assertThat(result.matchedAlias).isNull()
+        assertThat(result.evidenceKind).isEqualTo(DeliveryEvidenceKind.AMBIGUOUS)
         assertThat(result.remindUser).isFalse()
         assertThat(result.preserveOriginal).isTrue()
     }

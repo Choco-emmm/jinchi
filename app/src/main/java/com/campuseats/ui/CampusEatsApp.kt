@@ -841,12 +841,9 @@ private fun CampusEatsContent(
                     },
                     onCompleteCampusActivity = { activityId ->
                         scope.launch {
-                            runCatching { container.groupBuyRepository.completeCampusActivity(activityId) }
-                                .onSuccess {
-                                    container.groupBuyReminderScheduler.onActivityDismissed(activityId)
-                                    showMessage("已取餐，本场结束")
-                                }
-                                .onFailure { showMessage(it.message ?: "结束失败") }
+                            com.campuseats.ui.home.completeCampusPickup(
+                                container, activityId, merchantNames, snackbarHostState, ::showMessage,
+                            )
                         }
                     },
                     pickupPointName = { id -> pickupPoints.find { it.id == id }?.name },

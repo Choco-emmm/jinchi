@@ -23,6 +23,9 @@ import androidx.compose.ui.unit.DpRect
 import com.campuseats.recommend.Recommendation
 import com.campuseats.recommend.RecommendationFilters
 import com.campuseats.recommend.RecommendationReason
+import com.campuseats.delivery.DeliveryStage
+import com.campuseats.delivery.DeliveryEvidenceKind
+import com.campuseats.storage.DeliveryEvent
 import com.campuseats.storage.BookingState
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.ChannelEntry
@@ -165,7 +168,9 @@ class HomeHierarchyUiTest {
         bookable: List<GroupBuyActivity> = emptyList(),
         pending: List<PendingPickupEntry> = emptyList(),
         pendingVerification: List<GroupBuyActivity> = emptyList(),
+        evidence: PickupEvidence = PickupEvidence(),
         withUrgentCutoff: Boolean = false,
+        clockMillis: Long = 0L,
         onboarding: Boolean = false,
         stock: List<PantryItem> = emptyList(),
         fontScale: Float = 1f,
@@ -195,9 +200,11 @@ class HomeHierarchyUiTest {
                         merchants = merchants,
                         todayEpochDay = (now / 86_400_000L).toInt(),
                         mealTargetEpochDay = now / 86_400_000L,
+                        pickupPointName = { id -> if (id == "south") "广工南门" else null },
                         mealTargetSlot = mealTargetSlot,
                         mealPlanningPreferences = mealPlanningPreferences,
                         slots = HomeScreenSlots(
+                            pickupEvidence = evidence,
                             urgentBanner = if (withUrgentCutoff) {
                                 {
                                     UrgentGroupMealBanner(
@@ -226,6 +233,7 @@ class HomeHierarchyUiTest {
                         onOpenBackup = { action("restore") },
                         onOpenByokSettings = {},
                         onOpenNotifySettings = { action("notify") },
+                        nowEpochMillis = clockMillis,
                         bookableActivities = bookable,
                         pendingVerificationActivities = pendingVerification,
                         zoneId = zone,
@@ -456,8 +464,8 @@ class HomeHierarchyUiTest {
         composeRule.onNodeWithTag("home_pending_verification").assertIsDisplayed()
         val listTop = bounds("home_today_action_list").top
         val pendingTop = bounds("home_pending_verification").top
-        // 没有更新横幅、囤货浮条等前置内容时，提醒应直接位于列表 16dp 顶部内边距内。
-        assertThat((pendingTop - listTop).value).isWithin(1f).of(16f)
+        // 没有更新横幅、囤货浮条等前置内容时，提醒应直接位于列表 6dp 顶部内边距内。
+        assertThat((pendingTop - listTop).value).isWithin(1f).of(6f)
     }
 
     private lateinit var view: View
@@ -471,6 +479,103 @@ class HomeHierarchyUiTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "w360dp-h800dp-notnight-xhdpi")
     fun lightToday() = verifyToday("light-360", 1f)
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w360dp-h800dp-notnight-xhdpi")
+    fun morningWithDistantPickupKeepsPosterActionsAboveFold() {
+        val day = now / 86_400_000L
+        fun at(hour: Int, minute: Int) = java.time.LocalDate.ofEpochDay(day)
+            .atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+        val morning = at(8, 8)
+        val lunch = receiptMeal(morning, at(11, 30))
+        val receipt = lunch.copy(merchantName = "校园小厨", activity = lunch.activity.copy(pickupPointRaw = "广工南门"))
+        val shop = profile("m-a", "鸡腿饭")
+        val store = com.campuseats.ui.eat.FlipSessionStore()
+        mountHome(
+            merchants = listOf(shop), clockMillis = morning,
+            pending = listOf(receipt),
+            bookable = (1..8).map {
+                bookableActivity("offer-$it", if (it % 2 == 1) "m-a" else "m-b").copy(
+                    summary = if (it % 2 == 1) "打抛饭" else "可颂",
+                    openAtEpochMillis = at(7, 0), cutoffAtEpochMillis = at(16, it), pickupPointRaw = "南门",
+                )
+            },
+            decisionContent = { _, date, slot ->
+                val label = HomeMeal(date, slot).label(day)
+                com.campuseats.ui.eat.WhatToEatSection(
+                    recommendations = listOf(recommendation(shop).copy(referencePriceCents = 1500)),
+                    merchants = listOf(shop), groups = emptyList(), filters = RecommendationFilters(),
+                    onFiltersChange = {}, onLaunch = {}, onOpenMerchant = {}, onAddMerchant = {},
+                    onOpenMerchantList = {}, dailySection = {}, targetMealLabel = label,
+                    targetSelector = { MealTargetButton(label, {}) }, targetEpochDay = date,
+                    mealSlot = slot, nowEpochMillis = morning, zone = zone, sessionStore = store,
+                )
+            },
+        )
+        capture("morning-light-360")
+        composeRule.onNodeWithText("广工南门").assertIsDisplayed()
+        composeRule.onNodeWithTag("pickup_toggle_campus-a").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_offline_overview").assertDoesNotExist()
+        composeRule.onNodeWithTag("eat_choose_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("eat_ask_ai_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("eat_next_button").assertIsDisplayed()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w360dp-h800dp-notnight-xhdpi")
+    fun deliveryOnTheWay() = deliveryPreview(false)
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w360dp-h800dp-notnight-xhdpi")
+    fun deliveryAtMyPoint() = deliveryPreview(true)
+
+    private fun deliveryPreview(arrived: Boolean) {
+        val day = now / 86_400_000L
+        fun at(minute: Int) = java.time.LocalDate.ofEpochDay(day)
+            .atTime(11, minute).atZone(zone).toInstant().toEpochMilli()
+        val time = at(if (arrived) 43 else 28)
+        fun event(minute: Int, point: String?, alias: String?, message: String?) = PickupDelivery(
+            DeliveryEvent("msg-$minute", "a", if (point == null) DeliveryStage.EN_ROUTE else DeliveryStage.ARRIVED,
+                point, alias, null, DeliveryEvidenceKind.TEXT, message, null, at(minute)), true,
+        )
+        val events = buildList {
+            add(event(15, null, null, null))
+            add(event(28, "north", "华工二饭", null))
+            if (arrived) add(event(43, "south", "广工南门", "南门到了，放在门口桌子上"))
+        }
+        val shop = profile("m-b", "泰式打抛饭")
+        val store = com.campuseats.ui.eat.FlipSessionStore()
+        mountHome(
+            merchants = listOf(shop), clockMillis = time,
+            pending = listOf(receiptMeal(time, at(45)).let {
+                it.copy(merchantName = "潮汕姐弟", activity = it.activity.copy(summary = "照烧鸡腿饭"))
+            }),
+            evidence = PickupEvidence(deliveries = events),
+            bookable = listOf(bookableActivity("dumplings", "m-a").copy(summary = "水饺", pickupPointRaw = "北门",
+                openAtEpochMillis = at(0), cutoffAtEpochMillis = at(30) + 5 * 3_600_000L)),
+            decisionContent = { _, date, slot ->
+                val label = HomeMeal(date, slot).label(day)
+                com.campuseats.ui.eat.WhatToEatSection(
+                    recommendations = listOf(recommendation(shop).copy(referencePriceCents = 1200)),
+                    merchants = listOf(shop), groups = emptyList(), filters = RecommendationFilters(),
+                    onFiltersChange = {}, onLaunch = {}, onOpenMerchant = {}, onAddMerchant = {},
+                    onOpenMerchantList = {}, dailySection = {}, targetMealLabel = label,
+                    targetSelector = { MealTargetButton(label, {}) }, targetEpochDay = date,
+                    mealSlot = slot, nowEpochMillis = time, zone = zone, sessionStore = store,
+                )
+            },
+        )
+        capture(if (arrived) "delivery-arrived" else "delivery-route")
+        composeRule.onNodeWithText("已送达华工二饭").assertIsDisplayed()
+        composeRule.onNodeWithText("商家已出发").assertIsDisplayed()
+        val own = composeRule.onNodeWithText("已送达广工南门")
+        if (arrived) own.assertIsDisplayed() else own.assertDoesNotExist()
+        composeRule.onNodeWithTag("compact_meal_poster").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("eat_recommendation_card").assertExists()
+    }
 
     private fun verifyToday(name: String, scale: Float) {
         val bread = PantryItem(

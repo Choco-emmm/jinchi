@@ -65,8 +65,10 @@ class TodayDynamicLayoutPolicyTest {
         assertThat(target(policy.arranged(listOf(tentative), emptyList(), zone))).isEqualTo(lunch)
         assertThat(target(policy.arranged(listOf(activity, activity), emptyList(), zone))).isEqualTo(dinner)
         assertThat(target(setOf(lunch, dinner))).isEqualTo(HomeMeal(day + 1, MealSlot.BREAKFAST))
-        assertThat(policy.overview(listOf(tentative.copy(cutoffAtEpochMillis = now + 60_000)), now, 1))
-            .isEqualTo("待取 1 单 · 可订 1 场 · 1 场即将截单")
+        val soon = tentative.copy(cutoffAtEpochMillis = now + 60_000)
+        assertThat(policy.overview(listOf(soon), now)).isEqualTo("1 场即将截单")
+        assertThat(policy.overview(List(8) { soon.copy(followed = false, cutoffAtEpochMillis = now + 3_600_000) }, now)).isEmpty()
+        assertThat(policy.overview(listOf(soon), now, urgentBannerVisible = true)).isEmpty()
     }
 
     @Test
@@ -119,6 +121,9 @@ class TodayDynamicLayoutPolicyTest {
         assertThat(policy.sections(prefs.copy(enabledScenes = setOf(MealPlanningScene.PANTRY)), usage)).isEmpty()
         val groups = prefs.copy(enabledScenes = setOf(MealPlanningScene.GROUP_BUYS))
         assertThat(policy.sections(groups, usage)).doesNotContain(MealHomeSection.FLIP_CARDS)
+        assertThat(policy.sections(groups, usage, campusAvailable = true).first()).isEqualTo(MealHomeSection.FLIP_CARDS)
+        assertThat(policy.sections(groups.copy(homeSections = setOf(MealHomeSection.GROUP_OVERVIEW)),
+            usage, campusAvailable = true)).containsExactly(MealHomeSection.GROUP_OVERVIEW)
         assertThat(policy.sections(prefs.copy(homeSections = emptySet()), usage)).isEmpty()
         val fixed = prefs.copy(smartHomeOrder = false, homeSectionOrder = MealHomeSection.entries.reversed())
         assertThat(policy.sections(fixed, usage)).isEqualTo(fixed.homeSectionOrder)
