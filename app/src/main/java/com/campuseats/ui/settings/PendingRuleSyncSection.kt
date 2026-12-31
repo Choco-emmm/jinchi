@@ -71,7 +71,13 @@ internal fun PendingRuleSyncSection(
         try {
             val diffs = syncService.pendingDiffs(owner)
             val staged = syncService.stagedWorkReviews(owner)
-            if (pendingDiffs != diffs) selected = emptySet()
+            // A late refresh after submitting other works must not discard a new selection.
+            // Require a fresh review whenever the selected work or its local differences change.
+            if (selected.isNotEmpty() && pendingDiffs != diffs) {
+                val previous = pendingDiffs.associateBy { it.work.id }
+                val unchanged = diffs.filter { it == previous[it.work.id] }.map { it.work.id }.toSet()
+                selected = selected.filterTo(mutableSetOf()) { it.workId in unchanged }
+            }
             pendingDiffs = diffs
             stagedReviews = staged
         } catch (cancelled: CancellationException) {

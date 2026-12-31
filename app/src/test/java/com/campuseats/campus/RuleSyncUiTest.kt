@@ -19,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -288,7 +290,8 @@ class RuleSyncUiTest {
         }
         // Skip w3's cutoff diff -> local merchant still has 10:30!
         compose.onNodeWithTag("sync_diff_${w3.id}_${e3}_BOOKING_WINDOWS").performScrollTo().performClick()
-        compose.onNodeWithTag("sync_skip_selected").performScrollTo().performClick()
+        compose.onNodeWithTag("sync_diff_${w3.id}_${e3}_BOOKING_WINDOWS").assertIsOn()
+        compose.onNodeWithTag("sync_skip_selected").performScrollTo().assertIsEnabled().performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithTag("sync_diff_${w3.id}_${e3}_BOOKING_WINDOWS").fetchSemanticsNodes().isEmpty()
         }
