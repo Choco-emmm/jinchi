@@ -1,5 +1,6 @@
 package com.campuseats.storage
 
+import androidx.room.withTransaction
 import com.campuseats.core.Clock
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.storage.db.toDomain
@@ -11,6 +12,7 @@ import com.campuseats.takeout.TakeoutOrderRole
 import com.campuseats.takeout.TakeoutOrderStatus
 import com.campuseats.takeout.TakeoutOrderStateMachine
 import com.campuseats.takeout.TakeoutParsedSignal
+import com.campuseats.takeout.TakeoutSignalKind
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.UUID
@@ -50,36 +52,26 @@ class TakeoutOrderRepository(
         signal: TakeoutParsedSignal,
         aiAssisted: Boolean = false,
         platform: ChannelPlatform = signal.platform,
-    ): TakeoutApplyResult {
+    ): TakeoutApplyResult = database.withTransaction {
+        // 接单与焦点回执可能同时抵达，匹配和写入共用一个事务。
         val now = clock.nowEpochMillis()
-        return when (val match = resolveMatch(signal, platform, now)) {
+        val current = when (val match = resolveMatch(signal, platform, now)) {
             is MatchOutcome.Ambiguous ->
-                TakeoutApplyResult.AmbiguousMatch(match.manual.id, match.manual)
+                return@withTransaction TakeoutApplyResult.AmbiguousMatch(match.manual.id, match.manual)
             MatchOutcome.MultipleActive ->
-                TakeoutApplyResult.NoChange("同店存在多笔无单号进行中订单，保守不自动改写")
-            is MatchOutcome.Found -> {
-                val result = TakeoutOrderStateMachine.apply(
-                    current = match.order,
-                    signal = signal,
-                    nowEpochMillis = now,
-                    idGenerator = { UUID.randomUUID().toString() },
-                )
-                val effective = applyAiAssisted(result, aiAssisted)
-                persist(effective)
-                effective
-            }
-            MatchOutcome.None -> {
-                val result = TakeoutOrderStateMachine.apply(
-                    current = null,
-                    signal = signal,
-                    nowEpochMillis = now,
-                    idGenerator = { UUID.randomUUID().toString() },
-                )
-                val effective = applyAiAssisted(result, aiAssisted)
-                persist(effective)
-                effective
-            }
+                return@withTransaction TakeoutApplyResult.NoChange("多笔外卖待办无法唯一匹配，保留原记录")
+            is MatchOutcome.Found -> match.order
+            MatchOutcome.None -> null
         }
+        val result = TakeoutOrderStateMachine.apply(
+            current = current,
+            signal = signal,
+            nowEpochMillis = now,
+            idGenerator = { UUID.randomUUID().toString() },
+        )
+        val effective = applyAiAssisted(result, aiAssisted)
+        persist(effective)
+        effective
     }
 
     /** 用户手动登记一笔外卖；同平台可靠订单标识命中既有进行中订单时更新同一笔。 */
@@ -264,63 +256,53 @@ private suspend fun markOther(orderId: String, role: TakeoutOrderRole): TakeoutO
         platform: ChannelPlatform,
         now: Long,
     ): MatchOutcome {
-        // 有可靠订单号时优先按「平台 + 订单号」匹配（含终态，供守卫拦截迟到消息）；
-        // 若未命中且同平台同店恰好只有一笔尚未补齐订单号的非人工进行中待办（如先收到骑手取货通知、
-        // 后收到带 orderId 的超级岛焦点通知），则合并回填订单号，避免同一单建出两张卡片。
-        signal.platformOrderId?.let { orderId ->
+        val orderId = signal.platformOrderId
+        if (orderId != null) {
+            // 包含终态，让状态机拦截迟到消息。
             dao.getByPlatformOrderId(platform.name, orderId)?.let {
                 return MatchOutcome.Found(it.toDomain())
             }
-            signal.merchantName?.let { name ->
-                val withoutOrderId = dao.getActiveByMerchant(name).map { it.toDomain() }
-                    .filter { it.platform == platform && !it.manual && it.platformOrderId == null }
-                if (withoutOrderId.size == 1) {
-                    return MatchOutcome.Found(withoutOrderId.single())
-                }
-            }
-            if (signal.kind != com.campuseats.takeout.TakeoutSignalKind.ORDER_ACCEPTED) {
-                val anonymous = recentActiveNonManual(platform, now)
-                    .filter { it.platformOrderId == null && it.merchantName == null }
-                if (anonymous.size == 1) {
-                    return MatchOutcome.Found(anonymous.single())
-                }
-            }
-            return MatchOutcome.None
         }
-        // 缺订单号时按 ADR-0030 防串单：
-        // - 命中 90 分钟内人工单 → 返回歧义，不覆盖人工记录；
-        // - 新的「商家已接单」不再静默并入既有非人工单，直接独立建新单防同店双单串单；
-        // - 其余进展/到达/取消信号仅在同店同平台非人工进行中单唯一时更新，多单保守不改写。
-        signal.merchantName?.let { name ->
-            val active = dao.getActiveByMerchant(name).map { it.toDomain() }
+        val accepted = signal.kind == TakeoutSignalKind.ORDER_ACCEPTED
+        val name = signal.merchantName
+        if (name != null) {
+            val sameStore = dao.getActiveByMerchant(name).map { it.toDomain() }
                 .filter { it.platform == platform }
-            val manual = active.firstOrNull { it.manual }
-            if (manual != null && withinWindow(manual, now)) {
-                return MatchOutcome.Ambiguous(manual)
+            sameStore.firstOrNull {
+                it.manual && (orderId == null || it.platformOrderId == null) && withinWindow(it, now)
+            }?.let { return MatchOutcome.Ambiguous(it) }
+            // 同店无单号的新接单仍独立建单，避免把真正的第二单吞掉。
+            if (orderId == null && accepted && sameStore.any { !it.manual }) return MatchOutcome.None
+            val matches = sameStore.filter {
+                !it.manual && (orderId == null || it.platformOrderId == null)
             }
-            if (signal.kind == com.campuseats.takeout.TakeoutSignalKind.ORDER_ACCEPTED) {
+            if (matches.size > 1) return MatchOutcome.MultipleActive
+            matches.singleOrNull()?.let { return MatchOutcome.Found(it) }
+        }
+
+        // 匿名接单只在同平台近期非人工单唯一时补齐身份，不能先筛出匿名单再判唯一。
+        val recent = recentActiveNonManual(platform, now)
+        if (accepted && (name != null || orderId != null)) {
+            if (recent.none { it.merchantName == null && it.platformOrderId == null }) {
                 return MatchOutcome.None
             }
-            val nonManual = active.filterNot { it.manual }
-            return when (nonManual.size) {
-                1 -> MatchOutcome.Found(nonManual.single())
-                0 -> {
-                    val anonymous = recentActiveNonManual(platform, now)
-                        .filter { it.platformOrderId == null && it.merchantName == null }
-                    if (anonymous.size == 1) MatchOutcome.Found(anonymous.single()) else MatchOutcome.None
-                }
-                else -> MatchOutcome.MultipleActive
-            }
+            return if (recent.size == 1) MatchOutcome.Found(recent.single()) else MatchOutcome.MultipleActive
         }
-        if (signal.kind != com.campuseats.takeout.TakeoutSignalKind.ORDER_ACCEPTED) {
-            val active = recentActiveNonManual(platform, now)
-            return when (active.size) {
-                1 -> MatchOutcome.Found(active.single())
-                0 -> MatchOutcome.None
-                else -> MatchOutcome.MultipleActive
-            }
+
+        // 遗留匿名卡与有店名的卡共存时，不凭店名是否为空猜测归属。
+        // 送达首次给出订单号时可以排除已有其他订单号的记录，但不能覆盖它们。
+        val delivery = signal.kind == TakeoutSignalKind.DELIVERED_NOTICE ||
+            signal.kind == TakeoutSignalKind.DROPPED_AT_PICKUP
+        val candidates = when {
+            name == null && orderId == null -> recent
+            name == null && delivery -> recent.filter { it.platformOrderId == null }
+            else -> recent.filter { it.merchantName == null && it.platformOrderId == null }
         }
-        return MatchOutcome.None
+        return when (candidates.size) {
+            1 -> MatchOutcome.Found(candidates.single())
+            0 -> MatchOutcome.None
+            else -> MatchOutcome.MultipleActive
+        }
     }
 
     private fun withinWindow(order: TakeoutOrder, now: Long): Boolean {

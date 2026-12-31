@@ -109,6 +109,121 @@ class TakeoutOrderRepositoryTest {
     }
 
     @Test
+    fun `anonymous accepted receipt joins the unique active order instead of creating a duplicate`() = runTest {
+        val first = repository.applySignal(accepted(orderId = null, merchant = "俞小茶"))
+        assertThat(first).isInstanceOf(TakeoutApplyResult.Created::class.java)
+        val second = repository.applySignal(accepted(orderId = null, merchant = null))
+
+        assertThat(second).isInstanceOf(TakeoutApplyResult.Updated::class.java)
+        val order = repository.getAll().single()
+        assertThat(order.merchantName).isEqualTo("俞小茶")
+        assertThat(order.status).isEqualTo(TakeoutOrderStatus.PENDING_DELIVERY)
+    }
+
+    @Test
+    fun `named accepted receipt backfills the unique anonymous active order instead of creating a duplicate`() = runTest {
+        val first = repository.applySignal(accepted(orderId = null, merchant = null))
+        assertThat(first).isInstanceOf(TakeoutApplyResult.Created::class.java)
+        val second = repository.applySignal(accepted(orderId = null, merchant = "俞小茶"))
+
+        assertThat(second).isInstanceOf(TakeoutApplyResult.Updated::class.java)
+        val order = repository.getAll().single()
+        assertThat(order.merchantName).isEqualTo("俞小茶")
+        val delivered = repository.applySignal(
+            TakeoutParsedSignal(TakeoutSignalKind.DELIVERED_NOTICE, null, "俞小茶", "南门取餐点"),
+        )
+        assertThat(delivered).isInstanceOf(TakeoutApplyResult.Updated::class.java)
+        assertThat(repository.getAll().single().status).isEqualTo(TakeoutOrderStatus.AWAITING_PICKUP)
+    }
+
+    @Test
+    fun `anonymous accepted receipt never creates a third card when multiple active orders exist`() = runTest {
+        repository.applySignal(accepted(orderId = "11111111", merchant = "俞小茶"))
+        repository.applySignal(accepted(orderId = null, merchant = "东门轻食"))
+        val anonymous = repository.applySignal(accepted(orderId = null, merchant = null))
+
+        assertThat(anonymous).isInstanceOf(TakeoutApplyResult.NoChange::class.java)
+        assertThat(repository.getAll()).hasSize(2)
+    }
+
+    @Test
+    fun `named accepted receipt with new id fills anonymous order and preserves user fields`() = runTest {
+        val first = (repository.applySignal(accepted(null, null)) as TakeoutApplyResult.Created).order
+        val linked = first.copy(items = listOf(TakeoutOrderItem("意面", 1)), mealSlot = MealSlot.LUNCH)
+        repository.upsertAll(listOf(linked))
+        clock.advanceByMillis(60_000L)
+
+        val result = repository.applySignal(accepted())
+        assertThat(result).isInstanceOf(TakeoutApplyResult.Updated::class.java)
+        assertThat(repository.getAll().single()).isEqualTo(
+            linked.copy(platformOrderId = "12345678", merchantName = "东门轻食", updatedAtEpochMillis = clock.nowEpochMillis()),
+        )
+    }
+
+    @Test
+    fun `new accepted identity does not claim the only anonymous card among several orders`() = runTest {
+        val first = (repository.applySignal(accepted(null, null)) as TakeoutApplyResult.Created).order
+        repository.upsertAll(listOf(first.copy(id = "other", merchantName = "另一家")))
+        val before = repository.getAll()
+
+        for (orderId in listOf(null, "12345678")) {
+            val result = repository.applySignal(accepted(orderId))
+            assertThat(result).isInstanceOf(TakeoutApplyResult.NoChange::class.java)
+        }
+        assertThat(repository.getAll()).containsExactlyElementsIn(before)
+    }
+
+    @Test
+    fun `legacy generic delivery with first id updates only compatible named card`() = runTest {
+        val first = (repository.applySignal(accepted(null)) as TakeoutApplyResult.Created).order
+        val other = first.copy(id = "other", merchantName = null, platformOrderId = "87654321")
+        repository.upsertAll(listOf(other))
+
+        repository.applySignal(TakeoutParsedSignal(TakeoutSignalKind.DELIVERED_NOTICE, "12345678", null))
+
+        val delivered = repository.getById(first.id)!!
+        assertThat(delivered.status).isEqualTo(TakeoutOrderStatus.AWAITING_PICKUP)
+        assertThat(delivered.platformOrderId).isEqualTo("12345678")
+        assertThat(repository.getById(other.id)).isEqualTo(other)
+    }
+
+    @Test
+    fun `legacy pair waits for identifying evidence and never removes anonymous record`() = runTest {
+        val first = (repository.applySignal(accepted(null)) as TakeoutApplyResult.Created).order
+        val anonymous = first.copy(id = "legacy", merchantName = null)
+        repository.upsertAll(listOf(anonymous))
+        for (orderId in listOf(null, "12345678")) {
+            val result = repository.applySignal(TakeoutParsedSignal(TakeoutSignalKind.DELIVERED_NOTICE, orderId, null))
+            assertThat(result).isInstanceOf(TakeoutApplyResult.NoChange::class.java)
+        }
+        assertThat(repository.getAll()).containsExactly(first, anonymous)
+
+        repository.applySignal(TakeoutParsedSignal(TakeoutSignalKind.DELIVERED_NOTICE, "12345678", first.merchantName))
+        assertThat(repository.getById(first.id)?.status).isEqualTo(TakeoutOrderStatus.AWAITING_PICKUP)
+        assertThat(repository.getById(anonymous.id)).isEqualTo(anonymous)
+    }
+
+    @Test
+    fun `new id cannot claim a stale anonymous order or a different platform`() = runTest {
+        val first = (repository.applySignal(accepted(null, null)) as TakeoutApplyResult.Created).order
+        repository.applySignal(acceptedTaobao())
+        clock.advanceByMillis(91 * 60_000L)
+        repository.applySignal(accepted())
+        assertThat(repository.getAll()).hasSize(3)
+        assertThat(repository.getById(first.id)).isEqualTo(first)
+    }
+
+    @Test
+    fun `first reliable id waits for same store manual confirmation before touching anonymous card`() = runTest {
+        repository.applySignal(accepted(null, null))
+        repository.createManual(ChannelPlatform.MEITUAN, null, "东门轻食", emptyList(), null, null)
+        val before = repository.getAll()
+
+        assertThat(repository.applySignal(accepted())).isInstanceOf(TakeoutApplyResult.AmbiguousMatch::class.java)
+        assertThat(repository.getAll()).containsExactlyElementsIn(before)
+    }
+
+    @Test
     fun `missing order id updates unique active order on delivered notice`() = runTest {
         repository.applySignal(accepted(orderId = null, merchant = "东门轻食"))
         val delivered = repository.applySignal(
