@@ -570,6 +570,7 @@
     card.dataset.workId = work.id;
     const body = make('div', 'card-body');
     const merchants = Array.isArray(content.merchants) ? content.merchants : [];
+    const recommendations = Array.isArray(content.recommendations) ? content.recommendations : [];
     const entryIds = Array.isArray(work.entryIds) ? work.entryIds : [];
     const contactCount = merchants.reduce((total, merchant) => total + (Array.isArray(merchant.contacts) ? merchant.contacts.length : 0), 0);
 
@@ -577,6 +578,7 @@
     const badge = make('span', 'status ' + work.status, subtitle);
     const summary = [
       merchants.length + ' 家商家',
+      recommendations.length + ' 条推荐',
       contactCount + ' 条联系方式',
       work.authorBanned ? '作者已封禁' : '作者未封禁',
       formatTime(work.updated),
@@ -655,6 +657,19 @@
       } else {
         box.appendChild(row('联系方式', '无'));
       }
+      body.appendChild(box);
+    });
+
+    recommendations.forEach((recommendation, index) => {
+      const box = make('div', 'merchant');
+      box.appendChild(make('h3', '', '推荐 ' + (index + 1) + '：' + (recommendation.name || '未命名推荐')));
+      box.appendChild(row('类型', recommendation.kind === 'PLACE' ? '场所 / 商家' : '单品'));
+      box.appendChild(row('来源商家', recommendation.merchantName || '无'));
+      box.appendChild(row('场所', recommendation.placeName || '无'));
+      box.appendChild(row('价格', recommendation.priceText || '无'));
+      box.appendChild(row('供给形态', SUPPLY_LABELS[recommendation.supplyMode] || recommendation.supplyMode || '无'));
+      box.appendChild(row('团购信息', recommendation.groupBuyInfo || '无'));
+      box.appendChild(row('推荐理由', recommendation.reason || '无'));
       body.appendChild(box);
     });
 

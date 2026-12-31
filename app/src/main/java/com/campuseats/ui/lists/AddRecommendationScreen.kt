@@ -84,12 +84,13 @@ fun AddRecommendationScreen(
     modifier: Modifier = Modifier,
     favorites: List<FavoriteMenuItem> = emptyList(),
     records: List<MealRecord> = emptyList(),
+    groupBuyInfoByMerchant: Map<String, String> = emptyMap(),
 ) {
     // 异步数据返回时只更新候选，保留用户的搜索词和已选项。
     var selections by remember(draft.id) { mutableStateOf(AddRecommendationState(draft)) }
     val state = selections.copy(
         existingDraft = draft, catalog = catalog, places = places, menuItems = menuItems,
-        favorites = favorites, records = records,
+        favorites = favorites, records = records, groupBuyInfoByMerchant = groupBuyInfoByMerchant,
     )
 
     var manualKind by remember { mutableStateOf(ListRecommendation.KIND_ITEM) }

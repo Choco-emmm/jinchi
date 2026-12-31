@@ -58,6 +58,24 @@ class ListRecommendationsTest {
     }
 
     @Test
+    fun normalize_keepsPublicSupplyModeAndGroupBuyInfoWithinLimit() {
+        val longInfo = "线上团购 · 正在接单 · 取餐点 东区门口".repeat(30)
+        val normalized = normalizeListRecommendations(
+            listOf(
+                ListRecommendation(
+                    id = "r-1", kind = ListRecommendation.KIND_ITEM, name = "贝果",
+                    merchantName = "面包房", supplyMode = "ONLINE_GROUP_BUY",
+                    groupBuyInfo = "  $longInfo  ",
+                )
+            )
+        ).single()
+        assertThat(normalized.supplyMode).isEqualTo("ONLINE_GROUP_BUY")
+        assertThat(normalized.groupBuyInfo).hasLength(240)
+        assertThat(normalized.publicCopy().groupBuyInfo).isEqualTo(normalized.groupBuyInfo)
+        assertThat(normalized.publicCopy().supplyMode).isEqualTo("ONLINE_GROUP_BUY")
+    }
+
+    @Test
     fun sourceImport_onlyResolvesSourceEntriesForItemOrPlace() {
         val item = ListRecommendation(
             id = "r-item", kind = ListRecommendation.KIND_ITEM, name = "泰式打抛饭", merchantName = "泰岛蛋",

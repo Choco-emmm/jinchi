@@ -271,17 +271,25 @@ def validate_dish(dish, prefix):
     _check_public_image(image, prefix + ".image")
 
 
+RECOMMENDATION_SUPPLY_MODES = {"", "CAMPUS_GROUP_MEAL", "ONLINE_BAKERY", "ONLINE_GROUP_BUY",
+                               "DELIVERY", "RETAIL_BRAND", "ON_SITE"}
+
+
 def validate_recommendation(item, prefix):
-    fields(item, "id kind name merchantName placeName priceText reason coverIllustration section", "", prefix)
+    fields(item, "id kind name merchantName placeName priceText reason coverIllustration section "
+                  "supplyMode groupBuyInfo", "", prefix)
     for key in ("id", "name"):
         value = item.get(key)
         check(isinstance(value, str) and 0 < len(value.strip()) <= 128, f"{prefix}.{key}", "invalid_text")
     check(item.get("kind", "ITEM") in ("ITEM", "PLACE"), prefix + ".kind", "unknown_recommendation_kind")
     for key, limit in (("merchantName", 120), ("placeName", 120), ("priceText", 32),
-                       ("reason", 500), ("coverIllustration", 64)):
+                       ("reason", 500), ("coverIllustration", 64), ("groupBuyInfo", 240)):
         value = item.get(key) or ""
         check(isinstance(value, str) and len(value) <= limit, f"{prefix}.{key}", "invalid_text")
+    check(isinstance(item.get("supplyMode") or "", str), prefix + ".supplyMode", "invalid_supply_mode")
+    check((item.get("supplyMode") or "") in RECOMMENDATION_SUPPLY_MODES, prefix + ".supplyMode", "invalid_supply_mode")
     text(item.get("reason", ""), f"{prefix}.reason")
+    text(item.get("groupBuyInfo", ""), f"{prefix}.groupBuyInfo")
 
 
 def validate_sections(content, merchants, recommendations):

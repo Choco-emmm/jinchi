@@ -100,6 +100,7 @@ data class AddRecommendationState(
     val favorites: List<FavoriteMenuItem> = emptyList(),
     val records: List<MealRecord> = emptyList(),
     val selectedFavoriteIds: Set<String> = emptySet(),
+    val groupBuyInfoByMerchant: Map<String, String> = emptyMap(),
 ) {
     private val existingPlaceIds: Set<String> by lazy {
         buildSet {
@@ -328,7 +329,8 @@ data class AddRecommendationState(
     /**
      * 将全部跨来源待选项合并进草稿副本，严格去重：
      * - 商家 / 场所写入 [CampusListDraft.merchants]（场所保留 `placeId`、`placeKind`、`parentCanteenId`）
-     * - 单品 / 手写条目写入 [CampusListDraft.recommendations]
+     * - 单品写入 [CampusListDraft.recommendations]，同时把已建档的所属商家补挂到 [CampusListDraft.merchants]
+     * - 手写条目写入 [CampusListDraft.recommendations]
      * - 手写条目默认不触发本机商家库写入，仅勾选了 `saveToLocalMerchantLibrary` 的条目会出现在返回值列表中
      */
     fun applyToDraft(draft: CampusListDraft = existingDraft): AddRecommendationResult {
@@ -363,10 +365,15 @@ data class AddRecommendationState(
                 }
             }
 
-        // 3. 现有单品
+        // 3. 现有单品：推荐记入 recommendations，所属商家补挂到 merchants（线上团购等也属于商家）。
+        val choicesById = catalog?.choices.orEmpty().associateBy { it.id }
         menuItems
             .filter { it.id in selectedMenuItemIds }
             .forEach { item ->
+                val merchantChoice = choicesById[item.merchantId]
+                if (merchantChoice != null && item.merchantId !in nextMerchants) {
+                    nextMerchants[item.merchantId] = merchantChoice.merchant
+                }
                 val recId = "$MENU_ITEM_REC_ID_PREFIX${item.id}"
                 if (recId !in existingRecIds && item.id !in existingRecMenuIds) {
                     nextRecs += ListRecommendation(
@@ -379,6 +386,9 @@ data class AddRecommendationState(
                         reason = "",
                         sourceMenuItemId = item.id,
                         sourcePlaceId = item.placeId,
+                        sourceMerchantId = item.merchantId,
+                        supplyMode = merchantChoice?.merchant?.supplyMode?.takeIf { it.isNotBlank() },
+                        groupBuyInfo = groupBuyInfoByMerchant[item.merchantId].orEmpty(),
                     )
                     existingRecIds += recId
                     existingRecMenuIds += item.id
@@ -409,7 +419,12 @@ data class AddRecommendationState(
         // 仅独立的公开快照走此分支。本机收藏已合入相应的商家、场所、单品集合。
         if (selectedFavoriteIds.isNotEmpty()) {
             favorites.forEach { favorite ->
-                val rec = favorite.privateListRecommendation()
+                val rec = favorite.privateListRecommendation().let { base ->
+                    if (base.groupBuyInfo.isNotBlank()) base
+                    else base.copy(
+                        groupBuyInfo = base.sourceMerchantId?.let(groupBuyInfoByMerchant::get).orEmpty(),
+                    )
+                }
                 if (rec.id in selectedFavoriteIds && !draft.containsFavorite(favorite) && existingRecIds.add(rec.id)) {
                     nextRecs += rec
                     addedCount++

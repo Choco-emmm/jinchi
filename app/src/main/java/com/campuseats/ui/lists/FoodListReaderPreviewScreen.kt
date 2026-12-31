@@ -80,6 +80,7 @@ data class ReaderPreviewRecommendation(
     val subtitle: String,
     val priceText: String,
     val reason: String,
+    val groupBuyInfo: String = "",
     val savedKind: SavedEntryKind = SavedEntryKind.ITEM,
 )
 
@@ -243,6 +244,7 @@ private fun ListRecommendation.toReaderPreview(): ReaderPreviewRecommendation {
         subtitle = subtitle,
         priceText = priceText.trim(),
         reason = reason.trim(),
+        groupBuyInfo = groupBuyInfo.trim(),
     )
 }
 
@@ -535,6 +537,15 @@ private fun ReaderPreviewRecommendationCard(rec: ReaderPreviewRecommendation) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (rec.groupBuyInfo.isNotBlank()) {
+                Text(
+                    text = rec.groupBuyInfo,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("food_list_reader_preview_rec_group_${rec.id}"),
+                )
+            }
             if (rec.reason.isNotBlank()) {
                 Text(
                     text = rec.reason,

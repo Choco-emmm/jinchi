@@ -153,6 +153,10 @@ internal fun CampusListsHost(
     var showDraftBackupDialog by remember { mutableStateOf(false) }
     var mySavedWorks by remember { mutableStateOf(emptyList<SavedPublicWork>()) }
     var myFavorites by remember { mutableStateOf(emptyList<FavoriteMenuItem>()) }
+    var savedEntryFavorites by remember {
+        mutableStateOf(emptyList<com.campuseats.campus.SavedEntryFavorite>())
+    }
+    var favoriteGroupInfo by remember { mutableStateOf(emptyMap<String, String>()) }
     var myImportedCount by remember { mutableIntStateOf(0) }
     var myPendingCount by remember { mutableIntStateOf(0) }
     var pendingShareCodeCount by remember { mutableIntStateOf(0) }
@@ -288,8 +292,25 @@ internal fun CampusListsHost(
                 loaded to target
             }.onSuccess { (loaded, target) ->
                 val merchantModes = loaded.choices.associate { it.id to it.merchant.supplyMode }
-                val enriched = com.campuseats.campus.backfillLocalMerchantSupplyModes(target, merchantModes)
-                if (enriched !== target) {
+                val withAuthor = if (target.author.isBlank() && !author?.nickname.isNullOrBlank()) {
+                    target.copy(author = author!!.nickname)
+                } else target
+                val groupInfo = runCatching {
+                    com.campuseats.campus.groupBuyInfoByMerchant(
+                        container.groupBuyRepository.getAllActivities(),
+                        container.clock.nowEpochMillis(),
+                        container.clock.zoneId(),
+                    )
+                }.getOrDefault(emptyMap())
+                val localMenuItems = runCatching { container.menuItemRepository.allMenuItems() }
+                    .getOrDefault(editorMenuItems)
+                val enriched = com.campuseats.campus.linkLocalMerchants(
+                    com.campuseats.campus.backfillLocalMerchantSupplyModes(withAuthor, merchantModes),
+                    loaded,
+                    localMenuItems,
+                    groupInfo,
+                )
+                if (enriched != target) {
                     runCatching { store.save(enriched) }
                     drafts = store.list()
                     draftRefresh++
@@ -341,10 +362,20 @@ internal fun CampusListsHost(
     }
 
     val favoriteRevision by container.menuItemFavoriteStore.updates.collectAsState()
-    LaunchedEffect(section, favoriteRevision) {
+    val savedEntryRevision by container.savedEntryFavoriteStore.changes.collectAsState()
+    LaunchedEffect(section, favoriteRevision, savedEntryRevision, allMerchants.size) {
         if (section == Section.CREATOR) {
             runCatchingUnlessCancelled { container.menuItemFavoriteStore.list() }
                 .onSuccess { myFavorites = it }
+            runCatchingUnlessCancelled { container.savedEntryFavoriteStore.list() }
+                .onSuccess { savedEntryFavorites = it }
+            runCatchingUnlessCancelled {
+                com.campuseats.campus.groupBuyInfoByMerchant(
+                    container.groupBuyRepository.getAllActivities(),
+                    container.clock.nowEpochMillis(),
+                    container.clock.zoneId(),
+                )
+            }.onSuccess { favoriteGroupInfo = it }
         }
     }
 
@@ -1053,6 +1084,45 @@ internal fun CampusListsHost(
                                 syncRefresh++
                             }
                     }
+                    val localSavedFavorites = remember(
+                        savedEntryFavorites, allMerchants, favoriteGroupInfo, myFavorites,
+                    ) {
+                        val existing = myFavorites.mapTo(mutableSetOf()) { it.workId to it.recommendationId }
+                        savedEntryFavorites
+                            .filter { it.key.sourceId == "local" }
+                            .mapNotNull { favorite ->
+                                val item = when (favorite.key.kind) {
+                                    com.campuseats.campus.SavedEntryKind.MERCHANT -> {
+                                        val profile = allMerchants.firstOrNull {
+                                            it.merchant.id == favorite.key.entryId
+                                        }
+                                        localFavorite(
+                                            "merchant", favorite.key.entryId, favorite.name,
+                                            merchant = favorite.name,
+                                            supplyMode = profile?.merchant?.supplyMode?.code.orEmpty(),
+                                            groupBuyInfo = favoriteGroupInfo[favorite.key.entryId].orEmpty(),
+                                        )
+                                    }
+                                    com.campuseats.campus.SavedEntryKind.PLACE,
+                                    com.campuseats.campus.SavedEntryKind.STALL -> localFavorite(
+                                        "place", favorite.key.entryId, favorite.name,
+                                        place = favorite.sourceName,
+                                    )
+                                    com.campuseats.campus.SavedEntryKind.ITEM -> localFavorite(
+                                        "item", favorite.key.entryId, favorite.name,
+                                    )
+                                }
+                                item.takeUnless { (it.workId to it.recommendationId) in existing }
+                            }
+                    }
+                    val allFavorites = remember(myFavorites, localSavedFavorites, favoriteGroupInfo) {
+                        myFavorites.map { favorite ->
+                            if (favorite.groupBuyInfo.isNotBlank() || favorite.workId != "local:merchant") favorite
+                            else favorite.copy(
+                                groupBuyInfo = favoriteGroupInfo[favorite.recommendationId].orEmpty(),
+                            )
+                        } + localSavedFavorites
+                    }
                     val mergedItems = remember(mine, activeWorks, author?.id, catalogWorks) {
                         mergeMyFoodLists(
                             drafts = mine,
@@ -1122,13 +1192,13 @@ internal fun CampusListsHost(
                             onBack
                         },
                         savedWorks = mySavedWorks,
-                        favoritePlaces = myFavorites.count { it.kind != ListRecommendation.KIND_ITEM },
-                        favoriteItems = myFavorites.count { it.kind == ListRecommendation.KIND_ITEM },
+                        favoritePlaces = allFavorites.count { it.kind != ListRecommendation.KIND_ITEM },
+                        favoriteItems = allFavorites.count { it.kind == ListRecommendation.KIND_ITEM },
                         importedCount = myImportedCount,
                         pendingCount = myPendingCount,
                         favoritesContent = {
                             var dishesOnly by rememberSaveable { mutableStateOf<Boolean?>(null) }
-                            val shown = myFavorites.filter { star ->
+                            val shown = allFavorites.filter { star ->
                                 val isDish = star.kind == ListRecommendation.KIND_ITEM
                                 (dishesOnly == null || dishesOnly == isDish) &&
                                     star.name.contains(myListsSearchQuery.trim(), ignoreCase = true)
@@ -1141,8 +1211,27 @@ internal fun CampusListsHost(
                                     }
                                 }
                             }
-                            if (shown.isEmpty()) Text(if (myFavorites.isEmpty()) "还没有收藏的商家或单品" else "暂无匹配的收藏")
+                            if (shown.isEmpty()) Text(if (allFavorites.isEmpty()) "还没有收藏的商家或单品" else "暂无匹配的收藏")
                             SavedItemsRows(container, author?.id, shown, onMessage) { draftRefresh++ }
+                        },
+                        onDeleteDraft = { draft ->
+                            if (!busy) {
+                                busy = true
+                                scope.launch {
+                                    runCatchingUnlessCancelled {
+                                        store.delete(draft.id)
+                                        store.list()
+                                    }.onSuccess { refreshed ->
+                                        drafts = refreshed
+                                        draftRefresh++
+                                        syncRefresh++
+                                        onMessage("已删除草稿「${draft.name.trim().ifEmpty { "未命名食单" }}」")
+                                    }.onFailure {
+                                        onMessage("删除草稿失败，请重试")
+                                    }
+                                    busy = false
+                                }
+                            }
                         },
                         onRemoveSavedWork = { id ->
                             scope.launch {

@@ -47,6 +47,7 @@ internal fun localFavorite(
     merchant: String = "",
     place: String = "",
     supplyMode: String = "",
+    groupBuyInfo: String = "",
 ) = FavoriteMenuItem(
     "local:$source", when (source) {
         "item" -> "我的单品"
@@ -55,6 +56,7 @@ internal fun localFavorite(
     }, id, if (source == "item") ListRecommendation.KIND_ITEM else ListRecommendation.KIND_PLACE,
     name, merchantName = merchant, placeName = place,
     supplyMode = supplyMode.takeIf { source == "merchant" }.orEmpty(),
+    groupBuyInfo = groupBuyInfo.trim().take(ListRecommendation.MAX_GROUP_BUY_INFO),
 )
 
 private object FavoriteNoticePosition : PopupPositionProvider {
@@ -160,7 +162,15 @@ internal fun SavedItemsRows(
             TextButton(
                 onClick = {
                     scope.launch {
-                        if (!container.menuItemFavoriteStore.remove(item.workId, item.recommendationId)) onMessage("移出失败，请重试")
+                        val removed = container.menuItemFavoriteStore.remove(item.workId, item.recommendationId)
+                        val localKey = when {
+                            item.workId == "local:merchant" -> localMerchantKey(item.recommendationId)
+                            item.workId == "local:place" -> SavedEntryKey(SavedEntryKind.PLACE, "local", item.recommendationId)
+                            item.workId == "local:item" -> SavedEntryKey(SavedEntryKind.ITEM, "local", item.recommendationId)
+                            else -> null
+                        }
+                        if (localKey != null) container.savedEntryFavoriteStore.remove(localKey)
+                        if (!removed && localKey == null) onMessage("移出失败，请重试")
                     }
                 },
                 modifier = Modifier.testTag("remove_favorite_${item.key}"),
@@ -199,10 +209,29 @@ internal fun FavoriteTargets(
             try {
                 check(container.authorAccount.author.value?.id == owner)
                 val now = container.clock.nowEpochMillis()
+                val metadata = runCatching {
+                    container.backupService.rulePackCatalog() to container.menuItemRepository.allMenuItems()
+                }.getOrNull()
+                val groupInfo = runCatching {
+                    groupBuyInfoByMerchant(
+                        container.groupBuyRepository.getAllActivities(), now, container.clock.zoneId(),
+                    )
+                }.getOrDefault(emptyMap())
+                fun merchantFor(favorite: FavoriteMenuItem): LinkedLocalMerchant? = metadata
+                    ?.let { (catalog, menuItems) -> favorite.resolveLinkedMerchant(menuItems, catalog) }
+                fun snapshotFor(favorite: FavoriteMenuItem): ListRecommendation {
+                    val base = favorite.privateListRecommendation()
+                    val link = merchantFor(favorite)
+                    val mode = base.supplyMode?.takeIf { it.isNotBlank() }
+                        ?: link?.merchant?.supplyMode?.takeIf { it.isNotBlank() }
+                    val info = base.groupBuyInfo.ifBlank { link?.id?.let(groupInfo::get).orEmpty() }
+                        .trim().take(ListRecommendation.MAX_GROUP_BUY_INFO)
+                    return base.copy(supplyMode = mode, groupBuyInfo = info)
+                }
                 val target = if (id == null) store.createPrivate(name, now, owner)
                     else store.list().first { it.id == id && (it.owner == null || it.owner == owner) }
                 if (initialReason != null) {
-                    val snapshot = item.privateListRecommendation()
+                    val snapshot = snapshotFor(item)
                     val existing = target.recommendations.firstOrNull { it.id == snapshot.id }
                     val updated = (existing ?: snapshot).copy(reason = reason.trim())
                     if (existing == null) {
@@ -212,9 +241,18 @@ internal fun FavoriteTargets(
                             if (it.id == updated.id) updated else it
                         }, updatedAtEpochMillis = now))
                     }
+                    merchantFor(item)?.let { link ->
+                        store.addLocalMerchant(target.id, link.id, link.merchant, now)
+                    }
                     onMessage("已写入食单草稿")
                 } else {
-                    val count = selection.count { store.addFavoriteToDraft(it, target.id, name, owner, now) }
+                    val count = selection.count {
+                        store.addFavoriteToDraft(
+                            it, target.id, name, owner, now,
+                            recommendation = snapshotFor(it),
+                            linkedMerchant = merchantFor(it),
+                        )
+                    }
                     onMessage(if (count > 0) "已加入食单" else "已在食单中")
                 }
                 onLibraryChanged()

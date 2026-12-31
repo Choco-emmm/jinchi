@@ -43,6 +43,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -142,11 +144,14 @@ fun MyFoodListsScreen(
     pendingCount: Int = 0,
     favoritesContent: (@Composable () -> Unit)? = null,
     workActions: (@Composable (AuthorWork) -> Unit)? = null,
+    onDeleteDraft: ((CampusListDraft) -> Unit)? = null,
 ) {
     var searchOpen by remember { mutableStateOf(searchQuery.isNotEmpty()) }
     val searchFocus = remember { FocusRequester() }
     var quickCreateOpen by remember { mutableStateOf(false) }
     var moreMenuOpen by remember { mutableStateOf(false) }
+    var draftFolderOpen by remember { mutableStateOf(false) }
+    var pendingDeleteDraft by remember { mutableStateOf<CampusListDraft?>(null) }
     var showFavorites by remember { mutableStateOf(false) }
     var tabSaved by remember { mutableStateOf(false) }
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.4f
@@ -157,6 +162,9 @@ fun MyFoodListsScreen(
     val filteredItems = remember(items, searchQuery) {
         filterMyFoodLists(items, searchQuery)
     }
+    val draftOnlyItems = remember(items) { items.filter { it.work == null } }
+    val visiblePublishedItems = filteredItems.filter { it.work != null }
+    val visibleDraftItems = if (searchQuery.isBlank()) draftOnlyItems else filterMyFoodLists(draftOnlyItems, searchQuery)
     val filteredSaved = remember(savedWorks, searchQuery) {
         val q = searchQuery.trim()
         if (q.isEmpty()) savedWorks else savedWorks.filter {
@@ -225,6 +233,30 @@ fun MyFoodListsScreen(
                     contentDescription = if (searchOpen) "退出搜索" else "搜索食单",
                     tint = ink,
                 )
+            }
+            IconButton(
+                onClick = { draftFolderOpen = true },
+                enabled = !busy,
+                modifier = Modifier.size(38.dp).testTag("my_food_lists_drafts_button"),
+            ) {
+                Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.TopEnd) {
+                    Icon(Icons.Default.FolderOpen, contentDescription = "草稿箱", tint = ink, modifier = Modifier.align(Alignment.BottomStart).size(24.dp))
+                    if (draftOnlyItems.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .background(HomeYellow, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                                .testTag("my_food_lists_drafts_badge"),
+                        ) {
+                            Text(
+                                draftOnlyItems.size.coerceAtMost(99).toString(),
+                                color = HomeInk,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
             }
             IconButton(
                 onClick = { quickCreateOpen = true },
@@ -357,7 +389,7 @@ fun MyFoodListsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MyListsTab(
-                label = "我创建的 ${items.size}",
+                label = "我创建的 ${items.count { it.work != null }}",
                 selected = !tabSaved,
                 tag = "my_lists_tab_created",
                 ink = ink,
@@ -383,7 +415,7 @@ fun MyFoodListsScreen(
         }
 
         if (!tabSaved) {
-            if (items.isEmpty()) {
+            if (visiblePublishedItems.isEmpty() && visibleDraftItems.isEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -391,9 +423,13 @@ fun MyFoodListsScreen(
                         .padding(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("还没有本机食单草稿", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ink)
                     Text(
-                        "可以先新建一份，本机草稿无需登录即可继续编辑；保存草稿不会发布。",
+                        if (draftOnlyItems.isEmpty()) "还没有公开发布或在本机编辑的食单" else "还没有公开发布的食单",
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ink,
+                    )
+                    Text(
+                        if (draftOnlyItems.isEmpty()) "可以先新建一份，本机草稿无需登录即可继续编辑；保存草稿不会发布。"
+                        else "未发布的草稿已收纳到右上角草稿箱（${draftOnlyItems.size} 份）。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = muted,
                     )
@@ -404,13 +440,24 @@ fun MyFoodListsScreen(
                         modifier = Modifier.testTag("my_food_lists_empty_cta"),
                     ) { Text("新建食单", fontWeight = FontWeight.Bold) }
                 }
-            } else if (filteredItems.isEmpty()) {
-                Column(modifier = Modifier.fillMaxWidth().testTag("my_food_lists_no_match")) {
-                    Text("没有找到匹配「${searchQuery.trim()}」的食单", color = ink)
-                    TextButton(onClick = { onSearchQueryChange("") }) { Text("清空搜索") }
+            } else if (visiblePublishedItems.isEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().testTag("my_food_lists_no_published"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("还没有公开发布的食单", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ink)
+                    Text(
+                        "未发布的草稿已收纳到右上角草稿箱（${draftOnlyItems.size} 份）。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = muted,
+                    )
+                    TextButton(
+                        onClick = { draftFolderOpen = true },
+                        modifier = Modifier.testTag("my_food_lists_open_drafts"),
+                    ) { Text("打开草稿箱") }
                 }
             } else {
-                filteredItems.chunked(2).forEach { rowItems ->
+                visiblePublishedItems.chunked(2).forEach { rowItems ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -470,7 +517,99 @@ fun MyFoodListsScreen(
             footerContent()
         }
     }
+
+    if (draftFolderOpen) {
+        AlertDialog(
+            onDismissRequest = { draftFolderOpen = false },
+            title = { Text("草稿箱（${draftOnlyItems.size}）") },
+            text = {
+                if (visibleDraftItems.isEmpty()) {
+                    Text(
+                        if (draftOnlyItems.isEmpty()) "还没有草稿。新建或编辑但未发布的食单会收纳在这里。"
+                        else "草稿箱里没有匹配当前搜索的食单。",
+                        color = muted,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier.height(360.dp).verticalScroll(rememberScrollState())
+                            .testTag("my_food_lists_drafts_list"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        visibleDraftItems.forEach { item ->
+                            val draft = item.draft
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = cream,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, line),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable(enabled = !busy) {
+                                                draftFolderOpen = false
+                                                onOpenItem(item)
+                                            }
+                                            .testTag("my_food_list_draft_item_${item.key}"),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(item.title, fontWeight = FontWeight.Bold, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(item.subtitle, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        item.statusNote?.takeIf { it.isNotBlank() }?.let {
+                                            Text(it, style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                    if (draft != null && onDeleteDraft != null) {
+                                        IconButton(
+                                            onClick = { pendingDeleteDraft = draft },
+                                            enabled = !busy,
+                                            modifier = Modifier.size(40.dp).testTag("my_food_list_draft_delete_${item.key}"),
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Delete,
+                                                contentDescription = "删除草稿${item.title}",
+                                                tint = muted,
+                                                modifier = Modifier.size(19.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { draftFolderOpen = false }) { Text("关闭") }
+            },
+        )
+    }
+    pendingDeleteDraft?.let { draft ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteDraft = null },
+            title = { Text("删除草稿？") },
+            text = { Text("「${draft.name.trim().ifEmpty { "未命名食单" }}」删除后无法恢复，也不会影响已经公开发布的作品。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteDraft = null
+                        onDeleteDraft?.invoke(draft)
+                    },
+                    modifier = Modifier.testTag("my_food_list_draft_delete_confirm"),
+                ) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteDraft = null }) { Text("取消") }
+            },
+        )
+    }
 }
+
 @Composable
 private fun MyListsTab(
     label: String,

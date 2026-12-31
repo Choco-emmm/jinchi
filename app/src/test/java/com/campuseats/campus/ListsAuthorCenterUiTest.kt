@@ -155,7 +155,7 @@ class ListsAuthorCenterUiTest {
 
         // 无创作经历：只留统一的新建食单入口。
         compose.onNodeWithText("新建食单").assertIsDisplayed()
-        compose.waitForText("还没有本机食单草稿").assertIsDisplayed()
+        compose.waitForText("还没有公开发布或在本机编辑的食单").assertIsDisplayed()
 
         // 没有未读依据：不展示反馈/作品数字角标。
         compose.onNodeWithTag("profile_entry_badge").assertDoesNotExist()
@@ -170,7 +170,9 @@ class ListsAuthorCenterUiTest {
         mountApp()
         compose.waitForTag("profile_creator").performScrollTo().performClick()
 
-        // 访客有草稿：只保留本机草稿续编、来源标注与差异合并；不挂载投稿、已发布作品与读者反馈区块。
+        // 访客有草稿：草稿收纳在草稿箱中；不挂载投稿、已发布作品与读者反馈区块。
+        compose.waitForText("未发布的草稿已收纳到右上角草稿箱（1 份）。").assertIsDisplayed()
+        compose.onNodeWithTag("my_food_lists_open_drafts").performClick()
         compose.waitForText("早餐合集").assertIsDisplayed()
         compose.onNodeWithText("投稿与审核").assertDoesNotExist()
         compose.onNodeWithText("食单反馈").assertDoesNotExist()

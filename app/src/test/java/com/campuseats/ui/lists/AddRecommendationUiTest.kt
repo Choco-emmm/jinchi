@@ -173,7 +173,7 @@ class AddRecommendationUiTest {
         // 确认加入并等待落盘
         compose.waitForTag("add_recommendation_confirm").performClick()
         compose.waitForCondition("draft saved after confirm") {
-            controller.currentDraft.value.merchants.size == 3 &&
+            controller.currentDraft.value.merchants.size == 4 &&
                 controller.currentDraft.value.recommendations.size == 3 &&
                 controller.saveState.value == FoodListSaveState.SAVED
         }
@@ -183,7 +183,7 @@ class AddRecommendationUiTest {
 
         // 重新从磁盘读取校验持久化与场所关联
         val reopened = runBlocking { store.list().single() }
-        assertThat(reopened.merchants.keys).containsExactly("m-2", "m-3", "stall-3-1")
+        assertThat(reopened.merchants.keys).containsExactly("m-2", "m-3", "stall-3-1", "m-1")
         val stall = reopened.merchants["stall-3-1"]!!
         assertThat(stall.placeKind).isEqualTo(PlaceKind.STALL.code)
         assertThat(stall.parentCanteenId).isEqualTo("canteen-3")

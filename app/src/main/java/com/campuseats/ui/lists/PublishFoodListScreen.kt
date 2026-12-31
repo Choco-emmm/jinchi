@@ -162,6 +162,19 @@ fun PublishFoodListScreen(
     }
 
     val authorNickname = author?.nickname.orEmpty()
+    LaunchedEffect(author?.id, authorNickname) {
+        if (draft.author.isBlank() && authorNickname.isNotBlank()) {
+            val updated = draft.copy(author = authorNickname)
+            draft = updated
+            try {
+                save(updated)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                errorMessage = "草稿保存失败，请检查存储空间后重试。"
+            }
+        }
+    }
     val preview = remember(draft, authorNickname, selectedContacts) {
         buildPublicSubmissionPreview(
             draft = draft,
@@ -392,64 +405,30 @@ fun PublishFoodListScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // 1. 明确区分三类去向：私下分享 / 备份导出 / 公开发布
+            // 1. 紧凑的次要入口：私下分享 / 备份导出；公开表单紧接其后。
             item(key = "channel_separation") {
                 JinchiCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("publish_channel_separation"),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "选择分享或发布方式",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = "私下分享和备份导出无需登录，也不会公开上架；只有「公开发布」需要邮箱登录，确认后立即公开。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            OutlinedButton(
-                                onClick = { afterSave(draft) { onPrivateShare(draft) } },
-                                enabled = !busy,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("publish_private_share_btn"),
-                            ) {
-                                Text("私下分享")
-                            }
-                            OutlinedButton(
-                                onClick = { afterSave(draft) { onBackupExport(draft) } },
-                                enabled = !busy,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("publish_backup_export_btn"),
-                            ) {
-                                Text("备份导出")
-                            }
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = "公开发布前请核对下方信息。取消登录或离线时，草稿仍在本机。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            )
-                        }
+                        OutlinedButton(
+                            onClick = { afterSave(draft) { onPrivateShare(draft) } },
+                            enabled = !busy,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.weight(1f).testTag("publish_private_share_btn"),
+                        ) { Text("私下分享") }
+                        OutlinedButton(
+                            onClick = { afterSave(draft) { onBackupExport(draft) } },
+                            enabled = !busy,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.weight(1f).testTag("publish_backup_export_btn"),
+                        ) { Text("备份导出") }
                     }
                 }
             }
@@ -563,16 +542,7 @@ fun PublishFoodListScreen(
                 }
             }
 
-            // 4. 适用范围选择（4 种范围）
-            item(key = "scope_section") {
-                PublishScopeSection(
-                    draft = draft,
-                    busy = busy,
-                    onDraftChange = { persistDraft(it) },
-                )
-            }
-
-            // 5. 公开基础信息
+            // 2. 公开基础信息（需要作者填写的都集中在这一屏）
             item(key = "meta_section") {
                 JinchiCard(
                     modifier = Modifier
@@ -605,6 +575,9 @@ fun PublishFoodListScreen(
                             onValueChange = { persistDraft(draft.copy(author = it)) },
                             label = { Text("公开署名") },
                             placeholder = { Text(authorNickname.ifBlank { "例如，大学城干饭人" }) },
+                            supportingText = if (authorNickname.isNotBlank() && draft.author == authorNickname) {
+                                { Text("已自动带入账号昵称，可修改") }
+                            } else null,
                             singleLine = true,
                             enabled = !busy,
                             modifier = Modifier
@@ -626,7 +599,16 @@ fun PublishFoodListScreen(
                 }
             }
 
-            // 6. 公开摘要、派生出处与隐私脱敏预览（含联系方式逐项勾选）
+            // 3. 适用范围选择
+            item(key = "scope_section") {
+                PublishScopeSection(
+                    draft = draft,
+                    busy = busy,
+                    onDraftChange = { persistDraft(it) },
+                )
+            }
+
+            // 4. 公开摘要、派生出处与隐私脱敏预览（含联系方式逐项勾选）
             item(key = "preview_section") {
                 PublicSummaryPreviewCard(
                     draft = draft,
@@ -641,28 +623,7 @@ fun PublishFoodListScreen(
                 )
             }
 
-            // 7. 发布前检查清单（无数字评分）
-            item(key = "checklist_section") {
-                PublishChecklistCard(
-                    report = checklist,
-                    busy = busy,
-                    onJumpToFix = { targetId ->
-                        scope.launch {
-                            val start = 1 +
-                                (if (activeWork != null || statusMessage.isNotBlank() || errorMessage.isNotBlank()) 1 else 0)
-                            when {
-                                targetId.startsWith("feedback:") -> showFeedback = true
-                                targetId == "scope" -> listState.animateScrollToItem(start)
-                                targetId == "meta" -> listState.animateScrollToItem(start + 1)
-                                targetId.startsWith("contact:") -> listState.animateScrollToItem(start + 2)
-                                else -> afterSave(draft) { onJumpToFix(targetId, draft) }
-                            }
-                        }
-                    },
-                )
-            }
-
-            // 8. 公开发布提交操作
+            // 5. 合并的检查提示 + 存草稿 / 立刻发布
             item(key = "submit_section") {
                 JinchiCard(
                     modifier = Modifier
@@ -675,10 +636,61 @@ fun PublishFoodListScreen(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        if (checklist.items.isNotEmpty()) {
+                            Text(
+                                if (checklist.blockers.isEmpty()) "发布前提醒（不阻止发布）" else "发布前需要先处理以下项目",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (checklist.blockers.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.error,
+                            )
+                            checklist.items.forEach { item ->
+                                val isBlocker = item.severity == PublishCheckSeverity.BLOCKER
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (isBlocker) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                    modifier = Modifier.fillMaxWidth().testTag("publish_check_item_${item.id}"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = (if (isBlocker) "【需处理】" else "【提醒】") + item.title,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                val hasStatus = activeWork != null || statusMessage.isNotBlank() || errorMessage.isNotBlank()
+                                                val metaIndex = 1 + if (hasStatus) 1 else 0
+                                                val scopeIndex = metaIndex + 1
+                                                val previewIndex = scopeIndex + 1
+                                                scope.launch {
+                                                    when {
+                                                        item.jumpTargetId.startsWith("feedback:") -> showFeedback = true
+                                                        item.jumpTargetId == "meta" -> listState.animateScrollToItem(metaIndex)
+                                                        item.jumpTargetId == "scope" -> listState.animateScrollToItem(scopeIndex)
+                                                        item.jumpTargetId.startsWith("contact:") -> listState.animateScrollToItem(previewIndex)
+                                                        else -> afterSave(draft) { onJumpToFix(item.jumpTargetId, draft) }
+                                                    }
+                                                }
+                                            },
+                                            enabled = !busy,
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                            modifier = Modifier.testTag("publish_check_jump_${item.id}"),
+                                        ) { Text(item.actionLabel, style = MaterialTheme.typography.labelMedium) }
+                                    }
+                                }
+                            }
+                        }
                         val accountHint = if (author != null) {
-                            "当前已登录作者：${author!!.nickname}"
+                            "将以「${author!!.nickname}」署名公开"
                         } else {
-                            "当前未登录：点击公开发布后将弹出邮箱验证码登录，取消或离线不会丢失草稿。"
+                            "点发布后再登录，草稿会先保存在本机"
                         }
                         Text(
                             text = accountHint,
@@ -697,14 +709,25 @@ fun PublishFoodListScreen(
                             draft.baseVersion > 0 -> "确认发布更新"
                             else -> "公开发布"
                         }
-                        Button(
-                            onClick = { performPublicSubmit() },
-                            enabled = canSubmit,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("publish_submit_btn"),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(submitLabel)
+                            OutlinedButton(
+                                onClick = {
+                                    if (!busy) {
+                                        errorMessage = ""
+                                        afterSave(draft) { statusMessage = "草稿已保存" }
+                                    }
+                                },
+                                enabled = !busy,
+                                modifier = Modifier.weight(1f).testTag("publish_save_draft_btn"),
+                            ) { Text("存草稿") }
+                            Button(
+                                onClick = { performPublicSubmit() },
+                                enabled = canSubmit,
+                                modifier = Modifier.weight(1.4f).testTag("publish_submit_btn"),
+                            ) { Text(submitLabel) }
                         }
                     }
                 }
@@ -932,7 +955,11 @@ private fun PublicSummaryPreviewCard(
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(
-                text = "公开条目：${preview.merchantCount} 家商家 · ${preview.recommendationCount} 条推荐 · 已勾选 ${preview.selectedContactCount} 条文字联系方式",
+                text = if (preview.merchantCount == 0) {
+                    "公开条目：${preview.recommendationCount} 条推荐（独立推荐可直接发布，无需再添加商家）"
+                } else {
+                    "公开条目：${preview.merchantCount} 家商家 · ${preview.recommendationCount} 条推荐 · 已勾选 ${preview.selectedContactCount} 条文字联系方式"
+                },
                 style = MaterialTheme.typography.bodySmall,
             )
             preview.sourceOriginText?.let { origin ->
@@ -943,45 +970,14 @@ private fun PublicSummaryPreviewCard(
                     modifier = Modifier.testTag("publish_source_origin"),
                 )
             }
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("publish_privacy_strip_summary"),
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = "以下内容不会上传",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "• 私人群聊和渠道记录（${preview.strippedChannelCount} 项）",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                        text = "• 联系人二维码（${preview.strippedQrCount} 项）",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                        text = "• 本机菜单和场所关联编号（${preview.strippedPrivateLinkCount} 项）",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
-
-            preview.submission.merchants.forEach { merchant ->
-                Text(listOf(merchant.name, merchant.publicIntro.orEmpty(), merchant.location.orEmpty(),
-                    merchant.pickupPoints.joinToString("、"), merchant.ruleNote.orEmpty())
-                    .filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
-            }
-            preview.submission.recommendations.forEach { rec ->
-                Text(listOf(rec.name, rec.merchantName, rec.placeName, rec.priceText, rec.reason)
-                    .filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+            val strippedTotal = preview.strippedChannelCount + preview.strippedQrCount + preview.strippedPrivateLinkCount
+            if (strippedTotal > 0) {
+                Text(
+                    text = "已自动隐藏 ${preview.strippedChannelCount} 项私密渠道、${preview.strippedQrCount} 项二维码、${preview.strippedPrivateLinkCount} 项本机关联编号。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("publish_privacy_strip_summary"),
+                )
             }
             if (draft.merchants.values.any { m -> m.contacts.any { it.hasPublicTextField() } }) {
                 HorizontalDivider()
