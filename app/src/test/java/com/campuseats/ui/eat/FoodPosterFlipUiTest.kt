@@ -74,18 +74,21 @@ class FoodPosterFlipUiTest {
         }
         val preview = compose.onNodeWithTag("compact_meal_poster")
         preview.assertIsDisplayed()
+        compose.onNodeWithText("翻牌选晚餐 →").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(!deck.holdsMealFocus) }
         compose.onNodeWithText("晚餐翻牌 · 02 / 02").assertExists()
         compose.onNodeWithText("南门小厨").assertExists()
         compose.onNodeWithText("本餐备选 1").assertExists()
         compose.onNodeWithTag("meal_conditions_toggle").assertDoesNotExist()
         compose.onNodeWithTag("eat_choose_button").assertDoesNotExist()
         preview.performClick()
+        compose.runOnIdle { assertTrue(deck.holdsMealFocus) }
         compose.onNodeWithTag("food_poster_body").assertIsDisplayed()
         compose.onNodeWithText("南门小厨").assertExists()
         compose.onNodeWithTag("eat_keep_button").performClick()
         compose.onNodeWithText("本餐备选 2").assertExists()
         compose.runOnIdle { slot.value = MealSlot.LUNCH }
-        compose.onNodeWithText("去选午餐 →").assertIsDisplayed()
+        compose.onNodeWithText("翻牌选午餐 →").assertIsDisplayed()
         compose.runOnIdle { slot.value = MealSlot.DINNER }
         preview.assertIsDisplayed().performClick()
         compose.runOnIdle { compact.value = false }

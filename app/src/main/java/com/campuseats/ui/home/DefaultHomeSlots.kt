@@ -429,7 +429,7 @@ internal fun rememberDefaultHomeSlots(
         ),
         takeoutPlatforms = preferences.takeoutEnabledPlatforms,
         interacting = { day, slot ->
-            showMealTargetPicker || decks[day to slot]?.history?.isNotEmpty() == true
+            showMealTargetPicker || decks[day to slot]?.holdsMealFocus == true
         },
         onCampusSelection = { previousNight = false; selectionVersion++ },
         previousNight = previousNight && MealSlot.LATE_NIGHT in preferences.mealPlanning.usualMealSlots,

@@ -79,7 +79,7 @@ internal fun CompactMealPoster(
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
-                    "去选$meal →", modifier = Modifier.padding(top = 4.dp),
+                    "翻牌选$meal →", modifier = Modifier.padding(top = 4.dp),
                     color = if (dark) PosterPalette.miniDarkLink else PosterPalette.miniLink,
                     style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
                 )

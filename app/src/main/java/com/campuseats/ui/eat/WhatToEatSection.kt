@@ -201,6 +201,10 @@ fun WhatToEatSection(
                 val location = current.activityId?.let(pickupLocations::get)
                 val kept = current.key in saved
                 if (preview) {
+                    androidx.compose.runtime.DisposableEffect(deck, comparing) {
+                        deck.previewOnly = !comparing
+                        onDispose { deck.previewOnly = false }
+                    }
                     CompactMealPoster(
                         card = current,
                         meal = target?.second?.displayName ?: targetSlotLabel ?: targetMealLabel,

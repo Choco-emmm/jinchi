@@ -103,6 +103,9 @@ class MealDeck {
     internal var queue = FlipQueue()
         private set
     internal var history by mutableStateOf(emptyList<Recommendation>())
+    // 自动抽出的首张牌只是预览。用户点开横版卡片后才保留这一餐。
+    internal var previewOnly by mutableStateOf(false)
+    internal val holdsMealFocus: Boolean get() = !previewOnly && history.isNotEmpty()
     internal var aiOrder by mutableStateOf(emptyList<Pair<String, String?>>())
         private set
     internal var aiReasons by mutableStateOf(emptyMap<Pair<String, String?>, String>())

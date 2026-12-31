@@ -126,6 +126,22 @@ class TodayDynamicLayoutUiTest {
     }
 
     @Test
+    fun idleHomeAdvancesAtMealBoundaries() {
+        entries.value = emptyList()
+        tick.value = now - 2 * 3_600_000L - 1
+        show(dark = false)
+        rule.onNodeWithText(HomeMeal(day, MealSlot.BREAKFAST).label(day)).assertIsDisplayed()
+        for ((hour, meal) in listOf(
+            10 to HomeMeal(day, MealSlot.LUNCH),
+            14 to HomeMeal(day, MealSlot.DINNER),
+            21 to HomeMeal(day + 1, MealSlot.BREAKFAST),
+        )) {
+            rule.runOnIdle { tick.value = now + (hour - 12) * 3_600_000L }
+            rule.onNodeWithText(meal.label(day)).assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun timeRefreshDoesNotMoveAnOpenDeck() {
         entries.value = emptyList()
         show(dark = false)
