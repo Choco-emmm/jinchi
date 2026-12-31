@@ -17,9 +17,11 @@ private fun merchantFavoriteItem(
     merchantId: String,
     merchantName: String,
     supplyMode: SupplyMode?,
+    groupBuyInfo: String = "",
 ) = localFavorite(
     "merchant", merchantId, merchantName,
     supplyMode = supplyMode?.code.orEmpty(),
+    groupBuyInfo = groupBuyInfo,
 )
 
 @Composable
@@ -52,10 +54,11 @@ internal fun MerchantJoinFoodListSheet(
     onDismiss: () -> Unit,
     onMessage: (String) -> Unit,
     supplyMode: SupplyMode? = null,
+    groupBuyInfo: String = "",
 ) {
     val author by container.authorAccount.author.collectAsState()
     FavoriteTargets(
-        container, merchantFavoriteItem(merchantId, merchantName, supplyMode),
+        container, merchantFavoriteItem(merchantId, merchantName, supplyMode, groupBuyInfo),
         author?.id, onMessage, onDismiss,
     )
 }

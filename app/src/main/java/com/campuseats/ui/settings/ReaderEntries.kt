@@ -25,6 +25,7 @@ import com.campuseats.campus.*
 import com.campuseats.core.AppContainer
 import com.campuseats.foodart.FoodArtInput
 import com.campuseats.storage.backup.ListRecommendation
+import com.campuseats.storage.backup.kindDisplayLabel
 import com.campuseats.ui.components.FoodArtImage
 import com.campuseats.ui.lists.ReaderFeedbackMenu
 import com.campuseats.ui.theme.PosterPalette
@@ -92,7 +93,7 @@ internal fun ReaderEntries(
         val dish = item?.recommendedDish
         val rules = remember(item, location) { item?.readingRules(location).orEmpty().distinct() }
         val subtitle = if (rec != null) {
-            listOf(if (rec.kind == ListRecommendation.KIND_PLACE) "场所" else "单品", rec.merchantName, rec.placeName, rec.priceText)
+            listOf(rec.kindDisplayLabel(), rec.merchantName, rec.placeName, rec.priceText, rec.groupBuyInfo)
         } else {
             item?.previewFields(rules, includePrice = true).orEmpty()
         }.filter(String::isNotBlank).distinct().joinToString(" · ")

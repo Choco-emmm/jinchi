@@ -179,6 +179,8 @@ def handle(db, data, now):
                          art=item.get("art", "") if re.fullmatch(r"food_[a-z0-9_]{1,59}", item.get("art", "")) else "")
             if "priceCents" in item:
                 entry["price"] = f'{item["priceCents"] / 100:.2f} 元'
+            if item.get("groupBuyInfo"):
+                entry["groupInfo"] = safe(item["groupBuyInfo"])
             entries.append(entry)
     elif "entries" in snapshot:
         entries = private_batch(db, snapshot, row["created"], disabled)

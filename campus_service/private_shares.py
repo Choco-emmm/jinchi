@@ -121,8 +121,12 @@ def _food_items(items):
     check(isinstance(items, list) and 1 <= len(items) <= 30)
     check(len(json.dumps(items, ensure_ascii=False).encode()) <= 65536)
     for item in items:
-        publication.fields(item, "kind name merchant school campus canteen floor stall priceCents reason art", "name")
+        publication.fields(item, "kind name merchant school campus canteen floor stall priceCents reason art groupBuyInfo", "name")
         check(item["kind"] in ("DISH", "STALL", "BAKERY", "RETAIL"))
+        if "groupBuyInfo" in item:
+            publication.text(item["groupBuyInfo"], "items[].groupBuyInfo")
+            check(isinstance(item["groupBuyInfo"], str) and len(item["groupBuyInfo"]) <= 240,
+                  "items[].groupBuyInfo", "invalid_text")
         for field in ("name", "merchant", "school", "campus", "canteen", "floor", "stall", "reason"):
             value = item.get(field, "")
             publication.text(value)

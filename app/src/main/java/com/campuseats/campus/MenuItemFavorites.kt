@@ -30,6 +30,8 @@ data class FavoriteMenuItem(
     val savedAtEpochMillis: Long = 0,
     /** 本地商家收藏的供给形态编码；非本地商家为空。 */
     val supplyMode: String = "",
+    /** 本地商家/单品收藏时自动带出的公开团购摘要。 */
+    val groupBuyInfo: String = "",
 ) {
     val key: String get() = "$workId|$recommendationId"
 }
@@ -111,6 +113,8 @@ fun favoriteMenuItemFrom(
     coverIllustration = recommendation.coverIllustration,
     school = work.school, campus = work.campus, author = work.author,
     savedAtEpochMillis = now,
+    supplyMode = recommendation.supplyMode.orEmpty(),
+    groupBuyInfo = recommendation.groupBuyInfo,
 )
 
 /**

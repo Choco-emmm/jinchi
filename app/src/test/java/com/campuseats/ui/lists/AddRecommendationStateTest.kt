@@ -116,7 +116,7 @@ class AddRecommendationStateTest {
         )
         val dish = state.visiblePersonalRows().single { it.key == "item:item-2" }
         val added = state.togglePersonal(dish).applyToDraft().updatedDraft
-        assertThat(added.merchants).isEmpty()
+        assertThat(added.merchants.keys).contains("m-2")
         assertThat(added.recommendations.single().reason).isEmpty()
         assertThat(added.toString()).doesNotContain("private.jpg")
         assertThat(added.toString()).doesNotContain("私人优惠")
@@ -193,7 +193,7 @@ class AddRecommendationStateTest {
         val result = state.applyToDraft(draft)
         assertThat(result.addedCount).isEqualTo(4)
         assertThat(result.merchantsToSaveToLibrary).isEmpty()
-        assertThat(result.updatedDraft.merchants.keys).containsExactly("m-5", "stall-3-thai")
+        assertThat(result.updatedDraft.merchants.keys).containsExactly("m-5", "stall-3-thai", "m-2")
 
         val addedStall = result.updatedDraft.merchants["stall-3-thai"]!!
         assertThat(addedStall.entryKind).isEqualTo(ENTRY_KIND_PLACE)

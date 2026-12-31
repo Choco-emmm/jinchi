@@ -1,8 +1,11 @@
 package com.campuseats.campus
 
+import com.campuseats.storage.MenuItem
 import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.CampusListDraftStore
 import com.campuseats.storage.backup.ListRecommendation
+import com.campuseats.storage.backup.RulePackCatalog
+import com.campuseats.storage.backup.RulePackMerchant
 import java.util.UUID
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -56,18 +59,57 @@ internal fun CampusListDraft.containsFavorite(item: FavoriteMenuItem): Boolean {
     }
 }
 
+internal data class LinkedLocalMerchant(val id: String, val merchant: RulePackMerchant)
+
+/** 把本机商家收藏或已关联的单品收藏解析回商家库条目；线上团购商家也按商家处理。 */
+internal fun FavoriteMenuItem.resolveLinkedMerchant(
+    menuItems: List<MenuItem>,
+    catalog: RulePackCatalog,
+): LinkedLocalMerchant? {
+    val merchantId = when (workId) {
+        "local:merchant" -> recommendationId
+        "local:item" -> menuItems.firstOrNull { it.id == recommendationId }?.merchantId
+        else -> null
+    }?.takeIf { it.isNotBlank() } ?: return null
+    val merchant = catalog.choices.firstOrNull { it.id == merchantId }?.merchant ?: return null
+    return LinkedLocalMerchant(merchantId, merchant)
+}
+
 internal suspend fun CampusListDraftStore.addFavoriteToDraft(
     favorite: FavoriteMenuItem, draftId: String?, name: String, owner: String?, now: Long,
+    recommendation: ListRecommendation = favorite.privateListRecommendation(),
+    linkedMerchant: LinkedLocalMerchant? = null,
 ): Boolean = favoriteAdditionLock.withLock {
-    val recommendation = favorite.privateListRecommendation()
+    if (favorite.workId == "local:merchant" && linkedMerchant != null) {
+        val targetId = if (draftId == null) {
+            require(name.isNotBlank())
+            createPrivate(name, now, owner).id
+        } else {
+            val draft = list().first { it.id == draftId }
+            require(draft.owner == null || draft.owner == owner)
+            draftId
+        }
+        return@withLock addLocalMerchant(targetId, linkedMerchant.id, linkedMerchant.merchant, now)
+    }
     if (draftId == null) {
         require(name.isNotBlank())
-        createPrivate(name, now, owner, initialRecommendation = recommendation)
+        val created = createPrivate(name, now, owner, initialRecommendation = recommendation)
+        if (linkedMerchant != null) {
+            addLocalMerchant(created.id, linkedMerchant.id, linkedMerchant.merchant, now)
+        }
     } else {
         val draft = list().first { it.id == draftId }
         require(draft.owner == null || draft.owner == owner)
-        if (draft.containsFavorite(favorite)) return@withLock false
+        if (draft.containsFavorite(favorite)) {
+            if (linkedMerchant != null) {
+                addLocalMerchant(draftId, linkedMerchant.id, linkedMerchant.merchant, now)
+            }
+            return@withLock false
+        }
         checkNotNull(addManualRecommendation(draftId, recommendation, now))
+        if (linkedMerchant != null) {
+            addLocalMerchant(draftId, linkedMerchant.id, linkedMerchant.merchant, now)
+        }
     }
     true
 }
@@ -91,6 +133,7 @@ internal fun FavoriteMenuItem.privateListRecommendation(): ListRecommendation {
         sourcePlaceId = recommendationId.takeIf { workId == "local:place" },
         sourceMerchantId = recommendationId.takeIf { workId == "local:merchant" },
         supplyMode = supplyMode.trim().takeIf { workId == "local:merchant" && it.isNotEmpty() },
+        groupBuyInfo = groupBuyInfo.trim().take(ListRecommendation.MAX_GROUP_BUY_INFO),
         reason = if (workId in setOf("local:merchant", "local:place", "local:item")) "" else listOf("来自 $attribution", reason).filter { it.isNotBlank() }
             .joinToString("\n").take(ListRecommendation.MAX_REASON),
     )
@@ -123,4 +166,71 @@ fun backfillLocalMerchantSupplyModes(
         rec.copy(sourceMerchantId = merchantId, supplyMode = mode)
     }
     return if (changed) draft.copy(recommendations = updated) else draft
+}
+
+/**
+ * 给已有推荐补挂本机所属商家，并补齐公开团购摘要与供给形态。
+ * 线上团购、团餐、档口等供给主体按 GLOSSARY 都属于商家；单品推荐对应到已知商家时，
+ * 食单商家列表也必须出现该商家，避免出现“18 条推荐、0 家商家”。
+ * 旧的本地商家收藏推荐在补挂商家后移除重复的推荐条目，保留用户手写推荐语。
+ */
+fun linkLocalMerchants(
+    draft: CampusListDraft,
+    catalog: RulePackCatalog,
+    menuItems: List<MenuItem> = emptyList(),
+    groupBuyInfoByMerchant: Map<String, String> = emptyMap(),
+): CampusListDraft {
+    val choices = catalog.choices.associateBy { it.id }
+    val itemMerchantIds = menuItems.associate { it.id to it.merchantId }
+    val nextMerchants = LinkedHashMap(draft.merchants)
+    val nextOrder = draft.entryOrder.toMutableList()
+    val nextRecs = mutableListOf<ListRecommendation>()
+    var changed = false
+    for (rec in draft.recommendations) {
+        val merchantId = rec.sourceMerchantId?.trim()?.takeIf { it.isNotEmpty() }
+            ?: rec.sourceMenuItemId?.let(itemMerchantIds::get)
+        val choice = merchantId?.let(choices::get)
+        if (merchantId != null && choice != null) {
+            if (merchantId !in nextMerchants) {
+                nextMerchants[merchantId] = choice.merchant
+                if (nextOrder.isNotEmpty()) nextOrder += "m:$merchantId"
+                changed = true
+            }
+            val legacyLocalMerchantRec = rec.kind == ListRecommendation.KIND_PLACE &&
+                rec.sourceMerchantId == merchantId &&
+                rec.id == localMerchantRecommendationId(merchantId) &&
+                rec.reason.isBlank()
+            if (legacyLocalMerchantRec) {
+                changed = true
+                continue
+            }
+            val mode = rec.supplyMode?.takeIf { it.isNotBlank() }
+                ?: choice.merchant.supplyMode.takeIf { it.isNotBlank() }
+            val info = rec.groupBuyInfo.ifBlank { groupBuyInfoByMerchant[merchantId].orEmpty() }
+                .trim().take(ListRecommendation.MAX_GROUP_BUY_INFO)
+            if (mode != rec.supplyMode || info != rec.groupBuyInfo) {
+                nextRecs += rec.copy(supplyMode = mode, groupBuyInfo = info)
+                changed = true
+            } else {
+                nextRecs += rec
+            }
+        } else if (merchantId != null) {
+            val info = rec.groupBuyInfo.ifBlank { groupBuyInfoByMerchant[merchantId].orEmpty() }
+                .trim().take(ListRecommendation.MAX_GROUP_BUY_INFO)
+            if (info != rec.groupBuyInfo) {
+                nextRecs += rec.copy(groupBuyInfo = info)
+                changed = true
+            } else {
+                nextRecs += rec
+            }
+        } else {
+            nextRecs += rec
+        }
+    }
+    if (!changed) return draft
+    return draft.copy(
+        merchants = nextMerchants,
+        recommendations = nextRecs,
+        entryOrder = if (draft.entryOrder.isEmpty()) draft.entryOrder else nextOrder.distinct(),
+    )
 }

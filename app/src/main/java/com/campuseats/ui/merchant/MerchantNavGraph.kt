@@ -443,6 +443,9 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             )
         }
 
+        val merchantGroupBuyInfo = com.campuseats.campus.groupBuyInfoByMerchant(
+            groupBuyActivities, container.clock.nowEpochMillis(), container.clock.zoneId(),
+        )[merchantId].orEmpty()
         val hasRecords = recordsForMerchant.isNotEmpty() ||
             groupBuyActivities.any { it.merchantId == merchantId } ||
             pantryForMerchant.isNotEmpty() || trackedForMerchant.isNotEmpty()
@@ -476,6 +479,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                         merchantId,
                         profile?.merchant?.name.orEmpty(),
                         supplyMode = profile?.merchant?.supplyMode?.code.orEmpty(),
+                        groupBuyInfo = merchantGroupBuyInfo,
                     ),
                     owner = author?.id,
                     onMessage = showMessage,
@@ -514,6 +518,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                     onDismiss = dismiss,
                     onMessage = showMessage,
                     supplyMode = profile?.merchant?.supplyMode,
+                    groupBuyInfo = merchantGroupBuyInfo,
                 )
             },
             onUpdateStance = { newStance ->
@@ -604,6 +609,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                     container, com.campuseats.ui.settings.localFavorite(
                         "merchant", merchantId, detail.merchant.name,
                         supplyMode = detail.merchant.supplyMode.code,
+                        groupBuyInfo = merchantGroupBuyInfo,
                     ), showMessage, onOrganize = organize,
                 )
             },
@@ -812,7 +818,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                     if (shop.supplyMode.feedsPurchaseAdvice && trackedForMerchant.isNotEmpty()) {
                         val kind = if (shop.supplyMode == SupplyMode.RETAIL_BRAND) FoodShareKind.RETAIL else FoodShareKind.BAKERY
                         FoodShareButton(container, trackedForMerchant.map {
-                            SharedFood(kind, it.itemName, shop.name)
+                            SharedFood(kind, it.itemName, shop.name, groupBuyInfo = merchantGroupBuyInfo)
                         }.distinct(), showMessage)
                     }
                 }
@@ -1004,6 +1010,16 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             .collectAsState(initial = emptyList())
         val storedTarget by remember { container.preferencesRepository.observeMealTarget() }
             .collectAsState(initial = null)
+        val dishGroupBuyInfo by produceState("", merchantId) {
+            val merchant = merchantId ?: return@produceState
+            value = runCatching {
+                com.campuseats.campus.groupBuyInfoByMerchant(
+                    container.groupBuyRepository.getAllActivities(),
+                    container.clock.nowEpochMillis(),
+                    container.clock.zoneId(),
+                )[merchant].orEmpty()
+            }.getOrDefault("")
+        }
         val activeMerchants = currentActiveMerchants()
         val detail = remember(
             dishName, merchantId, records, trackedItems, pantryItems, activeMerchants, catalogImports,
@@ -1036,6 +1052,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                 FoodShareButton(container, listOf(SharedFood(
                     kind, detail.dishName, shop?.name ?: detail.merchantName,
                     canteen = detail.canteen, floor = detail.floor, stall = detail.stall,
+                    groupBuyInfo = dishGroupBuyInfo,
                 )), showMessage)
             },
             todayEpochDay = todayEpochDay.toLong(),
@@ -1100,6 +1117,16 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
         val current = state
         val author by container.authorAccount.author.collectAsState()
         val ownerId = author?.id
+        val groupBuyInfo by produceState("", itemId, current?.entry?.item?.merchantId) {
+            val merchantId = current?.entry?.item?.merchantId ?: return@produceState
+            value = runCatching {
+                com.campuseats.campus.groupBuyInfoByMerchant(
+                    container.groupBuyRepository.getAllActivities(),
+                    container.clock.nowEpochMillis(),
+                    container.clock.zoneId(),
+                )[merchantId].orEmpty()
+            }.getOrDefault("")
+        }
         val availableDrafts by produceState<List<Pair<String, String>>>(
             initialValue = emptyList(), itemId, ownerId,
         ) {
@@ -1114,7 +1141,9 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                     com.campuseats.ui.settings.FavoriteActions(
                         container,
                         com.campuseats.ui.settings.localFavorite(
-                            "item", itemId, current.entry.item.name, current.merchantName.orEmpty(), current.placeName.orEmpty(),
+                            "item", itemId, current.entry.item.name,
+                            current.merchantName.orEmpty(), current.placeName.orEmpty(),
+                            groupBuyInfo = groupBuyInfo,
                         ),
                         showMessage,
                     )
@@ -1134,6 +1163,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                         canteen = current.parent?.name ?: shop?.canteen,
                         floor = current.place?.floor ?: shop?.floor, stall = current.placeName ?: shop?.stall,
                         priceCents = item.referencePriceCents,
+                        groupBuyInfo = groupBuyInfo,
                     )), showMessage)
                 },
                 launcher = container.externalLaunchPort,

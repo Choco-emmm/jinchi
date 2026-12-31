@@ -70,6 +70,8 @@ data class ListRecommendation(
     val sourceMerchantId: String? = null,
     /** 本地商家条目从商家档案带来的供给形态编码（与 kind 正交）；旧数据为空按场所展示。 */
     val supplyMode: String? = null,
+    /** 随单品/商家一起带出的公开团购摘要（开团/截单/取餐时间与取餐点），不含群名或联系方式。 */
+    val groupBuyInfo: String = "",
     /** 所属章节名（可选）；与供给形态正交，旧内容缺省为 null。 */
     val section: String? = null,
 ) {
@@ -86,6 +88,7 @@ data class ListRecommendation(
             coverIllustration = coverIllustration?.trim()?.takeIf { it.isNotEmpty() },
             sourceMerchantId = sourceMerchantId?.trim()?.takeIf { it.isNotEmpty() },
             supplyMode = supplyMode?.trim()?.takeIf { it.isNotEmpty() },
+            groupBuyInfo = groupBuyInfo.trim().take(MAX_GROUP_BUY_INFO),
             section = section?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
@@ -104,6 +107,7 @@ data class ListRecommendation(
         const val MAX_SOURCE = 120
         const val MAX_PRICE = 32
         const val MAX_REASON = 500
+        const val MAX_GROUP_BUY_INFO = 240
         const val MAX_COVER = 64
         val KINDS = setOf(KIND_ITEM, KIND_PLACE)
     }

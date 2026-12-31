@@ -36,6 +36,7 @@ function card(item) {
   line(node, "h2", item.name);
   if (item.author) line(node, "strong", item.author + " · 《" + item.work + "》第 " + item.version + " 版");
   line(node, "p", [item.merchant,item.campus,item.location].filter(Boolean).join(" · "));
+  line(node, "p", item.groupInfo);
   line(node, "p", item.intro);
   line(node, "strong", [item.dish,item.price].filter(Boolean).join(" · "));
   line(node, "p", item.reason);

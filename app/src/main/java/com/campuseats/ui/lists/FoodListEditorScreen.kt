@@ -574,12 +574,22 @@ fun FoodListEditorScreen(
 
     if (showAddDialog) {
         var favorites by remember { mutableStateOf(emptyList<FavoriteMenuItem>()) }
+        var groupBuyInfoByMerchant by remember { mutableStateOf(emptyMap<String, String>()) }
         androidx.compose.runtime.LaunchedEffect(recommendationContainer) {
             if (recommendationContainer != null) {
                 favorites = try {
                     recommendationContainer.menuItemFavoriteStore.list()
                 } catch (_: java.io.IOException) {
                     emptyList()
+                }
+                groupBuyInfoByMerchant = try {
+                    com.campuseats.campus.groupBuyInfoByMerchant(
+                        recommendationContainer.groupBuyRepository.getAllActivities(),
+                        recommendationContainer.clock.nowEpochMillis(),
+                        recommendationContainer.clock.zoneId(),
+                    )
+                } catch (_: java.io.IOException) {
+                    emptyMap()
                 }
             }
         }
@@ -594,6 +604,7 @@ fun FoodListEditorScreen(
                 menuItems = menuItems,
                 records = records,
                 favorites = favorites,
+                groupBuyInfoByMerchant = groupBuyInfoByMerchant,
                 onCancel = { showAddDialog = false },
                 onConfirm = { result ->
                     if (result.addedCount > 0) {
@@ -1121,6 +1132,14 @@ private fun StandaloneRecommendationCard(
                     text = subParts.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (recommendation.groupBuyInfo.isNotBlank()) {
+                Text(
+                    text = recommendation.groupBuyInfo,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
             if (recommendation.reason.isNotBlank()) {

@@ -98,6 +98,14 @@ internal fun FoodShareButton(container: AppContainer, choices: List<SharedFood>,
                             val draft = drafts[index]
                             fun edit(value: SharedFood) { drafts = drafts.toMutableList().also { it[index] = value } }
                             if (item.location.isNotBlank()) Text(item.location)
+                            if (draft.groupBuyInfo.isNotBlank()) {
+                                Text(
+                                    draft.groupBuyInfo,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.testTag("share_food_group_info"),
+                                )
+                            }
                             var price by remember { mutableStateOf(Money.formatYuanPlain(draft.priceCents)) }
                             if (item.kind != FoodShareKind.STALL) {
                                 OutlinedTextField(price, { raw ->
@@ -186,6 +194,13 @@ internal fun FoodPreviewPanel(
             Column(Modifier.weight(1f)) {
                 Text(item.name, style = MaterialTheme.typography.titleMedium)
                 if (item.location.isNotBlank()) Text(item.location)
+                if (item.groupBuyInfo.isNotBlank()) {
+                    Text(
+                        item.groupBuyInfo,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 item.priceCents?.let { Text("参考价 " + Money.formatYuan(it)) }
             }
         }

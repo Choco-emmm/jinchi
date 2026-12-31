@@ -88,6 +88,24 @@ class PublicationTest(test_auth.ServiceFixture):
         self.post("works/submit", token, 400, content=content)
         self.assertEqual([], self.post("works/mine", token)["works"])
 
+    def test_recommendation_only_list_keeps_supply_mode_and_group_buy_info(self):
+        token = self.login("rec-only@example.org")["token"]
+        content = sample()
+        content["merchants"] = []
+        content["recommendations"] = [dict(
+            id="r-1", kind="ITEM", name="海盐卷", merchantName="Jingle Bells",
+            supplyMode="ONLINE_BAKERY", groupBuyInfo="线上团购 · 正在接单 · 截单 12月31日 20:00",
+        )]
+        submitted = self.post("works/submit", token, content=content)
+        self.assertEqual("published", submitted["status"])
+        self.assertEqual(1, len(submitted["content"]["recommendations"]))
+        self.assertEqual("ONLINE_BAKERY", submitted["content"]["recommendations"][0]["supplyMode"])
+        self.assertIn("截单", submitted["content"]["recommendations"][0]["groupBuyInfo"])
+        bad = sample()
+        bad["merchants"] = []
+        bad["recommendations"] = [dict(id="r-1", name="海盐卷", supplyMode="PRIVATE_MODE")]
+        self.post("works/submit", token, 400, content=bad)
+
     def test_benign_wechat_red_packet_block_keyword_allowed(self):
         token = self.login("redpacket@example.org")["token"]
         content = sample()

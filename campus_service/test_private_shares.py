@@ -128,6 +128,16 @@ class PrivateShareTest(ServiceFixture):
             self.now += 86400
             self.post("shares/deliver", code=issued["code"], status=410)
 
+    def test_food_share_keeps_group_buy_info(self):
+        params = {k: v for k, v in self.data.items() if k != "merchant"}
+        dish = dict(kind="DISH", name="海盐卷", merchant="Jingle Bells",
+                    groupBuyInfo="线上团购 · 正在接单 · 截单 12月31日 20:00")
+        issued = self.post("shares/private", **params, items=[dish], days=1)
+        preview = self.post("shares/preview", code=issued["code"])
+        self.assertIn("截单 12月31日 20:00", preview["items"][0]["groupBuyInfo"])
+        self.post("shares/private", **params, status=400,
+                  items=[dict(dish, groupBuyInfo="加微信 13800000000")], days=1)
+
     def test_closed_activity_remains_available_without_chat_or_order_data(self):
         args = {k: v for k, v in self.data.items() if k != "merchant"}
         activity = dict(merchant="早餐铺", mode="CAMPUS_GROUP_MEAL", mealDay=20001, slot="BREAKFAST",

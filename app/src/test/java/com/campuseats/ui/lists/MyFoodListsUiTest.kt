@@ -12,6 +12,7 @@ import com.campuseats.ui.theme.CampusEatsTheme
 import org.robolectric.annotation.GraphicsMode
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -47,6 +48,7 @@ import com.campuseats.testutil.setThemedContent
 import com.campuseats.testutil.uiTestRuleChain
 import com.campuseats.testutil.waitForTag
 import com.campuseats.testutil.waitForText
+import com.campuseats.testutil.waitForCondition
 import com.campuseats.ui.CampusEatsApp
 import com.campuseats.ui.settings.CampusListsHost
 import com.campuseats.update.AppVersion
@@ -87,6 +89,12 @@ import org.robolectric.annotation.Config
 class MyFoodListsUiTest {
 
     private val compose = createComposeRule()
+
+    private fun waitUntilEnabled(tag: String) {
+        compose.waitForCondition("TestTag = '$tag' 可用") {
+            runCatching { compose.onNodeWithTag(tag).assertIsEnabled() }.isSuccess
+        }
+    }
     private val resources = UiResourceLifecycleRule()
     private val temp = TemporaryFolder()
 
@@ -210,8 +218,9 @@ class MyFoodListsUiTest {
         }
         compose.waitForTag("my_food_lists_search_toggle").assertIsDisplayed()
         compose.onNodeWithTag("my_food_lists_search").assertDoesNotExist()
+        // 草稿不再占用主页面，而是收纳在右上角草稿箱入口。
+        compose.onNodeWithTag("my_food_lists_drafts_button").performClick()
         drafts.forEach { compose.onNodeWithText(it.name).assertIsDisplayed() }
-        compose.onNodeWithText("25 条推荐").assertIsDisplayed()
         compose.runOnIdle {
             val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(bitmap))
@@ -261,6 +270,8 @@ class MyFoodListsUiTest {
         compose.onNodeWithTag("my_food_lists_quick_create_name").performTextInput("深夜糖水清单")
         compose.onNodeWithTag("my_food_lists_quick_create_confirm").performClick()
 
+        compose.waitForText("未发布的草稿已收纳到右上角草稿箱（1 份）。").assertIsDisplayed()
+        compose.onNodeWithTag("my_food_lists_open_drafts").performClick()
         compose.waitForText("深夜糖水清单").assertIsDisplayed()
         compose.onNodeWithText("私人").assertDoesNotExist()
 
@@ -294,7 +305,9 @@ class MyFoodListsUiTest {
         compose.waitForTag("my_food_lists_empty_cta").performClick()
         compose.waitForTag("my_food_lists_quick_create_name").performTextInput("旅行清单")
         compose.onNodeWithTag("my_food_lists_quick_create_confirm").performClick()
-        compose.waitForText("旅行清单").assertExists()
+        compose.waitForText("未发布的草稿已收纳到右上角草稿箱（1 份）。").assertIsDisplayed()
+        compose.onNodeWithTag("my_food_lists_open_drafts").performClick()
+        compose.waitForText("旅行清单").assertIsDisplayed()
         val saved = runBlocking { container.campusListDraftStore.list().single() }
         assertThat(saved.scopeKind).isEqualTo(SCOPE_ANYWHERE)
         assertThat(saved.school).isEmpty()
@@ -458,6 +471,7 @@ class MyFoodListsUiTest {
             )
         }
 
+        compose.waitForTag("my_food_lists_drafts_button").performClick()
         compose.waitForText("未命名食单草稿").performScrollTo().assertIsDisplayed()
         compose.waitForText("三食堂二楼").performScrollTo().assertIsDisplayed()
         compose.waitForText("北门面包房").performScrollTo().assertIsDisplayed()
@@ -467,10 +481,12 @@ class MyFoodListsUiTest {
         compose.waitForTag("food_list_editor_screen").assertIsDisplayed()
         compose.waitForTag("food_list_editor_back").performClick()
 
+        compose.waitForTag("my_food_lists_drafts_button").performClick()
         compose.waitForText("三食堂二楼").performScrollTo().performClick()
         compose.waitForTag("food_list_editor_screen").assertIsDisplayed()
         compose.waitForTag("food_list_editor_back").performClick()
 
+        compose.waitForTag("my_food_lists_drafts_button").performClick()
         compose.waitForText("北门面包房").performScrollTo().performClick()
         compose.waitForTag("food_list_editor_screen").assertIsDisplayed()
         assertThat(legacyMerchant.displayTitle()).isEqualTo("北门面包房")
@@ -501,28 +517,49 @@ class MyFoodListsUiTest {
             )
         }
 
-        // 先验证搜索词保留。
+        // 先验证搜索词保留，且在草稿箱内生效。
         compose.waitForTag("my_food_lists_search_toggle").performClick()
         compose.waitForTag("my_food_lists_search").performTextInput("夜宵")
+        compose.waitForTag("my_food_lists_drafts_button").performClick()
         compose.waitForText("校园夜宵 14").assertIsDisplayed()
         compose.onNodeWithText("日常午餐 1").assertDoesNotExist()
 
-        compose.onNodeWithText("校园夜宵 14").performClick()
-        compose.waitForTag("food_list_editor_screen").assertIsDisplayed()
-        compose.waitForTag("food_list_editor_back").performClick()
-
-        compose.waitForText("校园夜宵 14").assertIsDisplayed()
-        compose.onNodeWithText("日常午餐 1").assertDoesNotExist()
-
-        // 清空搜索并滚动到底部，打开一项后返回应仍可见该底部项。
+        // 清空搜索后，草稿箱立即恢复显示全部草稿，仍能打开并继续编辑。
         compose.onNodeWithTag("my_food_lists_search_clear").performClick()
-        compose.onNodeWithText("日常午餐 1").performScrollTo()
-        compose.waitForText("日常午餐 1").assertIsDisplayed()
-        compose.onNodeWithText("日常午餐 1").performClick()
+        val secondDraft = drafts.first { it.name == "日常午餐 2" }
+        val secondTag = "my_food_list_draft_item_draft:${secondDraft.id}"
+        compose.waitForTag(secondTag).performScrollTo().performClick()
         compose.waitForTag("food_list_editor_screen").assertIsDisplayed()
         compose.waitForTag("food_list_editor_back").performClick()
 
-        compose.waitForText("日常午餐 1").assertIsDisplayed()
+        waitUntilEnabled("my_food_lists_drafts_button")
+        compose.onNodeWithTag("my_food_lists_drafts_button").performClick()
+        compose.waitForTag(secondTag).assertExists()
+    }
+
+    @Test
+    fun draftBoxDeletesDraftAfterConfirmation() {
+        val container = newContainer()
+        val draft = newPrivateDraft("待删面包草稿")
+        runBlocking { container.campusListDraftStore.save(draft) }
+        compose.setThemedContent {
+            CampusListsHost(
+                container = container,
+                startInCreator = true,
+                onMerchant = {},
+                onUpdate = {},
+                onBack = {},
+                onMessage = {},
+            )
+        }
+        compose.waitForTag("my_food_lists_drafts_button").performClick()
+        compose.waitForText("待删面包草稿").assertIsDisplayed()
+        compose.waitForTag("my_food_list_draft_delete_draft:${draft.id}").performClick()
+        compose.waitForText("删除草稿？").assertIsDisplayed()
+        compose.waitForTag("my_food_list_draft_delete_confirm").performClick()
+        compose.waitForText("还没有草稿。新建或编辑但未发布的食单会收纳在这里。").assertIsDisplayed()
+        compose.onNodeWithText("待删面包草稿").assertDoesNotExist()
+        assertThat(runBlocking { container.campusListDraftStore.list() }).isEmpty()
     }
 
     @Test
@@ -544,6 +581,7 @@ class MyFoodListsUiTest {
             )
         }
 
+        compose.waitForTag("my_food_lists_drafts_button").performClick()
         compose.waitForText("跨重启食单").assertIsDisplayed()
         compose.onNodeWithText("私人").assertDoesNotExist()
         compose.onNodeWithText("跨重启食单").performClick()
@@ -552,6 +590,7 @@ class MyFoodListsUiTest {
         compose.waitForTag("food_list_editor_meta_confirm").performClick()
         compose.waitForTag("food_list_editor_back").performClick()
 
+        compose.waitForTag("my_food_lists_drafts_button").performClick()
         compose.waitForText("跨重启食单已更新").assertIsDisplayed()
         val persisted = runBlocking { restartedContainer.campusListDraftStore.list() }
         assertThat(persisted.single().name).isEqualTo("跨重启食单已更新")
@@ -559,3 +598,4 @@ class MyFoodListsUiTest {
         assertThat(persisted.single().isPrivateList).isTrue()
     }
 }
+

@@ -293,11 +293,25 @@ fun MerchantManagementTab(
     val activeSource = source?.takeIf { it in listNames }
     val importedIds = imports.filter { it.workId == activeSource }.mapTo(mutableSetOf()) { it.merchantId }
     var joining by remember { mutableStateOf<List<String>?>(null) }
+    val joiningGroupInfo by androidx.compose.runtime.produceState(
+        initialValue = emptyMap<String, String>(),
+        joining,
+    ) {
+        if (joining == null) return@produceState
+        value = runCatching {
+            com.campuseats.campus.groupBuyInfoByMerchant(
+                container.groupBuyRepository.getAllActivities(),
+                container.clock.nowEpochMillis(),
+                container.clock.zoneId(),
+            )
+        }.getOrDefault(emptyMap())
+    }
     joining?.let { ids ->
         val items = loaded.filter { it.merchant.id in ids }.map {
             com.campuseats.ui.settings.localFavorite(
                 "merchant", it.merchant.id, it.merchant.name,
                 supplyMode = it.merchant.supplyMode.code,
+                groupBuyInfo = joiningGroupInfo[it.merchant.id].orEmpty(),
             )
         }
         val author by container.authorAccount.author.collectAsState()

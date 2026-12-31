@@ -19,6 +19,8 @@ internal data class SharedFood(
     val school: String? = null, val campus: String? = null, val canteen: String? = null,
     val floor: String? = null, val stall: String? = null,
     val priceCents: Long? = null, val reason: String = "", val art: String? = null,
+    /** 随单品自动带入的公开团购摘要，不含群名或联系方式。 */
+    val groupBuyInfo: String = "",
 ) {
     val location get() = listOfNotNull(school, campus, canteen, floor, stall, merchant)
         .filter(String::isNotBlank).distinct().joinToString(" · ")
