@@ -8,6 +8,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import com.campuseats.foodart.FoodArtInput
+import com.campuseats.ui.components.FoodArtImage
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Share
@@ -66,38 +72,86 @@ private fun PublicShareDialog(
     val shareWhole = whole
     SharePostcardDialog(
         selection = listOf(work, entry, keys, whole), busy = busy, setBusy = { busy = it }, close = close,
-        label = "生成并复制", tag = "copy_public_code", copy = { container.copyShare(it) },
+        publicLayout = true, label = "生成并复制", tag = "copy_public_code", copy = { container.copyShare(it) },
         generate = {
             val service = container.campusListService
             if (entry != null) service.shareShop(container.privateShopStore, work, entry)
             else service.shareSelection(container.privateShopStore, work, keys, shareWhole)
         },
     ) {
-        SharePostcardPreviewCard(
-            target = entry?.name ?: work.name,
-            scope = when {
-                entry != null -> "仅此店 · 最新公开版"
-                whole && work.recommendations.isNotEmpty() ->
-                    "整份食单 · ${work.merchants.size + work.recommendations.size} 项 · 含后续新增"
-                whole -> "整份食单 · 含后续新增"
-                else -> "仅已选商家 · 最新公开版"
-            },
-            count = when {
-                entry != null -> 0
-                !whole -> keys.size
-                work.recommendations.isNotEmpty() -> 0
-                else -> work.merchants.size
-            },
-            credit = "${work.author} · 第 ${work.contentVersion} 版",
-            publicValidity = if (entry != null) "商家移除、食单下架或撤销后失效" else "食单下架或撤销后失效",
-        )
+        PublicPostcard(work, entry, keys)
         if (entry == null && selected.isNotEmpty()) {
             ShareCheck("分享整份食单", whole, !busy) { whole = it }
         }
-        if (!whole && entry == null) {
-            Text(work.merchants.filter { it.id in keys }.joinToString("、") { it.name })
+    }
+}
+
+@Composable
+internal fun PublicPostcard(work: CatalogWork, entry: CatalogMerchant?, keys: Set<String>) {
+    val whole = entry == null && keys.isEmpty()
+    val rows = remember(work, entry, keys) {
+        work.readerEntries().filter { row ->
+            when {
+                entry != null -> row.shop?.id == entry.id
+                whole -> true
+                else -> row.shop?.id in keys
+            }
         }
-        Text("导入后仅可获取作者授权的联系方式。")
+    }
+    val preview = remember(work, rows, entry) {
+        if (whole) work else {
+            val shops = rows.mapNotNull { it.shop }
+            val ids = shops.mapTo(mutableSetOf()) { it.id }
+            work.copy(name = entry?.name ?: work.name, note = "", merchants = shops, items = work.items.filter { it.id in ids },
+                recommendations = emptyList(), entryOrder = emptyList())
+        }
+    }
+    val scope = when {
+        entry != null -> "仅此店 · 最新公开版"
+        !whole -> "仅已选商家 · 最新公开版 · ${keys.size} 家"
+        work.recommendations.isNotEmpty() -> "整份食单 · ${rows.size} 项 · 含后续新增"
+        else -> "整份食单 · 含后续新增 · ${work.merchants.size} 家"
+    }
+    PostcardPaper {
+        FoodListFeatureCover(preview, scopeLabel = "${work.author} · ${rows.size} 项")
+        if (preview.note.isNotBlank()) Text(preview.note, style = MaterialTheme.typography.bodyMedium,
+            maxLines = 3, overflow = TextOverflow.Ellipsis)
+        rows.take(3).forEachIndexed { index, row ->
+            if (index > 0) HorizontalDivider()
+            PostcardEntry(index, row, preview.items.firstOrNull { it.id == row.shop?.id })
+        }
+        if (rows.size > 3) {
+            if (whole) Text("还有 ${rows.size - 3} 条推荐", style = MaterialTheme.typography.bodyMedium)
+            else Text(rows.drop(3).mapNotNull { it.shop?.name }.joinToString("、"))
+        }
+    }
+    Text(scope, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    val validity = if (entry != null) "商家移除、食单下架或撤销后失效" else "食单下架或撤销后失效"
+    Text("第 ${work.contentVersion} 版 · $validity", style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+private fun PostcardEntry(index: Int, row: ReaderEntry, item: CatalogEntry?) {
+    val rec = row.recommendation
+    val name = row.shop?.name ?: requireNotNull(rec).name
+    val art = item?.previewArt() ?: FoodArtInput(item = rec?.name.orEmpty(), itemChoice = rec?.coverIllustration,
+        merchant = row.shop?.name ?: rec?.merchantName.orEmpty(), merchantView = row.shop != null)
+    val summary = if (rec != null) {
+        listOf(rec.merchantName, rec.placeName, rec.priceText, rec.groupBuyInfo)
+    } else item?.previewFields(item.readingRules(SavedHomeLocation.Anywhere), includePrice = true).orEmpty()
+    val caption = summary.filter(String::isNotBlank).distinct().joinToString(" · ")
+    val reason = listOfNotNull(rec?.reason, item?.recommendedDish?.reason, item?.publicIntro)
+        .firstOrNull { it.isNotBlank() && it != caption }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("0${index + 1}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        FoodArtImage(art, Modifier.size(44.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (caption.isNotBlank()) Text(caption, style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (reason != null) Text(reason, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

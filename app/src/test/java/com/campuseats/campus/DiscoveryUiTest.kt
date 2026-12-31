@@ -318,7 +318,9 @@ class DiscoveryUiTest {
         openGuideCard(work.id)
         compose.waitForTag("reader_actions_shop:e1").performScrollTo().performClick()
         compose.waitForTag("share_entry_e1").performScrollTo().performClick()
-        compose.waitForTag("copy_public_code").performClick()
+        compose.waitForTag("copy_public_code").assertIsDisplayed()
+        compose.onNodeWithText("导入后仅可获取", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("copy_public_code").performClick()
         compose.waitForCondition("shop code") {
             (container.externalLaunchPort as FakeExternalLaunchPort).clipboardCopies.isNotEmpty()
         }

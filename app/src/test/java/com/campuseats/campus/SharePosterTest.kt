@@ -68,6 +68,15 @@ class SharePosterTest {
         assertFalse(content.toString().contains("隐藏"))
     }
 
+    @Test fun collageUsesDistinctSharedDishesBeforeGenericPlaceholders() {
+        val rows = listOf(PosterEntry("店1", ""), PosterEntry("手作贝果", ""), PosterEntry("手作贝果", ""),
+            PosterEntry("云吞", ""), PosterEntry("可颂", ""), PosterEntry("面包", ""))
+        val pictures = posterArtKeys(rows)
+        assertEquals(3, pictures.distinct().size)
+        assertFalse("food_g01_plate" in pictures)
+        assertEquals(1, posterArtKeys(rows.take(1)).size)
+    }
+
     @Test fun samplePosterExportsHaveReadableCodes() {
         val code = "P" + "x".repeat(22)
         val data = PosterContent("大学城午餐小记", "泰式打抛饭 · 招牌云吞面 · 手作贝果", "自由基 · 大学城校区",
@@ -82,6 +91,7 @@ class SharePosterTest {
         PosterStyle.entries.forEach { style ->
             val page = renderPoster(RuntimeEnvironment.getApplication(), data, shareQr(code), style, 0)
             assertEquals(code, scanShareBitmap(page))
+            assertEquals(code, scanShareBitmap(Bitmap.createScaledBitmap(page, 540, page.height / 2, true)))
             dir.resolve("${style.name}.png").outputStream().use {
                 assertTrue(page.compress(Bitmap.CompressFormat.PNG, 100, it))
             }

@@ -29,13 +29,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import com.campuseats.ui.theme.PosterPalette
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.campuseats.ui.components.JinchiBowl
 import com.campuseats.storage.Place
 import com.campuseats.storage.PlaceKind
 import kotlinx.coroutines.launch
@@ -55,10 +55,12 @@ internal fun DirectoryTab(label: String, selected: Boolean, tag: String, onClick
             }.padding(horizontal = 9.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, maxLines = 1, color = if (selected) ink else MaterialTheme.colorScheme.onSurfaceVariant,
+        Text(label, maxLines = 1, fontSize = if (mode || tag.startsWith("place_filter_")) LocalTextStyle.current.fontSize else 18.sp, color = if (selected) ink else MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
     }
 }
+
+internal val LocalDirectoryAction = staticCompositionLocalOf<(@Composable () -> Unit)?> { null }
 
 @Composable
 internal fun DirectoryHeader(
@@ -72,15 +74,15 @@ internal fun DirectoryHeader(
 ) {
     val inSquare = onOpenCanteens != null
     var expanded by remember { mutableStateOf(false) }
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.4f
-    val selectedInk = if (inSquare && !dark) PosterPalette.selectedPlace else MaterialTheme.colorScheme.primary
+    val quickAdd = LocalDirectoryAction.current
     Row(
         Modifier
             .fillMaxWidth()
-            .background(if (inSquare) (if (dark) MaterialTheme.colorScheme.surface else PosterPalette.cream) else Color.Transparent)
+            .heightIn(min = 56.dp)
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (quickAdd != null && onBack == null) JinchiBowl(Modifier.size(28.dp))
         if (onBack != null) {
             IconButton(onBack, Modifier.testTag(if (places) "place_list_back" else "merchant_back")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
@@ -99,9 +101,17 @@ internal fun DirectoryHeader(
                 }
             }
         }
-        if (inSquare) {
-        Spacer(Modifier.size(8.dp))
-        } else Box {
+        if (inSquare && onWriteList != null) {
+            TextButton(
+                onClick = onWriteList,
+                modifier = Modifier.testTag("directory_write_list"),
+                contentPadding = PaddingValues(horizontal = 6.dp),
+            ) {
+                Icon(Icons.Default.Edit, null, Modifier.size(17.dp))
+                Spacer(Modifier.width(3.dp))
+                Text("写食单", fontWeight = FontWeight.Bold)
+            }
+        } else if (!inSquare) Box {
             IconButton(
                 onClick = { expanded = true },
                 modifier = Modifier.size(36.dp).testTag(if (places) "place_list_add" else "merchant_add"),
@@ -121,6 +131,7 @@ internal fun DirectoryHeader(
                 }
             }
         }
+        if (!inSquare) quickAdd?.invoke()
     }
 }
 

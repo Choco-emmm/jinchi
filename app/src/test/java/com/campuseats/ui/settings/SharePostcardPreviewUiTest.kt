@@ -8,6 +8,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
+import com.campuseats.campus.CatalogEntry
+import com.campuseats.campus.CatalogMerchant
+import com.campuseats.campus.CatalogWork
+import com.campuseats.storage.backup.ListRecommendation
+import com.campuseats.update.AppVersion
 import com.campuseats.storage.backup.RulePackChoice
 import com.campuseats.storage.backup.RulePackContact
 import com.campuseats.storage.backup.RulePackMerchant
@@ -36,6 +41,34 @@ class SharePostcardPreviewUiTest {
                 MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) { content() }
             }
         }
+    }
+
+    @Test fun narrowPublicPostcardPreviewsOnlySelectedRowsInAuthorOrder() {
+        val work = CatalogWork(
+            "w", "大学", "校区", "东门的午餐和下午茶", "小橘", "全本介绍", 2, 1L, 1, AppVersion.current,
+            merchants = listOf(CatalogMerchant("a", "米饭"), CatalogMerchant("b", "云吞面")),
+            items = listOf(CatalogEntry("b", "云吞面", publicIntro = "手工鲜虾馅")),
+            recommendations = listOf(ListRecommendation(id = "c", name = "可颂")),
+            entryOrder = listOf("m:1", "r:c", "m:0"),
+        )
+        var whole by mutableStateOf(false)
+        render(true) {
+            SharePostcardDialog(whole, false, {}, {}, { error("no upload") }, {}, publicLayout = true) {
+                PublicPostcard(work, null, if (whole) emptySet() else setOf("b"))
+                ShareCheck("分享整份食单", whole, true) { whole = it }
+            }
+        }
+        compose.onNodeWithText("云吞面").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("手工鲜虾馅").assertExists()
+        compose.onNodeWithText("可颂").assertDoesNotExist()
+        compose.onNodeWithText("米饭").assertDoesNotExist()
+        compose.onNodeWithText("全本介绍").assertDoesNotExist()
+        compose.onNodeWithText("分享整份食单").performScrollTo().performClick()
+        compose.onNodeWithText("全本介绍").assertExists()
+        compose.onNodeWithText("云吞面").assertExists()
+        compose.onNodeWithText("可颂").assertExists()
+        compose.onNodeWithText("米饭").assertExists()
+        compose.onNodeWithText("取消").assertIsDisplayed()
     }
 
     @Test fun narrowLightActivityCancelNeverGeneratesOrUploads() {

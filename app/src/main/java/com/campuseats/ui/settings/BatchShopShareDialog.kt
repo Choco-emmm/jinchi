@@ -111,7 +111,7 @@ private fun BatchPostcard(container: AppContainer, ids: List<String>, close: () 
                     ).joinToString(" · "))
                 }
                 if (refs.isNotEmpty()) Text("引用原版仅保留本次分享的内容，不附联系方式。")
-            } else Text("导入后仅可获取原作者授权的联系方式。")
+            }
         }
         shops.forEach { shop ->
             val options = sources[shop.id].orEmpty()

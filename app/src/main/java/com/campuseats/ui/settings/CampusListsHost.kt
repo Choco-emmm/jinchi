@@ -109,6 +109,7 @@ internal fun CampusListsHost(
     onStartFlipping: () -> Unit = onBack,
     embedded: Boolean = false,
     createRequest: Int = 0,
+    onCreateRequestHandled: () -> Unit = {},
 ) {
     val store = container.campusListDraftStore
     val locations = container.preferencesRepository.browseLocations
@@ -356,6 +357,8 @@ internal fun CampusListsHost(
 
     LaunchedEffect(createRequest) {
         if (createRequest > 0) {
+            onCreateRequestHandled()
+            if (editing != null || busy) return@LaunchedEffect
             section = Section.CREATOR
             edit(null)
         }

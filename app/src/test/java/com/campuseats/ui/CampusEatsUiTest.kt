@@ -160,20 +160,39 @@ class CampusEatsUiTest {
         return aiContainer
     }
 
+    private fun seedListMerchant() = runBlocking {
+        container.merchantRepository.createMerchant(
+            MerchantDraft(
+                name = "柳园早茶", aliases = emptyList(), supplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
+                stance = MerchantStance.FAVORITE, noteUrl = null, channels = emptyList(),
+                ruleNote = "本机规则",
+            ),
+        )
+    }
+
     @Test
-    fun guestCanStartCampusListFromMerchantsAndResumeLocalDraftFromProfile() {
-        val local = runBlocking {
-            container.merchantRepository.createMerchant(
-                MerchantDraft(
-                    name = "柳园早茶", aliases = emptyList(), supplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
-                    stance = MerchantStance.FAVORITE, noteUrl = null, channels = emptyList(),
-                    ruleNote = "本机规则",
-                ),
-            )
-        }
+    fun squareWriteShortcutOpensEditorOnlyOnce() {
+        seedListMerchant()
         composeRule.setContent { CampusEatsApp(container) }
         composeRule.waitForTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("directory_food_lists").performClick()
+        composeRule.waitForTag("directory_write_list").performClick()
+        composeRule.waitForTag("food_list_editor_list").assertIsDisplayed()
+        composeRule.waitForTag("merchant_primary").performClick()
+        composeRule.waitForTag("directory_food_lists").performClick()
+        // The square restores the creator section, without replaying the creation request.
+        composeRule.waitForTag("my_food_lists_list").assertIsDisplayed()
+        composeRule.onNodeWithTag("food_list_editor_list").assertDoesNotExist()
+    }
+
+    @Test
+    fun guestCanStartCampusListFromMerchantsAndResumeLocalDraftFromProfile() {
+        val local = seedListMerchant()
+        composeRule.setContent { CampusEatsApp(container) }
+        composeRule.waitForTag("tab_MERCHANTS").performClick()
+        composeRule.waitForTag("directory_food_lists").performClick()
+        composeRule.waitForTag("directory_write_list").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_top_bar_title").assertDoesNotExist()
         composeRule.waitForTag("home_my_lists").performClick()
         composeRule.waitForTag("my_food_lists_list").assertIsDisplayed()
         fun click(text: String) = composeRule.waitForText(text).performScrollTo().performClick()

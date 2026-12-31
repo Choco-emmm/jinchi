@@ -143,12 +143,12 @@ internal fun ReaderEntries(
                 }
                 Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(name, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
-                    if (subtitle.isNotBlank()) Text(subtitle, color = muted, fontSize = 12.sp, lineHeight = 16.sp,
+                    if (subtitle.isNotBlank()) Text(subtitle, color = muted, fontSize = 14.sp, lineHeight = 19.sp,
                         maxLines = if (open) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
                     if (open) {
-                        notes.forEach { Text(it, fontSize = 13.sp, lineHeight = 19.sp) }
+                        notes.forEach { Text(it, fontSize = 15.sp, lineHeight = 22.sp) }
                     } else if (notes.isNotEmpty()) {
-                        Text(notes.first(), color = muted, fontSize = 13.sp, lineHeight = 17.sp,
+                        Text(notes.first(), color = muted, fontSize = 14.sp, lineHeight = 20.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }

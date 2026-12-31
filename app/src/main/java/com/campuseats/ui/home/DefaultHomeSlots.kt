@@ -967,6 +967,7 @@ internal fun rememberDefaultHomeSlots(
                         startInCreator = false,
                         embedded = true,
                         createRequest = writeListRequest,
+                        onCreateRequestHandled = { writeListRequest = 0 },
                         onMerchant = { navController.navigate(AppRoutes.merchantDetail(it)) },
                         onUpdate = { navController.navigate(AppRoutes.UPDATE) },
                         onBack = onBack,

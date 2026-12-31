@@ -218,38 +218,48 @@ internal fun FoodListPrototypeHome(
                     .clip(RoundedCornerShape(8.dp))
                     .clickable { showLocation = true }
                     .testTag("food_home_location")
-                    .padding(vertical = 4.dp),
+                    .padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(1.dp),
             ) {
-                Icon(Icons.Default.LocationOn, contentDescription = null, tint = PosterPalette.listAction, modifier = Modifier.size(16.dp))
-                Text(
-                    text = locationLabel,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "切换地点", tint = PosterPalette.listAction, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.LocationOn, contentDescription = null, tint = PosterPalette.listAction, modifier = Modifier.size(18.dp))
+                BoxWithConstraints(Modifier.weight(1f, fill = false)) {
+                    val style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.ExtraBold,
+                    )
+                    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+                    val label = if (school.isNullOrBlank() || campus.isNullOrBlank() ||
+                        currentLocation is SavedHomeLocation.Region
+                    ) locationLabel else {
+                        // Keep school and campus names intact when the full label cannot fit.
+                        val compact = "$school·$campus"
+                        fun fits(text: String) = measurer.measure(text, style, softWrap = false).size.width <= constraints.maxWidth
+                        when {
+                            fits(locationLabel) -> locationLabel
+                            fits(compact) -> compact
+                            else -> "$school\n$campus"
+                        }
+                    }
+                    Text(label, style = style, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "切换地点", tint = PosterPalette.listAction, modifier = Modifier.size(18.dp))
             }
             IconButton(
                 onClick = { onBulkModeChange(!bulkMode); onBulkWorksChange(emptySet()) },
-                modifier = Modifier.size(30.dp).testTag("multi_source_bulk_toggle"),
+                modifier = Modifier.size(40.dp).testTag("multi_source_bulk_toggle"),
             ) {
                 Icon(Icons.Default.MoreVert, contentDescription = "批量导入", tint = muted, modifier = Modifier.size(18.dp))
             }
             Text(
                 text = "我的食单 ›",
-                fontSize = 13.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 color = ink.copy(alpha = 0.72f),
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onOpenMyLists)
                     .testTag("home_my_lists")
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                    .padding(horizontal = 2.dp, vertical = 10.dp),
             )
         }
 
@@ -270,8 +280,8 @@ internal fun FoodListPrototypeHome(
                     if (query.isEmpty()) {
                         Text(
                             "搜食单、店名、菜品或地点",
-                            color = muted,
-                            style = MaterialTheme.typography.bodyMedium,
+                            color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyLarge,
                         )
                     }
                     BasicTextField(
@@ -281,7 +291,7 @@ internal fun FoodListPrototypeHome(
                             if (mode != DiscoveryMode.LISTS) onModeChange(DiscoveryMode.LISTS)
                         },
                         singleLine = true,
-                        textStyle = TextStyle(color = ink, fontSize = 14.sp),
+                        textStyle = TextStyle(color = ink, fontSize = 16.sp),
                         cursorBrush = SolidColor(ink),
                         modifier = Modifier.fillMaxWidth().testTag("campus_discovery_search"),
                     )
@@ -601,7 +611,7 @@ private fun FoodListCategories(
         else HomeCategory("烘焙", R.drawable.food_b10_croissant, PosterPalette.categoryCanteen),
         HomeCategory("更多", null, PosterPalette.categoryNearby),
     )
-    val largeText = LocalDensity.current.fontScale > 1.3f
+    val largeText = LocalDensity.current.fontScale > 1.1f
     Row(
         modifier = Modifier.fillMaxWidth().then(
             if (largeText) Modifier.horizontalScroll(rememberScrollState()) else Modifier,
@@ -613,7 +623,7 @@ private fun FoodListCategories(
             Row(
                 modifier = Modifier
                     .then(if (largeText) Modifier.padding(horizontal = 6.dp) else Modifier.weight(1f))
-                    .heightIn(min = 40.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (selected) category.tint else Color.Transparent)
                     .clickable { onCategoryChange(if (selected) null else category.label) }
@@ -622,12 +632,12 @@ private fun FoodListCategories(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (category.art != null) {
-                    Image(painterResource(category.art), null, Modifier.size(27.dp), contentScale = ContentScale.Fit)
+                    Image(painterResource(category.art), null, Modifier.size(34.dp), contentScale = ContentScale.Fit)
                 } else {
                     Icon(Icons.Default.MoreVert, contentDescription = null, tint = muted, modifier = Modifier.size(22.dp))
                 }
                 Text(
-                    category.label, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    category.label, fontSize = 15.sp, fontWeight = FontWeight.Bold,
                     color = if (selected) HomeInk else ink, maxLines = 1,
                 )
             }
@@ -820,18 +830,18 @@ private fun SectionTitle(
         modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp), fontWeight = FontWeight.ExtraBold, color = ink, modifier = Modifier.weight(1f))
+        Text(title, style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp), fontWeight = FontWeight.ExtraBold, color = ink, modifier = Modifier.weight(1f))
         if (action != null && onAction != null) {
             Text(
                 action,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = muted,
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
                     .clickable(onClick = onAction)
                     .then(if (actionTag != null) Modifier.testTag(actionTag) else Modifier)
-                    .padding(4.dp),
+                    .padding(vertical = 10.dp, horizontal = 4.dp),
             )
         }
     }
@@ -845,16 +855,16 @@ private fun HomeMerchantRow(
     onClick: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 9.dp),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        FoodArtImage(preview.art, Modifier.size(40.dp))
+        FoodArtImage(preview.art, Modifier.size(54.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(preview.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(preview.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (preview.subtitle.isNotBlank()) Text(
                 preview.subtitle,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -868,7 +878,7 @@ private fun HomeMerchantRow(
                 color = PosterPalette.listAction,
             )
         }
-        Icon(Icons.Default.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp), tint = muted)
+        Icon(Icons.Default.ChevronRight, contentDescription = null, modifier = Modifier.size(20.dp), tint = muted)
     }
 }
 
@@ -969,7 +979,7 @@ internal fun FoodListFeatureCover(
         border = BorderStroke(1.dp, HomeInk.copy(alpha = 0.10f)),
         shape = shape,
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = if (onClick == null) 120.dp else 146.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = if (onClick == null) 144.dp else 174.dp)) {
             val width = maxWidth
             Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(14.dp)) {
                 val side = size.height / 2
@@ -979,17 +989,17 @@ internal fun FoodListFeatureCover(
             }
             Image(
                 painterResource(art.first()), null,
-                Modifier.align(Alignment.CenterEnd).offset(x = (-5).dp).size(width * .34f),
+                Modifier.align(Alignment.CenterEnd).offset(x = (-5).dp).size(width * .39f),
                 contentScale = ContentScale.Fit,
             )
             Image(
                 painterResource(art[1]), null,
-                Modifier.align(Alignment.BottomEnd).offset(x = width * -.24f, y = (-12).dp).size(width * .18f),
+                Modifier.align(Alignment.BottomEnd).offset(x = width * -.21f, y = (-12).dp).size(width * .21f),
                 contentScale = ContentScale.Fit,
             )
             Image(
                 painterResource(art[2]), null,
-                Modifier.align(Alignment.BottomEnd).offset(x = 10.dp, y = 6.dp).size(width * .20f),
+                Modifier.align(Alignment.BottomEnd).offset(x = 10.dp, y = 6.dp).size(width * .23f),
                 contentScale = ContentScale.Fit,
             )
             Text(
@@ -997,28 +1007,34 @@ internal fun FoodListFeatureCover(
                 modifier = Modifier.align(Alignment.TopEnd).offset(x = width * -.31f, y = 5.dp),
             )
             Column(
-                Modifier.align(Alignment.CenterStart).fillMaxWidth(.61f)
+                Modifier.align(Alignment.CenterStart).fillMaxWidth(.60f)
                     .padding(start = 14.dp, top = 13.dp, bottom = 21.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     "— Jinchi Special", fontStyle = FontStyle.Italic, fontFamily = FontFamily.Serif,
-                    fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = HomeInk,
+                    fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold, color = HomeInk,
                 )
                 Text(
                     work.name.ifBlank { "未命名食单" }, fontWeight = FontWeight.Black, color = HomeInk,
-                    fontSize = (width.value * .077f).coerceIn(22f, 31f).sp,
-                    lineHeight = (width.value * .094f).coerceIn(27f, 38f).sp,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        lineBreak = androidx.compose.ui.text.style.LineBreak.Heading,
+                    ),
+                    fontSize = (width.value * .088f).coerceIn(24f, 34f).sp,
+                    lineHeight = (width.value * .112f).coerceIn(31f, 42f).sp,
                     maxLines = if (onClick == null) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     scopeLabel?.takeIf { it.isNotBlank() } ?: "${work.author.ifBlank { "同学" }}   ·   $summary",
-                    fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = HomeInk,
+                    fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, color = HomeInk,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        lineBreak = androidx.compose.ui.text.style.LineBreak.Heading,
+                    ),
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 if (onClick != null) {
                     Text(
-                        "查看食单 →", fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = HomeInk,
+                        "查看食单 →", fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, color = HomeInk,
                         modifier = Modifier.padding(top = 3.dp)
                             .background(HomePaper, RoundedCornerShape(5.dp)).padding(horizontal = 9.dp, vertical = 5.dp),
                     )
