@@ -3,6 +3,8 @@ package com.campuseats.ui.settings
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -73,6 +75,24 @@ internal fun ShareSuccessDialog(
     }
     val ready = deadline != null && unavailable == null && !expired()
     Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        if (preview && unavailable == null) {
+            Surface(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier.safeDrawingPadding().padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text("海报预览", style = MaterialTheme.typography.titleMedium)
+                        TextButton(onClick = ::back, modifier = Modifier.align(Alignment.CenterStart)) { Text("返回") }
+                    }
+                    PosterPreview(
+                        container, code, requireNotNull(qr), { !expired() && unavailable == null },
+                        onUnavailable = { unavailable = it },
+                    )
+                }
+            }
+            return@Dialog
+        }
         Surface(
             modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(0.94f).heightIn(max = 720.dp),
             shape = MaterialTheme.shapes.large,
@@ -85,18 +105,12 @@ internal fun ShareSuccessDialog(
                 ) {
                     Text(when {
                         unavailable != null -> "分享不可用"
-                        preview -> "海报预览"
                         expires != null -> "海报与二维码"
                         else -> "分享成功"
                     }, style = MaterialTheme.typography.titleLarge)
                     val failure = unavailable
                     if (failure != null) {
                         Text(failure, color = MaterialTheme.colorScheme.error)
-                    } else if (preview) {
-                        PosterPreview(
-                            container, code, requireNotNull(qr), { !expired() && unavailable == null },
-                            onUnavailable = { unavailable = it },
-                        )
                     } else {
                         qr?.let { Image(it.asImageBitmap(), "今吃分享二维码", Modifier.size(160.dp)) }
                         Text(code, style = MaterialTheme.typography.bodyMedium)
@@ -137,7 +151,7 @@ internal fun ShareSuccessDialog(
                         Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     }
                     TextButton(onClick = if (failure == null) ::back else dismiss) {
-                        Text(if (preview && failure == null) "返回" else "关闭")
+                        Text("关闭")
                     }
                 }
             }
@@ -146,7 +160,7 @@ internal fun ShareSuccessDialog(
 }
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PosterPreview(
+private fun ColumnScope.PosterPreview(
     container: AppContainer,
     code: String,
     qr: Bitmap,
@@ -174,7 +188,7 @@ private fun PosterPreview(
     val content = data
     if (content != null) {
         val count = remember(content, style) { posterPageCount(content, style) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             PosterStyle.entries.forEach { item ->
                 FilterChip(selected = item == style, enabled = !busy, label = { Text(item.label) }, onClick = {
                     style = item
@@ -206,8 +220,23 @@ private fun PosterPreview(
             }
             val page = image
             if (page != null) {
-                Image(page.asImageBitmap(), "含分享二维码的海报",
-                    Modifier.fillMaxWidth().aspectRatio(page.width.toFloat() / page.height))
+                var expanded by remember { mutableStateOf(false) }
+                val scroll = key(expanded) { rememberScrollState() }
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                        .testTag(if (expanded) "poster_full_width" else "poster_fit")
+                        .then(if (expanded) Modifier.verticalScroll(scroll) else Modifier),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val size = if (expanded) Modifier.fillMaxWidth().aspectRatio(page.width.toFloat() / page.height)
+                        else Modifier.fillMaxSize()
+                    Image(
+                        page.asImageBitmap(), "含分享二维码的海报",
+                        size.clickable(onClickLabel = if (expanded) "查看全图" else "放大查看") {
+                            expanded = !expanded
+                        },
+                    )
+                }
                 fun export(save: Boolean) {
                     if (!available() || busy) return
                     busy = true
@@ -228,7 +257,10 @@ private fun PosterPreview(
                         } finally { busy = false }
                     }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    modifier = Modifier.padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                ) {
                     Button(enabled = available() && !busy, onClick = { export(false) }) { Text("分享海报") }
                     OutlinedButton(enabled = available() && !busy, onClick = { export(true) }) {
                         Text(if (count > 1) "保存当前页" else "保存到相册")
