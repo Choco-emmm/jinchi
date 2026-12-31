@@ -139,7 +139,7 @@ fun FoodListEditorScreen(
     var showBatchDialog by remember { mutableStateOf(false) }
     var showBatchOrganize by remember { mutableStateOf(false) }
     var showSectionsDialog by remember { mutableStateOf(false) }
-    var showShareDialog by remember { mutableStateOf(false) }
+    var openingPublish by remember { mutableStateOf(false) }
     var showPreview by remember { mutableStateOf(false) }
     var showCoverPicker by remember { mutableStateOf(false) }
     var editingMerchantKey by remember { mutableStateOf<String?>(null) }
@@ -304,7 +304,17 @@ fun FoodListEditorScreen(
                         Text("批量整理")
                     }
                     Button(
-                        onClick = { showShareDialog = true },
+                        enabled = !openingPublish,
+                        onClick = {
+                            openingPublish = true
+                            scope.launch {
+                                try {
+                                    if (controller.flushNow()) onShareAndPublish(controller.currentDraft.value)
+                                } finally {
+                                    openingPublish = false
+                                }
+                            }
+                        },
                         modifier = Modifier
                             .weight(1.3f)
                             .testTag("food_list_editor_share_publish"),
@@ -709,20 +719,6 @@ fun FoodListEditorScreen(
             draft = draft,
             onUpdateDraft = { transform -> controller.update(transform) },
             onDismiss = { showSectionsDialog = false },
-        )
-    }
-
-    if (showShareDialog) {
-        SharePublishDialog(
-            draft = draft,
-            onDismiss = { showShareDialog = false },
-            onProceedToExport = {
-                showShareDialog = false
-                scope.launch {
-                    controller.flushNow()
-                    onShareAndPublish(controller.currentDraft.value)
-                }
-            },
         )
     }
 
@@ -1726,45 +1722,6 @@ private fun RecommendationEditDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
-}
-
-@Composable
-private fun SharePublishDialog(
-    draft: CampusListDraft,
-    onDismiss: () -> Unit,
-    onProceedToExport: () -> Unit,
-) {
-    AlertDialog(
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        onDismissRequest = onDismiss,
-        modifier = Modifier
-            .fillMaxWidth(0.92f)
-            .testTag("food_list_editor_share_dialog"),
-        title = { Text("分享与发布") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = if (draft.isRevisionDraft) {
-                        "当前为已发布食单的本机修订草稿（基线第 ${draft.baseVersion} 版）。本地自动保存不会改动线上版本，进入下一步可核对对外字段并提交修订或导出分享。"
-                    } else {
-                        "当前食单默认仅保存在本机。进入下一步可勾选要对外分享的商家规则、生成分享文件或投稿发布。"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = onProceedToExport,
-                modifier = Modifier.testTag("food_list_editor_open_export"),
-            ) {
-                Text("进入分享与发布")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("暂不分享") }
         },
     )
 }

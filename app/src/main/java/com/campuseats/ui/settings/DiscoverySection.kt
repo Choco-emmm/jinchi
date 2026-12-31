@@ -75,10 +75,6 @@ import com.campuseats.core.AppContainer
 import com.campuseats.foodart.FoodArtInput
 import com.campuseats.storage.UserPreferences
 import com.campuseats.ui.components.FoodArtImage
-import com.campuseats.ui.lists.FoodListCoverCard
-import com.campuseats.ui.lists.FoodListCoverTheme
-import com.campuseats.ui.lists.rememberCoverDrawables
-import com.campuseats.ui.lists.resolveCoverThemeCode
 import com.campuseats.storage.backup.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -128,6 +124,7 @@ internal fun DiscoverLists(
     savedToOpen: String? = null,
     onSavedConsumed: () -> Unit = {},
     readerScroll: androidx.compose.foundation.ScrollState = rememberScrollState(),
+    detailModifier: Modifier = Modifier,
     onCreateList: () -> Unit = {},
     onLocateFeedback: (suspend (String, FeedbackItem) -> Boolean)? = null,
     onReportWork: suspend (String, WorkReportReason, String) -> Unit = { id, reason, note ->
@@ -548,7 +545,7 @@ internal fun DiscoverLists(
     if (catalogStatus != CatalogStatus.Failed) {
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
-    if (pending.isNotEmpty()) {
+    if (current == null && pending.isNotEmpty()) {
         Text("待处理的食单分享", style = MaterialTheme.typography.titleMedium)
         pending.forEach { entry ->
             PendingImportRow(
@@ -769,6 +766,7 @@ internal fun DiscoverLists(
             }
         } else null
         GuideDetailPane(
+            modifier = detailModifier,
             container = container,
             work = work,
             follows = follows,
@@ -994,9 +992,8 @@ internal fun DiscoverLists(
         },
         onBulkWorksChange = { bulkWorks = it },
         aggregation = aggregation,
-        onOpenWork = { work ->
-            read(work)
-        },
+        onOpenWork = { work -> read(work) },
+        onOpenEntry = { work, key -> read(work, key) },
         onOpenMyLists = onOpenMyLists,
         onOpenDraft = onCreateList,
         onRetry = { refreshCatalog() },
@@ -1205,6 +1202,7 @@ private fun WorkReportMenu(
     workId: String,
     submit: suspend (String, WorkReportReason, String) -> Unit,
     onMessage: (String) -> Unit,
+    actions: @Composable (() -> Unit) -> Unit,
 ) {
     var expanded by remember(workId) { mutableStateOf(false) }
     var open by remember(workId) { mutableStateOf(false) }
@@ -1214,6 +1212,7 @@ private fun WorkReportMenu(
         }
         // Dispose the popup before attaching a second focusable window.
         if (!open) DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            actions { expanded = false }
             DropdownMenuItem(text = { Text("举报违规食单") }, onClick = {
                 expanded = false
                 open = true
@@ -1283,6 +1282,7 @@ private fun WorkReportMenu(
 
 @Composable
 private fun GuideDetailPane(
+    modifier: Modifier,
     saved: SavedPublicWork?,
     onSaveWork: (Boolean) -> Unit,
     container: AppContainer,
@@ -1306,10 +1306,18 @@ private fun GuideDetailPane(
     onEditOwnWork: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val published = remember(work) { work.readerEntries() }
     val sections = remember(work) {
-        buildMap<String, String> {
+        val assigned = buildMap<String, String> {
             work.recommendations.forEach { rec -> rec.section?.takeIf { it.isNotBlank() }?.let { put("rec:" + rec.id, it) } }
             work.items.forEach { item -> item.section?.takeIf { it.isNotBlank() }?.let { put("shop:" + item.id, it) } }
+        }
+        readerChapterOrder(published.map { it.key }, work.sections, assigned)
+    }
+    val readingOrder = remember(work) {
+        if (sections.isEmpty()) published else {
+            val entries = published.associateBy { it.key }
+            sections.keys.map { entries.getValue(it) }
         }
     }
     val anchors = remember(work) {
@@ -1317,6 +1325,9 @@ private fun GuideDetailPane(
             .associateWith { BringIntoViewRequester() }
     }
     val directory = remember(work) { BringIntoViewRequester() }
+    var choosing by remember(work.id) { mutableStateOf(false) }
+    val picking = choosing || selected.isNotEmpty()
+    val collapsed = remember(work) { androidx.compose.runtime.mutableStateListOf<String>() }
     var directoryVisible by remember(work) { mutableStateOf(false) }
     var chapter by remember(work) { mutableStateOf<String?>(null) }
     LaunchedEffect(work, targetKey) {
@@ -1326,7 +1337,6 @@ private fun GuideDetailPane(
         }
     }
     var flipOpen by remember(work.id) { mutableStateOf(false) }
-    var more by remember(work.id) { mutableStateOf(false) }
     val taste by remember(container) { container.tasteProfileRepository.observeProfile() }.collectAsState(null)
     val shops by remember(container) { container.merchantRepository.observeAllMerchants() }.collectAsState(null)
     val tracked by remember(container) { container.trackedItemRepository.observeAll() }.collectAsState(null)
@@ -1353,26 +1363,36 @@ private fun GuideDetailPane(
         }
     }
     val followed = follows.firstOrNull { it.workId == work.id }
-    val coverDraft = remember(work) { work.toCoverDraft() }
-    val coverTheme = remember(coverDraft) { resolveCoverThemeCode(coverDraft) }
-    val coverDrawables = rememberCoverDrawables(coverDraft, coverTheme)
+    val scopeLabel = when (work.effectiveScopeKind()) {
+        SCOPE_MULTI_CAMPUS -> work.scopeTargets.orEmpty().joinToString("、") { "${it.school} ${it.campus}" }
+        SCOPE_REGION -> if (work.region == REGION_GZ_UNIVERSITY_TOWN) "广州大学城" else work.region.orEmpty()
+        SCOPE_ANYWHERE -> "不限地点"
+        else -> listOf(work.school, work.campus).filter(String::isNotBlank).joinToString(" · ")
+    }
     val ink = MaterialTheme.colorScheme.onSurface
     val orange = PosterPalette.listAction
-    Column(
-        Modifier.padding(top = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    val group = work.merchants.isNotEmpty() && work.isGroupList()
+    val canFlip = !busy && taste != null && shops != null && tracked != null
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("campus_detail_back")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回目录")
             }
-            Text(
-                if (onEditOwnWork != null) "我的食单" else "食单详情",
-                modifier = Modifier.weight(1f),
-                fontSize = 20.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            Row(
+                Modifier.weight(1f).clickable(onClick = onAuthor).testTag("reader_author").heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(Modifier.size(28.dp).background(PosterPalette.artBackground, CircleShape), contentAlignment = Alignment.Center) {
+                    Text(work.author.take(1).ifBlank { "食" }, fontWeight = FontWeight.Bold, color = ink)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(work.author.ifBlank { "同学" }, fontSize = 14.sp, lineHeight = 17.sp,
+                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("第 ${work.contentVersion} 版", fontSize = 12.sp, lineHeight = 15.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             IconButton(
                 enabled = !busy,
                 onClick = { onSaveWork(saved != null) },
@@ -1384,246 +1404,133 @@ private fun GuideDetailPane(
                     tint = if (saved == null) MaterialTheme.colorScheme.onSurface else PosterPalette.favorite,
                 )
             }
-            WorkReportMenu(work.id, onReportWork, onMessage)
             if (work.merchants.isNotEmpty()) ShareSelectionButton(container, work, selected, onMessage)
-        }
-        FoodListCoverCard(
-            title = work.name,
-            authorLabel = work.author,
-            itemCountLabel = listOfNotNull(
-                "${work.merchants.size} 家".takeIf { work.merchants.isNotEmpty() },
-                "${work.recommendations.size} 条推荐".takeIf { work.recommendations.isNotEmpty() },
-            ).joinToString(" · "),
-            themeCode = coverTheme,
-            drawables = coverDrawables,
-            showTicket = false,
-        )
-        TextButton(onClick = onAuthor, modifier = Modifier.testTag("reader_author")) {
-            Text(work.author.ifBlank { "同学" }, fontWeight = FontWeight.Bold)
-        }
-        Text(
-            buildString {
-                append("第 ${work.contentVersion} 版")
-                when (work.effectiveScopeKind()) {
-                    SCOPE_MULTI_CAMPUS -> append(" · " + work.scopeTargets.orEmpty().joinToString("、") { "${it.school} ${it.campus}" })
-                    SCOPE_REGION -> append(" · " + if (work.region == REGION_GZ_UNIVERSITY_TOWN) "广州大学城" else work.region.orEmpty())
-                    SCOPE_ANYWHERE -> append(" · 不限地点")
-                }
-                if (work.effectiveScopeKind() !in setOf(SCOPE_MULTI_CAMPUS, SCOPE_REGION, SCOPE_ANYWHERE) && work.school.isNotBlank()) {
-                    append(" · ")
-                    append(work.school)
-                    if (work.campus.isNotBlank()) append(" ${work.campus}")
-                }
-            },
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (work.note.isNotBlank()) {
-            Text(work.note, fontSize = 15.sp, lineHeight = 22.sp, color = ink)
-        }
-        work.derivedFrom?.let {
-            Text(
-                "派生自《${it.name}》· ${it.author} · 第${it.version}版",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        if (onEditOwnWork != null) {
-            if (feedbackOwner != null && onLocateFeedback != null) {
-                WorkFeedback(container.authorAccount, feedbackOwner, work.id) { item ->
-                    onLocateFeedback(feedbackOwner, item)
-                }
-            }
-            Button(
-                enabled = !busy,
-                onClick = onEditOwnWork,
-                colors = ButtonDefaults.buttonColors(containerColor = orange, contentColor = PosterPalette.onAction),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().testTag("campus_detail_edit_own_work"),
-            ) { Text("编辑我的食单", fontWeight = FontWeight.ExtraBold) }
-            Text(
-                "仅作者本人可见；修改后保存草稿，随时可直接发布修订。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        if (work.merchants.isNotEmpty() && work.isGroupList()) {
-            Button(
-                onClick = { onPreview(work.merchants.map { it.id }) },
-                enabled = !busy,
-                colors = ButtonDefaults.buttonColors(containerColor = orange, contentColor = PosterPalette.onAction),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().testTag("reader_import_all"),
-            ) {
-                Text("全部导入（${work.merchants.size} 家）")
-            }
-            TextButton(onClick = { scope.launch { anchors["shop:" + work.merchants.first().id]?.bringIntoView() } }) {
-                Text("挑选商家")
-            }
-        }
-        OutlinedButton(
-            enabled = !busy && taste != null && shops != null && tracked != null,
-            onClick = { flipOpen = true },
-            modifier = Modifier.fillMaxWidth().testTag("campus_rec_flip_open"),
-        ) { Text("食单内翻牌") }
-        TextButton(onClick = { more = !more }) { Text(if (more) "收起操作" else "更多操作") }
-        if (more) {
-            if (followed == null) {
-                TextButton(enabled = !busy, onClick = { onFollow(FollowScope()) },
-                    modifier = Modifier.testTag("campus_follow_whole")) { Text("整份更新提醒") }
-                if (selected.isNotEmpty()) {
-                    TextButton(enabled = !busy, onClick = {
-                        onFollow(FollowScope(FollowScopeKind.SELECTED_ENTRIES, selected.toList()))
-                    }, modifier = Modifier.testTag("campus_follow_selected")) { Text("仅提醒已选商家") }
-                }
-            } else {
-                TextButton(enabled = !busy, onClick = onUnfollow) { Text("取消关注") }
-            }
-            if (work.merchants.isNotEmpty() && !work.isGroupList()) {
-                TextButton(onClick = { scope.launch { anchors["shop:" + work.merchants.first().id]?.bringIntoView() } }) {
-                    Text("挑选导入商家")
-                }
-            }
-            TextButton(enabled = !busy, onClick = onCopyDraft) { Text("复制为我的食单") }
-        }
-        if (sections.isNotEmpty()) {
-            TextButton(modifier = Modifier.bringIntoViewRequester(directory), onClick = { directoryVisible = !directoryVisible }) {
-                Text(if (directoryVisible) "收起目录" else "章节目录")
-            }
-            if (directoryVisible) (work.sections + sections.values).distinct().forEach { name ->
-                val first = sections.entries.firstOrNull { it.value == name && it.key in anchors }
-                if (first != null) TextButton(modifier = Modifier.testTag("reader_chapter_$name"), onClick = {
-                    chapter = name
-                    scope.launch { anchors[first.key]?.bringIntoView() }
-                }) { Text(name) }
-            }
-        }
-        if (work.recommendations.isNotEmpty()) {
-            Text("食单里的独立推荐", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(
-                "只推荐具体单品或场所；所属商家/档口仅说明来源，不代表推荐整店。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        work.recommendations.forEach { raw ->
-            val rec = raw.normalized() ?: return@forEach
-            val sourceIds = remember(work, rec) { sourceEntryIdsFor(work, rec) }
-            val key = "rec:" + rec.id
-            SectionHeading(key, sections, chapter) { scope.launch { directory.bringIntoView() } }
-            Card(Modifier.fillMaxWidth().bringIntoViewRequester(anchors.getValue(key)).testTag("campus_rec_${rec.id}")) {
-                Column(
-                    Modifier.fillMaxWidth().padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        buildString {
-                            append(if (rec.kind == ListRecommendation.KIND_PLACE) "场所 · " else "单品 · ")
-                            append(rec.name)
-                            if (rec.merchantName.isNotBlank()) append(" · 来源：${rec.merchantName}")
-                            if (rec.placeName.isNotBlank()) append(" · ${rec.placeName}")
-                            if (rec.priceText.isNotBlank()) append(" · ${rec.priceText}")
-                        },
-                        style = MaterialTheme.typography.titleSmall,
+            WorkReportMenu(work.id, onReportWork, onMessage) { dismiss ->
+                DropdownMenuItem(
+                    text = { Text("复制为我的食单") }, enabled = !busy,
+                    onClick = { dismiss(); onCopyDraft() },
+                )
+                if (followed == null) {
+                    DropdownMenuItem(
+                        text = { Text("整份更新提醒") }, enabled = !busy,
+                        modifier = Modifier.testTag("campus_follow_whole"),
+                        onClick = { dismiss(); onFollow(FollowScope()) },
                     )
-                    if (rec.reason.isNotBlank()) Text("推荐理由：${rec.reason}")
-                    FavoriteActions(container, favoriteMenuItemFrom(work, rec, container.clock.nowEpochMillis()), onMessage)
-                    if (sourceIds.isNotEmpty()) {
-                        OutlinedButton(
-                            enabled = !busy && sourceIds.isNotEmpty(),
-                            onClick = { onPreview(sourceIds) },
-                            modifier = Modifier.testTag("campus_rec_import_source_${rec.id}"),
-                        ) { Text("仅导入该来源") }
-                    }
+                    if (selected.isNotEmpty()) DropdownMenuItem(
+                        text = { Text("仅提醒已选商家") }, enabled = !busy,
+                        modifier = Modifier.testTag("campus_follow_selected"),
+                        onClick = { dismiss(); onFollow(FollowScope(FollowScopeKind.SELECTED_ENTRIES, selected.toList())) },
+                    )
+                } else {
+                    DropdownMenuItem(
+                        text = { Text("关闭更新提醒") }, enabled = !busy,
+                        onClick = { dismiss(); onUnfollow() },
+                    )
                 }
             }
         }
-        work.merchants.forEachIndexed { index, merchant ->
-            val key = "shop:" + merchant.id
-            SectionHeading(key, sections, chapter) { scope.launch { directory.bringIntoView() } }
-            val checked = merchant.id in selected
-            val item = work.items.firstOrNull { it.id == merchant.id }
-            val subtitle = listOfNotNull(
-                item?.recommendedDish?.name?.takeIf { it.isNotBlank() },
-                item?.canteen?.takeIf { it.isNotBlank() },
-                item?.stall?.takeIf { it.isNotBlank() },
-            ).joinToString(" · ").ifBlank { "这家店已收进食单" }
-            Column(Modifier.fillMaxWidth().bringIntoViewRequester(anchors.getValue(key))) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .toggleable(checked, !busy, Role.Checkbox) { onToggleMerchant(merchant.id) }
-                        .padding(vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "%02d".format(index + 1),
-                        color = orange,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(end = 8.dp),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(PosterPalette.artBackground),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        FoodArtImage(
-                            input = FoodArtInput(
-                                dish = item?.recommendedDish?.name.orEmpty(),
-                                item = item?.recommendedDish?.name.orEmpty(),
-                                merchant = merchant.name,
-                                merchantId = merchant.id,
-                                merchantView = item?.recommendedDish?.name.isNullOrBlank(),
-                            ),
-                            modifier = Modifier.size(40.dp),
-                        )
-                    }
-                    Column(
-                        Modifier.weight(1f).padding(start = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(merchant.name, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = ink)
-                        Text(
-                            subtitle,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    ShareShopButton(container, work, merchant, onMessage)
-                    Checkbox(checked, null)
-                }
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            FoodListFeatureCover(work, scopeLabel = scopeLabel)
+            if (work.note.isNotBlank()) {
+                Text(work.note, Modifier.padding(top = 8.dp), fontSize = 15.sp, lineHeight = 22.sp, color = ink)
             }
-            if (onEditOwnWork == null) {
-                com.campuseats.ui.lists.ReaderFeedbackMenu(
-                    container.campusListService, work.id, work.name, merchant.id, merchant.name, onMessage,
+            work.derivedFrom?.let {
+                Text(
+                    "派生自《${it.name}》· ${it.author} · 第${it.version}版",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            val entry = item
-            val info = listOfNotNull(entry?.floor, entry?.publicIntro, entry?.ruleNote,
-                entry?.recommendedDish?.let { listOf(it.price, it.location, it.reason).filter(String::isNotBlank).joinToString(" · ") },
-                "今日开团情况未知".takeIf { entry?.supplyMode == "CAMPUS_GROUP_MEAL" },
-            ).filter { it.isNotBlank() }
-            val details = info + entry?.readingRules(location).orEmpty()
-            if (details.isNotEmpty()) Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                FavoriteActions(container, catalogFavorite(work, merchant), onMessage)
-                TextButton(enabled = !busy, onClick = { onPreview(listOf(merchant.id)) }) { Text("仅导入这家") }
+
+            if (onEditOwnWork != null) {
+                if (feedbackOwner != null && onLocateFeedback != null) {
+                    WorkFeedback(container.authorAccount, feedbackOwner, work.id) { item ->
+                        onLocateFeedback(feedbackOwner, item)
+                    }
+                }
             }
-            androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("全部推荐 · ${work.merchants.size + work.recommendations.size}", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    if (sections.isNotEmpty()) {
+                        TextButton(modifier = Modifier.bringIntoViewRequester(directory), onClick = { directoryVisible = !directoryVisible }) {
+                            Text(if (directoryVisible) "收起目录" else "章节目录")
+                        }
+                    }
+                    if (group || onEditOwnWork != null) TextButton(
+                        enabled = canFlip, onClick = { flipOpen = true },
+                        modifier = Modifier.testTag("campus_rec_flip_open"),
+                    ) { Text("翻一张") }
+                }
+            }
+            if (directoryVisible) (work.sections + sections.values).distinct().forEach { name ->
+                    val first = sections.entries.firstOrNull { it.value == name && it.key in anchors }
+                    if (first != null) TextButton(modifier = Modifier.testTag("reader_chapter_$name"), onClick = {
+                        chapter = name
+                        collapsed.remove(name)
+                        scope.launch {
+                            androidx.compose.runtime.withFrameNanos { }
+                            anchors[first.key]?.bringIntoView()
+                        }
+                    }) { Text(name) }
+                }
+            ReaderEntries(
+                container, work, location, anchors, readingOrder, sections, chapter, collapsed, picking, selected, busy,
+                allowFeedback = onEditOwnWork == null, onMessage = onMessage,
+                onReturn = { scope.launch { directory.bringIntoView() } },
+                onToggle = onToggleMerchant, onPreview = onPreview,
+            )
         }
-        if (work.merchants.isNotEmpty()) Button(
-            enabled = selected.isNotEmpty() && !busy,
-            onClick = { onPreview(selected.toList()) },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("预览差异（${selected.size} 家）") }
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (picking) {
+                TextButton(enabled = !busy, onClick = {
+                    selected.forEach(onToggleMerchant)
+                    choosing = false
+                }, modifier = Modifier.testTag("reader_cancel_pick")) { Text("取消挑选") }
+                Button(
+                    enabled = !busy && selected.isNotEmpty(), onClick = { onPreview(selected.toList()) },
+                    modifier = Modifier.weight(1f),
+                ) { Text(if (selected.isEmpty()) "请勾选商家" else "预览差异（${selected.size} 家）") }
+            } else {
+                if (work.merchants.isNotEmpty()) OutlinedButton(
+                    enabled = !busy,
+                    onClick = {
+                        collapsed.clear()
+                        choosing = true
+                        scope.launch {
+                            androidx.compose.runtime.withFrameNanos { }
+                            readingOrder.firstOrNull { it.shop != null }?.let { anchors[it.key]?.bringIntoView() }
+                        }
+                    },
+                    modifier = Modifier.weight(1f).testTag("reader_pick"),
+                ) { Text("挑选导入") }
+                when {
+                    onEditOwnWork != null -> Button(
+                        enabled = !busy, onClick = onEditOwnWork,
+                        modifier = Modifier.weight(1.4f).testTag("campus_detail_edit_own_work"),
+                    ) { Text("编辑我的食单") }
+                    group -> Button(
+                        enabled = !busy, onClick = { onPreview(work.merchants.map { it.id }) },
+                        colors = ButtonDefaults.buttonColors(containerColor = orange, contentColor = PosterPalette.onAction),
+                        modifier = Modifier.weight(1.4f).testTag("reader_import_all"),
+                    ) { Text("全部导入（${work.merchants.size} 家）") }
+                    else -> Button(
+                        enabled = canFlip, onClick = { flipOpen = true },
+                        modifier = Modifier.weight(1.4f).testTag("campus_rec_flip_open"),
+                    ) { Text("食单内翻牌") }
+                }
+            }
+        }
     }
     if (flipOpen) {
         var session by remember(flipDeck) {

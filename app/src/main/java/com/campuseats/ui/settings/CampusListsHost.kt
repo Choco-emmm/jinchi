@@ -9,6 +9,8 @@ import com.campuseats.ui.lists.WorkActions
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -43,6 +45,7 @@ import com.campuseats.campus.AuthorWork
 import com.campuseats.campus.CatalogWork
 import com.campuseats.campus.FavoriteMenuItem
 import com.campuseats.campus.PartialSubmitOutcome
+import com.campuseats.campus.recoverRevision
 import com.campuseats.campus.SavedPublicWork
 import com.campuseats.storage.backup.ListRecommendation
 import com.campuseats.campus.adoptFeedback
@@ -522,10 +525,12 @@ internal fun CampusListsHost(
                             myPublishedWorks = (myPublishedWorks.filterNot { it.id == outcome.updatedWork.id } + outcome.updatedWork)
                             myWorksOwner = revisionOwner
                             publishingWork = outcome.updatedWork
-                            val remaining = outcome.rebase.remainingDraft
-                            publishingDraft = remaining ?: outcome.updatedWork.correction(revisionOwner)
-                            if (remaining != null && editing?.id == remaining.id) {
-                                editing = remaining
+                            // 发布完返回编辑器时也必须使用新版本，避免下一次编辑又写回旧草稿。
+                            val next = outcome.rebase.remainingDraft ?: outcome.updatedWork.correction(revisionOwner)
+                            publishingDraft = next
+                            if (editing?.id == activePublishingDraft.id) {
+                                editing = next
+                                catalog = catalog?.let { next.resume(it) }
                                 editorSessionVersion++
                             }
                             drafts = store.list()
@@ -542,7 +547,7 @@ internal fun CampusListsHost(
                             publicationRefresh++
                         }
                         is PartialSubmitOutcome.Conflict -> {
-                            // 服务端版本冲突时拉一次最新作品，让页面切换到线上最新版并给出放弃旧草稿入口。
+                            // 服务端版本冲突时拉一次最新作品，让页面切换到线上最新版并提供逐项核对入口。
                             runCatchingUnlessCancelled { container.authorAccount.works(revisionOwner) }
                                 .onSuccess { loaded ->
                                     myPublishedWorks = loaded
@@ -570,6 +575,20 @@ internal fun CampusListsHost(
                     edit(resumeDraft)
                 },
                 onViewStatus = { publishingShowStatus = true },
+                onRecover = if (author?.id == revisionOwner && revisionOwner == activePublishingDraft.owner) {
+                    { chosen ->
+                        val next = revisionBaseWork.recoverRevision(
+                            activePublishingDraft, revisionOwner, chosen, container.clock.nowEpochMillis(),
+                        )
+                        store.saveRecoveredRevision(activePublishingDraft, next)
+                        editing = next
+                        catalog = catalog?.let { next.resume(it) }
+                        editorSessionVersion++
+                        publishingDraft = next
+                        draftRefresh++
+                        onMessage("已保留旧稿备份，请核对新版草稿后发布")
+                    }
+                } else null,
                 onAbandonStaleDraft = {
                     abandonStaleRevision(revisionOwner, revisionBaseWork, activePublishingDraft)
                 },
@@ -835,6 +854,13 @@ internal fun CampusListsHost(
                 zoneId = container.clock.zoneId(),
                 scopedMerchantId = recommendationMerchantId,
                 submitting = submittingRecommendations,
+                publicTemplates = rememberGroupLinkTemplates(
+                    container.watchSourceRepository,
+                    recommendationMerchantId?.let { listOf(it) } ?: unlinkedGroupBuyMerchants.map { it.localId },
+                    onMessage,
+                ),
+                globalKeywords = prefs.globalKeywords,
+                defaultTriggerAtAll = prefs.newSourceAtAll,
                 onConfirm = { recommendedDrafts, manualDrafts ->
                     if (submittingRecommendations) return@GroupLinkRecommendationDialog
                     submittingRecommendations = true
@@ -863,7 +889,7 @@ internal fun CampusListsHost(
                                     result.skippedAlreadyBound > 0 ->
                                         "所选商家或群已关联，未重复覆盖"
                                     else -> "未关联任何群"
-                                },
+                                } + if (result.appliedRuleCount > 0) "，已为 ${result.appliedRuleCount} 个群套用食单规则" else "",
                             )
                         }.onFailure {
                             onMessage(it.message ?: "关联失败，请重试")
@@ -930,53 +956,57 @@ internal fun CampusListsHost(
             when (section) {
                 Section.DISCOVER -> {
                     val readerScroll = rememberScrollState()
-                    Column(
-                        Modifier.verticalScroll(readerScroll).padding(if (embedded) 0.dp else 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(if (embedded) 0.dp else 12.dp),
-                    ) {
-                        DiscoverLists(
-                            container, onUpdate, onMessage,
-                            onOpenMyLists = { section = Section.CREATOR },
-                            savedToOpen = savedToOpen,
-                            onSavedConsumed = { savedToOpen = null },
-                            readerScroll = readerScroll,
-                            onCreateList = { section = Section.CREATOR; edit(null) },
-                            receiveFromInbox = startSection == "receive" || resumeCode,
-                            onOpenDraft = { draft ->
-                                section = Section.CREATOR
-                                edit(draft)
-                            },
-                            onLocateFeedback = locate@{ owner, item ->
-                                val work = authorAccount.works(owner).singleOrNull { it.id == item.workId }
-                                    ?: return@locate false
-                                val revisions = store.list().filter {
-                                    it.owner == owner && it.workId == work.id && it.restoredFromVersion == null
-                                }
-                                val draft = findRevisionDraft(revisions, owner, work.id, work.contentVersion)
-                                    ?: revisions.firstOrNull() ?: work.correction(owner)
-                                val focus = feedbackEntryKey(owner, work, draft, item)
-                                    ?: return@locate false
-                                val loaded = container.backupService.rulePackCatalog()
-                                check(authorAccount.author.value?.id == owner)
-                                catalog = draft.resume(loaded)
-                                feedbackFocus = focus
-                                editing = draft
-                                section = Section.CREATOR
-                                true
-                            },
-                            onEditWork = { owner, work ->
-                                section = Section.CREATOR
-                                editPublishedWork(owner, work)
-                            },
-                            onImported = { importedReturn = Section.DISCOVER; section = Section.IMPORTED },
-                            onImportSuccess = { state ->
-                                importSuccessJson = Json.encodeToString(state)
-                                importedReturn = Section.DISCOVER
-                                section = Section.IMPORTED
-                            },
-                            pendingResume = pendingResume,
-                            onResumeConsumed = { pendingResume = null },
-                        )
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val detailHeight = (maxHeight - if (embedded) 0.dp else 32.dp).coerceAtLeast(1.dp)
+                        Column(
+                            Modifier.verticalScroll(readerScroll).padding(if (embedded) 0.dp else 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (embedded) 0.dp else 12.dp),
+                        ) {
+                            DiscoverLists(
+                                container, onUpdate, onMessage,
+                                onOpenMyLists = { section = Section.CREATOR },
+                                savedToOpen = savedToOpen,
+                                onSavedConsumed = { savedToOpen = null },
+                                readerScroll = readerScroll,
+                                detailModifier = Modifier.height(detailHeight),
+                                onCreateList = { section = Section.CREATOR; edit(null) },
+                                receiveFromInbox = startSection == "receive" || resumeCode,
+                                onOpenDraft = { draft ->
+                                    section = Section.CREATOR
+                                    edit(draft)
+                                },
+                                onLocateFeedback = locate@{ owner, item ->
+                                    val work = authorAccount.works(owner).singleOrNull { it.id == item.workId }
+                                        ?: return@locate false
+                                    val revisions = store.list().filter {
+                                        it.owner == owner && it.workId == work.id && it.restoredFromVersion == null
+                                    }
+                                    val draft = findRevisionDraft(revisions, owner, work.id, work.contentVersion)
+                                        ?: revisions.firstOrNull() ?: work.correction(owner)
+                                    val focus = feedbackEntryKey(owner, work, draft, item)
+                                        ?: return@locate false
+                                    val loaded = container.backupService.rulePackCatalog()
+                                    check(authorAccount.author.value?.id == owner)
+                                    catalog = draft.resume(loaded)
+                                    feedbackFocus = focus
+                                    editing = draft
+                                    section = Section.CREATOR
+                                    true
+                                },
+                                onEditWork = { owner, work ->
+                                    section = Section.CREATOR
+                                    editPublishedWork(owner, work)
+                                },
+                                onImported = { importedReturn = Section.DISCOVER; section = Section.IMPORTED },
+                                onImportSuccess = { state ->
+                                    importSuccessJson = Json.encodeToString(state)
+                                    importedReturn = Section.DISCOVER
+                                    section = Section.IMPORTED
+                                },
+                                pendingResume = pendingResume,
+                                onResumeConsumed = { pendingResume = null },
+                            )
+                        }
                     }
                 }
                 Section.IMPORTED -> Column(

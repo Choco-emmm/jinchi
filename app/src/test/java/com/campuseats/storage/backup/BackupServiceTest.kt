@@ -670,6 +670,31 @@ class BackupServiceTest {
     }
 
     @Test
+    fun rulePackKeepsLocalTriggersButNeverSharesTheAuthorsAiMode() = runTest {
+        val id = merchants.createMerchant(
+            MerchantDraft(name = "晚餐", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),
+        ).merchant.id
+        listOf(ParseMode.AI_ENHANCED, ParseMode.AI_HOSTED).forEachIndexed { index, mode ->
+            watchSources.save(
+                id, "示例群$index", WatchSourceType.GROUP_CHAT,
+                keywordList = StoredKeywordList(open = listOf("开始报餐"), followsGlobal = emptySet()),
+                triggerAtAll = true, parseMode = mode,
+            )
+        }
+        val pack = service.rulePackCatalog().preview(setOf(id))
+        val templates = pack.merchants.single().groupTemplates
+        assertThat(templates).hasSize(2)
+        templates.forEach {
+            assertThat(it.open).contains("开始报餐")
+            assertThat(it.triggerAtAll).isTrue()
+        }
+        val json = pack.encode()
+        listOf("parseMode", "AI_ENHANCED", "AI_HOSTED", "AI_GROUP_HOSTED", "triggerSenders").forEach {
+            assertThat(json).doesNotContain(it)
+        }
+    }
+
+    @Test
     fun rulePackOmitsInheritedGlobalWordsButKeepsGroupOverrides() = runTest {
         seedSampleData()
         val global = StoredKeywordList(open = listOf("全局开团"), stop = listOf("全局停接"), block = listOf("全局屏蔽"))

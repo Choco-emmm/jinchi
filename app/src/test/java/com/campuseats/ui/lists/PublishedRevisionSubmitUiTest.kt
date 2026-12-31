@@ -1,5 +1,17 @@
 package com.campuseats.ui.lists
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.campuseats.core.AppContainer
+import com.campuseats.storage.UserPreferencesRepository
+import com.campuseats.testutil.FakeClock
+import com.campuseats.testutil.FakeExternalLaunchPort
+import com.campuseats.testutil.TestFixtures
+import com.campuseats.ui.settings.CampusListsHost
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.serialization.json.JsonArray
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +40,7 @@ import com.campuseats.campus.Submission
 import com.campuseats.campus.computePartialRevisionDiff
 import com.campuseats.campus.rebuiltRevisionDraftAfterDiscard
 import com.campuseats.campus.submitPartialRevision
+import com.campuseats.campus.recoverRevision
 import com.campuseats.storage.backup.CampusListDraftStore
 import com.campuseats.storage.backup.ListRecommendation
 import com.campuseats.storage.backup.RULE_PACK_VERSION
@@ -218,8 +231,7 @@ class PublishedRevisionSubmitUiTest {
             runBlocking { service.live.contentVersion == 4 && store.list().singleOrNull()?.baseVersion == 4 }
         }
         compose.waitForIdle()
-        compose.onNodeWithTag("revision_submit_screen").performScrollToNode(hasTestTag("revision_banner"))
-        compose.waitForTag("revision_banner").assertTextContains("其余 1 项改动保留在草稿中", substring = true)
+        compose.waitForTag("revision_banner").performScrollTo().assertTextContains("其余 1 项改动保留在草稿中", substring = true)
         assertThat(service.live.contentVersion).isEqualTo(4)
         assertThat(service.live.content.merchants[0].ruleNote).isEqualTo("新规则")
         assertThat(service.live.content.merchants[1].ruleNote).isEqualTo("旧规则")
@@ -232,8 +244,7 @@ class PublishedRevisionSubmitUiTest {
             runBlocking { service.live.contentVersion == 5 && store.list().isEmpty() }
         }
         compose.waitForIdle()
-        compose.onNodeWithTag("revision_submit_screen").performScrollToNode(hasTestTag("revision_banner"))
-        compose.waitForTag("revision_banner").assertTextContains("草稿已清理", substring = true)
+        compose.waitForTag("revision_banner").performScrollTo().assertTextContains("草稿已清理", substring = true)
         assertThat(service.live.contentVersion).isEqualTo(5)
         assertThat(service.live.content.merchants[1].ruleNote).isEqualTo("新规则")
         assertThat(runBlocking { store.list() }).isEmpty()
@@ -330,6 +341,91 @@ class PublishedRevisionSubmitUiTest {
     }
 
     @Test
+    fun recoveryDoesNotReplaceANewerDraftOrAnotherAuthorsWork() {
+        val latest = work(3)
+        val stale = editedDraft(latest.copy(contentVersion = 2), 1)
+        val chosen = computePartialRevisionDiff(latest, stale).allSelection()
+        assertThat(runCatching { latest.recoverRevision(stale, "other", chosen, 10) }.isFailure).isTrue()
+        val next = latest.recoverRevision(stale, "o1", chosen, 10)
+        val store = CampusListDraftStore(temp.newFolder("collision"))
+        runBlocking {
+            val changed = stale.copy(note = "其他窗口已编辑")
+            store.save(changed)
+            assertThat(runCatching { store.saveRecoveredRevision(stale, next) }.isFailure).isTrue()
+            assertThat(store.list()).containsExactly(changed)
+            store.save(stale)
+            val concurrent = latest.correction("o1")
+            store.save(concurrent)
+            assertThat(runCatching { store.saveRecoveredRevision(stale, next) }.isFailure).isTrue()
+            assertThat(store.list()).containsExactly(stale, concurrent)
+        }
+    }
+
+    @Test
+    fun recoverOnlyChosenChangesThenPublishWithoutLosingOnlineAdditions() {
+        val latest = work(25)
+        val stale = editedDraft(work(24).copy(contentVersion = 2), 2)
+        val service = FakeRevisionService(latest)
+        val db = TestFixtures.newInMemoryDb(ApplicationProvider.getApplicationContext<Context>())
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        resources.register(db, scope)
+        val container = AppContainer(
+            clock = FakeClock(1_760_000_000_000L),
+            database = db,
+            preferencesRepository = UserPreferencesRepository(TestFixtures.newTestDataStore(temp.newFolder("prefs"), scope)),
+            externalLaunchPort = FakeExternalLaunchPort(),
+            campusListService = service,
+            authorTokenStore = FakeSecretStore("tok-host"),
+            campusDraftsDir = temp.newFolder("recover"),
+            campusSyncDir = temp.newFolder("sync"),
+        )
+        val store = container.campusListDraftStore
+        runBlocking {
+            container.preferencesRepository.completeMealPlanningOnboarding()
+            store.save(stale)
+        }
+        compose.setThemedContent {
+            CampusListsHost(
+                container = container, startInCreator = true,
+                onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {},
+            )
+        }
+        fun scroll(tag: String) {
+            compose.waitForTag("revision_submit_screen").performScrollToNode(hasTestTag(tag))
+        }
+        compose.waitForTag("my_food_list_item_work:w1").performScrollTo().performClick()
+        compose.waitForTag("food_list_editor_share_publish").performClick()
+        scroll("revision_recover")
+        compose.onNodeWithTag("revision_recover").performClick()
+        scroll("revision_save_recovered")
+        compose.onNodeWithTag("revision_save_recovered").assertIsNotEnabled()
+        scroll("revision_check_merchant:mod:e0")
+        compose.onNodeWithTag("revision_check_merchant:mod:e0").performClick()
+        scroll("revision_save_recovered")
+        compose.onNodeWithTag("revision_save_recovered").performClick()
+        compose.waitForTag("revision_submit").assertIsEnabled()
+        compose.waitForIdle()
+        val saved = runBlocking { store.list() }
+        assertThat(saved.single { it.isPrivateList }.merchants).isEqualTo(stale.merchants)
+        assertThat(saved.single { it.isRevisionDraft }.merchants).hasSize(25)
+        assertThat(service.live.contentVersion).isEqualTo(3)
+        scroll("revision_submit")
+        compose.onNodeWithTag("revision_submit").performClick()
+        compose.waitForTag("revision_banner").assertTextContains("草稿已清理", substring = true)
+        compose.waitForTag("revision_empty").performScrollTo().assertIsDisplayed()
+        assertThat(service.live.contentVersion).isEqualTo(4)
+        assertThat(service.live.content.merchants.first().ruleNote).isEqualTo("新规则")
+        assertThat(service.live.content.merchants[1].ruleNote).isEqualTo("旧规则")
+        assertThat(service.live.entryIds).containsExactlyElementsIn(latest.entryIds).inOrder()
+        scroll("revision_back")
+        compose.onNodeWithTag("revision_back").performClick()
+        compose.waitForTag("food_list_editor_share_publish").performClick()
+        compose.waitForTag("revision_empty").assertIsDisplayed()
+        compose.onNodeWithTag("revision_stale_card").assertDoesNotExist()
+        assertThat(runBlocking { store.list() }.single().isPrivateList).isTrue()
+    }
+
+    @Test
     fun staleDraftOffersAbandonThenRebuildsFromLatestAfterConfirm() {
         val latest = work(3)
         val stale = editedDraft(latest.copy(contentVersion = 2), 2)
@@ -394,7 +490,10 @@ private class FakeRevisionService(initial: AuthorWork) : CampusListService {
     var live: AuthorWork = initial
 
     override suspend fun post(path: String, body: JsonObject, token: String?): JsonObject = when (path) {
-        "auth/login" -> buildJsonObject {
+        "works/mine" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(live))) }
+        "works/feedback" -> buildJsonObject { put("feedback", JsonArray(emptyList())) }
+        "works/contact-restrictions" -> buildJsonObject { put("restrictions", JsonArray(emptyList())) }
+        "auth/me", "auth/login" -> buildJsonObject {
             put("token", "t")
             put("id", "o1")
             put("nickname", "甲")

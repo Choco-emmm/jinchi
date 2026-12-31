@@ -255,6 +255,7 @@ fun MerchantDetailScreen(
     var showArchiveConfirm by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showAddSource by remember { mutableStateOf(false) }
+    var managingGroups by remember(profile?.merchant?.id) { mutableStateOf(false) }
     var editingSource by remember { mutableStateOf<WatchSource?>(null) }
     var trialSource by remember { mutableStateOf<WatchSource?>(null) }
     var applyingTemplateForSourceId by remember { mutableStateOf<String?>(null) }
@@ -758,9 +759,7 @@ fun MerchantDetailScreen(
                             sourceExpanded = true
                             showAddSource = true
                         },
-                        {
-                            sourceExpanded = true
-                        },
+                        { managingGroups = true },
                     )
                     if (sections.contactsVisible) {
                         PaperDash()
@@ -1216,6 +1215,27 @@ fun MerchantDetailScreen(
                     Text("取消")
                 }
             },
+        )
+    }
+
+    if (managingGroups) {
+        ManageMerchantGroupsDialog(
+            sources = watchSources,
+            hasRules = merchantTemplates.isNotEmpty(),
+            onEdit = {
+                managingGroups = false
+                editingSource = it
+            },
+            onApply = {
+                managingGroups = false
+                applyingTemplateForSourceId = it.id
+                showApplyTemplateDialog = true
+            },
+            onAdd = {
+                managingGroups = false
+                showAddSource = true
+            },
+            onDismiss = { managingGroups = false },
         )
     }
 
@@ -1986,8 +2006,11 @@ private fun WatchSourceAddDialog(
     var name by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(WatchSourceType.GROUP_CHAT) }
     var selectedPointIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var selectedTemplateId by remember { mutableStateOf<String?>(null) }
-    var confirmTriggerExpansion by remember { mutableStateOf(false) }
+    var templateChoice by remember { mutableStateOf<GroupTemplateChoice?>(null) }
+    val selectedTemplateId = if (type == WatchSourceType.GROUP_CHAT) {
+        templateChoice.resolveFor(publicTemplates.firstOrNull()?.merchantId, publicTemplates)
+    } else null
+    var confirmTriggerExpansion by remember(name, type, selectedTemplateId) { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val selectedTemplate = publicTemplates.firstOrNull { it.id == selectedTemplateId }
     val templatePreview = remember(selectedTemplate, globalKeywords, defaultTriggerAtAll) {
@@ -2064,12 +2087,13 @@ private fun WatchSourceAddDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (publicTemplates.isNotEmpty()) {
+                    if (type == WatchSourceType.GROUP_CHAT && publicTemplates.isNotEmpty()) {
                         PublicTemplatePicker(
                             templates = publicTemplates,
                             selectedId = selectedTemplateId,
+                            declined = templateChoice == GroupTemplateChoice(null),
                             onSelect = { id ->
-                                selectedTemplateId = id
+                                templateChoice = GroupTemplateChoice(id)
                                 confirmTriggerExpansion = false
                                 error = null
                             },
@@ -2129,6 +2153,9 @@ private fun WatchSourceAddDialog(
                     val cleaned = name.trim()
                     when {
                         cleaned.isEmpty() -> error = "请填写通知里的群名或好友名"
+                        type == WatchSourceType.GROUP_CHAT && needsRuleChoice(
+                            templateChoice, publicTemplates.firstOrNull()?.merchantId, publicTemplates,
+                        ) -> error = GROUP_RULE_CHOICE_HINT
                         templatePreview?.expandsTriggerScope == true && !confirmTriggerExpansion ->
                             error = "请先确认扩大触发范围后再绑定"
                         else -> onConfirm(

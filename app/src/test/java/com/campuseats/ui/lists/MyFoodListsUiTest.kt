@@ -1,6 +1,15 @@
 package com.campuseats.ui.lists
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.platform.LocalView
+import com.campuseats.campus.SavedPublicWork
+import com.campuseats.storage.backup.ListCover
+import com.campuseats.ui.theme.CampusEatsTheme
+import org.robolectric.annotation.GraphicsMode
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -167,6 +176,53 @@ class MyFoodListsUiTest {
     )
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w360dp-h800dp-xhdpi")
+    fun flatLibraryLight360() {
+        fun list(title: String, theme: String, count: Int, first: String, second: String) =
+            newPrivateDraft(title, null).copy(
+                cover = ListCover(illustration = theme),
+                merchants = (0 until count).associate { index ->
+                    "m$index" to RulePackMerchant(if (index == 0) first else second, "ON_SITE")
+                },
+            )
+        val drafts = listOf(
+            list("广工团餐大全", FoodListCoverTheme.STICKER_COLLAGE, 25, "黄焖鸡米饭", "饺子"),
+            list("周末去贝岗", FoodListCoverTheme.WRAPPING_PAPER, 2, "奶茶", "牛角包"),
+            list("下课吃点啥", FoodListCoverTheme.MENU_CHALKBOARD, 3, "盖浇饭", "牛肉面"),
+            list("不想出门的日子", FoodListCoverTheme.RETRO_POSTER, 3, "沙拉", "面包"),
+        )
+        val items = mergeMyFoodLists(drafts, emptyList(), null)
+        lateinit var view: View
+        compose.setContent {
+            view = LocalView.current
+            CampusEatsTheme(darkTheme = false) {
+                MyFoodListsScreen(
+                    items = items, searchQuery = "", onSearchQueryChange = {},
+                    listState = rememberScrollState(), busy = false,
+                    onCreateQuickDraft = {}, onOpenFullEditor = {}, onOpenItem = {},
+                    onOpenMerge = { _, _ -> }, onOpenImported = {}, onOpenPending = {},
+                    onOpenUpdates = {}, onOpenBackup = {}, onBack = {},
+                    favoritePlaces = 3,
+                    savedWorks = List(2) { SavedPublicWork("saved$it", "午餐$it", "同学", SavedPublicWork.ACTIVE) },
+                )
+            }
+        }
+        compose.waitForTag("my_food_lists_search_toggle").assertIsDisplayed()
+        compose.onNodeWithTag("my_food_lists_search").assertDoesNotExist()
+        drafts.forEach { compose.onNodeWithText(it.name).assertIsDisplayed() }
+        compose.onNodeWithText("25 条推荐").assertIsDisplayed()
+        compose.runOnIdle {
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            val target = File("build/reports/campus-lists/my-food-lists-light-360.png")
+            target.parentFile!!.mkdirs()
+            target.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            bitmap.recycle()
+        }
+    }
+
+    @Test
     fun myFavoritesBannerFiltersIndividualStarsByKindAndQuery() {
         val container = newContainer()
         runBlocking {
@@ -182,7 +238,8 @@ class MyFoodListsUiTest {
         compose.onNodeWithText("单品").performClick()
         compose.onNodeWithText("云杉面包房").assertDoesNotExist()
         compose.onNodeWithText("黑麦贝果").assertIsDisplayed()
-        compose.onNodeWithTag("my_food_lists_search").performTextInput("面包房")
+        compose.waitForTag("my_food_lists_search_toggle").performClick()
+        compose.waitForTag("my_food_lists_search").performTextInput("面包房")
         compose.waitForText("暂无匹配的收藏").assertIsDisplayed()
         compose.onNodeWithText("商家").performClick()
         compose.waitForText("云杉面包房").assertIsDisplayed()
@@ -298,6 +355,23 @@ class MyFoodListsUiTest {
         assertThat(items.getValue("work:admin").status).isEqualTo(MyFoodListStatus.REMOVED)
         assertThat(items.getValue("work:self").statusNote).contains("重新发布")
         assertThat(items.getValue("work:old").statusNote).isEqualTo("请补充地址")
+    }
+
+    @Test
+    fun staleRevisionAndSameNameCopiesKeepDistinctLabelsOffline() {
+        val work = AuthorWork(
+            id = "original", status = "published", reason = "", contentVersion = 3,
+            content = sampleSubmission("广工团餐"), entryIds = listOf("e1"),
+        )
+        val local = newPrivateDraft("广工团餐", "author-1")
+        val copy = local.copy(id = "copy", sourceWorkId = work.id, sourceVersion = 3)
+        val revision = local.copy(id = "revision", workId = work.id, baseVersion = 2)
+        val items = mergeMyFoodLists(listOf(local, copy, revision), listOf(work), "author-1")
+        val notes = items.associate { it.key to it.statusNote }
+        assertThat(notes["work:original"]).isEqualTo("草稿基于第 2 版，线上已到第 3 版")
+        assertThat(notes["draft:copy"]).isEqualTo("私人副本 · 原作第 3 版")
+        assertThat(notes["draft:${local.id}"]).isEqualTo("本机草稿")
+        assertThat(items.single { it.work != null }.draft).isEqualTo(revision)
     }
 
     @Test
@@ -428,6 +502,7 @@ class MyFoodListsUiTest {
         }
 
         // 先验证搜索词保留。
+        compose.waitForTag("my_food_lists_search_toggle").performClick()
         compose.waitForTag("my_food_lists_search").performTextInput("夜宵")
         compose.waitForText("校园夜宵 14").assertIsDisplayed()
         compose.onNodeWithText("日常午餐 1").assertDoesNotExist()

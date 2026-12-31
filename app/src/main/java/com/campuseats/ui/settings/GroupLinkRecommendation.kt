@@ -40,6 +40,7 @@ internal data class GroupLinkCommitResult(
     val boundCount: Int,
     val skippedAlreadyBound: Int,
     val rejectedNoPermission: Boolean = false,
+    val appliedRuleCount: Int = 0,
 )
 
 /**
@@ -314,6 +315,7 @@ internal suspend fun commitRecommendedGroupLinks(
     val saved = watchSourceRepository.bindGroupListSources(toWrite, globalKeywords)
     return GroupLinkCommitResult(
         boundCount = saved.size,
+        appliedRuleCount = toWrite.count { it.publicTemplateId != null },
         skippedAlreadyBound = skippedAlreadyBound,
         rejectedNoPermission = rejectedNoPermission,
     )

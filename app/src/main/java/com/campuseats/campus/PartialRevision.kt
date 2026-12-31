@@ -130,6 +130,39 @@ object PartialChangeKeys {
 }
 
 /**
+ * 旧基版不能直接提交。以当前公开内容为底，只带入作者逐项选择的差异。
+ * 沿用发布投影来处理章节、顺序和条目身份，但本步骤不访问网络。
+ */
+internal fun AuthorWork.recoverRevision(
+    stale: CampusListDraft,
+    owner: String,
+    selection: PartialSubmissionSelection,
+    now: Long,
+): CampusListDraft {
+    require(stale.owner == owner && stale.workId == id && stale.baseVersion in 1 until contentVersion)
+    require(removedBy == null && stale.restoredFromVersion == null && !selection.isEmpty)
+    val payload = buildPartialSubmission(this, stale.copy(baseVersion = contentVersion), selection)
+    val body = payload.submission
+    val localByEntry = stale.entryIds.entries.associate { it.value to it.key }
+    val additions = payload.addedLocalKeys.iterator()
+    val keys = payload.entryIds.map { entry ->
+        if (entry == null) additions.next() else localByEntry[entry] ?: entry
+    }
+    require(keys.distinct().size == keys.size && keys.size == body.merchants.size)
+    val live = copy(content = body, entryIds = keys).correction(owner)
+    return live.copy(
+        id = stale.id,
+        createdAtEpochMillis = stale.createdAtEpochMillis,
+        updatedAtEpochMillis = now,
+        sortOrder = stale.sortOrder,
+        entryIds = keys.zip(payload.entryIds).mapNotNull { (key, entry) -> entry?.let { key to it } }.toMap(),
+        titleCustomized = true,
+        coverCustomized = true,
+        sourceBaseline = stale.sourceBaseline,
+    )
+}
+
+/**
  * 同一作者、同一作品、同一基线版本共用唯一一份修订草稿；
  * 绝不跨作者、跨作品或跨版本混用。
  */

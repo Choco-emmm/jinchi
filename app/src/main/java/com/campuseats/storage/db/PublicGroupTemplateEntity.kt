@@ -41,6 +41,9 @@ data class PublicGroupTemplateEntity(
 
 @Dao
 interface PublicGroupTemplateDao {
+    @Query("SELECT merchantId FROM public_group_templates UNION SELECT merchantId FROM catalog_imports")
+    fun observeImportedMerchantIds(): Flow<List<String>>
+
     @Query("SELECT * FROM public_group_templates WHERE merchantId = :merchantId ORDER BY referenceName COLLATE NOCASE")
     suspend fun listForMerchant(merchantId: String): List<PublicGroupTemplateEntity>
 

@@ -179,7 +179,6 @@ class CampusEatsUiTest {
         fun click(text: String) = composeRule.waitForText(text).performScrollTo().performClick()
         fun openRulePack() {
             composeRule.waitForTag("food_list_editor_share_publish").performClick()
-            composeRule.waitForTag("food_list_editor_open_export").performClick()
             composeRule.waitForTag("publish_private_share_btn").performScrollTo().performClick()
         }
         composeRule.waitForTag("my_food_lists_create").performClick()
@@ -485,7 +484,7 @@ class CampusEatsUiTest {
         }
 
         // 五 Tab：今日 / 开团 / 囤货 / 商家 / 我的；用餐记录不再独占底部 Tab。
-        composeRule.onNodeWithTag("tab_TODAY").assertIsDisplayed()
+        composeRule.waitForTag("tab_TODAY").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_GROUP_BUYS").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_PANTRY").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_MERCHANTS").assertIsDisplayed()
@@ -538,7 +537,7 @@ class CampusEatsUiTest {
             CampusEatsApp(container = container)
         }
 
-        composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
+        composeRule.waitForTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("merchant_add").performClick()
         composeRule.waitForText("新建商家").assertIsDisplayed()
         composeRule.waitForText("导入收藏商家").assertIsDisplayed()

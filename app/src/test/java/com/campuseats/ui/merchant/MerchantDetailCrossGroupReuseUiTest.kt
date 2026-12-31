@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -74,6 +75,7 @@ class MerchantDetailCrossGroupReuseUiTest {
     @get:Rule
     val ruleChain = uiTestRuleChain(resourceRule, composeRule, tempFolder)
 
+    private var hasAccess = false
     private lateinit var database: CampusEatsDatabase
     private lateinit var container: AppContainer
     private val globalKeywords = StoredKeywordList(
@@ -100,6 +102,14 @@ class MerchantDetailCrossGroupReuseUiTest {
             database = database,
             preferencesRepository = prefsRepo,
             externalLaunchPort = FakeExternalLaunchPort(),
+            notificationGateway = object : com.campuseats.notify.NotificationGateway by com.campuseats.notify.NoOpNotificationGateway {
+                override fun isPermissionGranted() = hasAccess
+            },
+            activeNotificationSource = object : com.campuseats.notify.ActiveNotificationSource {
+                override suspend fun activeSessions() = listOf(
+                    com.campuseats.notify.ActiveNotificationSourceItem("老张轻食八群", "微信", 1_760_000_000_000L),
+                )
+            },
         )
         resourceRule.database = database
         resourceRule.prefsScope = prefsScope
@@ -151,6 +161,60 @@ class MerchantDetailCrossGroupReuseUiTest {
             )
             database.publicGroupTemplateDao().upsertAll(listOf(templateA, templateB))
         }
+    }
+
+    private fun showLateGroup() {
+        hasAccess = true
+        val shops = runBlocking { container.merchantRepository.observeMerchants().first() }
+        val prefs = runBlocking { container.preferencesRepository.observePreferences().first() }
+        composeRule.setThemedContent {
+            val sources by container.watchSourceRepository.observeAll().collectAsState(initial = emptyList())
+            com.campuseats.ui.settings.LaterGroupLink(container, shops, sources, emptyList(), prefs) { }
+        }
+        composeRule.waitForTag("later_group_link")
+    }
+
+    @Test
+    fun singleSafeRuleCanBeAppliedFromTheCard() {
+        runBlocking {
+            database.publicGroupTemplateDao().upsertAll(listOf(templateA.copy(
+                triggerAtAll = false, triggerAttachments = emptyList(), triggerKeywords = emptyList(),
+                keywordList = StoredKeywordList(stop = listOf("本日已售完"), followsGlobal = emptySet()),
+            )))
+        }
+        showLateGroup()
+        composeRule.waitForTag("later_link_apply").performClick()
+        composeRule.waitUntil(5000) { runBlocking { container.watchSourceRepository.observeAll().first().isNotEmpty() } }
+        val source = runBlocking { container.watchSourceRepository.observeAll().first().single() }
+        assertThat(source.sourceName).isEqualTo("老张轻食八群")
+        assertThat(source.keywordList.stop).contains("本日已售完")
+    }
+
+    private fun reviewLateGroup() {
+        showLateGroup()
+        composeRule.onNodeWithText("核对关联").performClick()
+        composeRule.waitForTag("group_rule_${merchantAId}_confirm_expand").performScrollTo().performClick()
+    }
+
+    @Test
+    fun laterGroupUsesOwnChatAndLocalRulesAfterConfirmation() {
+        reviewLateGroup()
+        composeRule.onNodeWithTag("group_link_confirm").performClick()
+        composeRule.waitUntil(5000) { runBlocking { container.watchSourceRepository.observeAll().first().isNotEmpty() } }
+        val source = runBlocking { container.watchSourceRepository.observeAll().first().single() }
+        assertThat(source.sourceName).isEqualTo("老张轻食八群")
+        assertThat(source.parseMode).isEqualTo(ParseMode.LOCAL_ONLY)
+        assertThat(source.keywordList.open).contains("秘制出锅")
+    }
+
+    @Test
+    fun revocationBeforeConfirmRejectsLateGroup() {
+        reviewLateGroup()
+        hasAccess = false
+        composeRule.onNodeWithTag("group_link_confirm").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("later_group_link").assertDoesNotExist()
+        assertThat(runBlocking { container.watchSourceRepository.observeAll().first() }).isEmpty()
     }
 
     @Test
@@ -253,6 +317,7 @@ class MerchantDetailCrossGroupReuseUiTest {
         composeRule.waitForTag("detail_source_name_input")
         composeRule.onNodeWithTag("detail_source_name_input").performTextInput("老张轻食八群")
 
+        composeRule.onNodeWithTag("detail_source_add_template_preview").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("detail_source_add_template_select").performScrollTo().performClick()
         composeRule.onNodeWithTag("detail_source_add_template_option_tpl-b-1").assertDoesNotExist()
         composeRule.onNodeWithTag("detail_source_add_template_option_tpl-a-1").performClick()
@@ -292,6 +357,45 @@ class MerchantDetailCrossGroupReuseUiTest {
         assertThat(groupEight.keywordList.open).contains("秘制出锅")
         assertThat(groupEight.keywordList.stop).contains("今日售罄")
         assertThat(groupEight.keywordList.block).contains("集赞抽奖")
+    }
+
+    @Test
+    fun manageGroupFromChannels_canCorrectOneNameWithoutEditingOtherSource() {
+        val profile = runBlocking { container.merchantRepository.observeMerchant(merchantAId).first() }
+        val groups = runBlocking {
+            listOf("八群", "九群").map { name ->
+                container.watchSourceRepository.save(
+                    merchantId = merchantAId,
+                    sourceName = name,
+                    sourceType = WatchSourceType.GROUP_CHAT,
+                )
+            }
+        }
+        composeRule.setThemedContent {
+            MerchantDetailScreen(
+                profile = profile,
+                onBack = {},
+                onEdit = {},
+                onUpdateStance = {},
+                onToggleArchive = {},
+                onSoftDelete = {},
+                onLaunchChannel = {},
+                onLaunchNoteUrl = {},
+                watchSources = groups,
+                publicTemplates = listOf(templateA),
+                groupLinkSlot = { _, _, _, manage ->
+                    androidx.compose.material3.TextButton(onClick = manage) {
+                        androidx.compose.material3.Text("维护群关联")
+                    }
+                },
+            )
+        }
+        composeRule.waitForTag("merchant_detail_tab_channels").performScrollTo().performClick()
+        composeRule.onNodeWithText("维护群关联").performScrollTo().performClick()
+        composeRule.waitForTag("detail_correct_source_${groups.last().id}").performScrollTo().performClick()
+        composeRule.waitForTag("detail_source_edit_dialog")
+        composeRule.waitForTag("detail_source_edit_name_input").assertTextContains("九群")
+        assertThat(runBlocking { container.watchSourceRepository.listForMerchant(merchantAId) }).hasSize(2)
     }
 
     @Test
@@ -388,6 +492,49 @@ class MerchantDetailCrossGroupReuseUiTest {
     }
 
     @Test
+    fun defaultsRequireSingleMatchingRuleAndNeverBorrowFromOtherMerchant() {
+        assertThat(defaultGroupTemplateId(merchantAId, listOf(templateB))).isNull()
+        assertThat(defaultGroupTemplateId(merchantAId, listOf(templateA, templateB))).isEqualTo(templateA.id)
+        assertThat(defaultGroupTemplateId(merchantAId, listOf(templateA, templateA.copy(id = "other")))).isNull()
+        assertThat(defaultGroupTemplateId(null, listOf(templateA))).isNull()
+        val choices = listOf(templateA, templateA.copy(id = "other"))
+        assertThat(needsRuleChoice(null, merchantAId, choices)).isTrue()
+        assertThat(needsRuleChoice(GroupTemplateChoice(null), merchantAId, choices)).isFalse()
+        assertThat(GroupTemplateChoice(null).resolveFor(merchantAId, listOf(templateA))).isNull()
+    }
+
+    @Test
+    fun notificationWizard_decliningOneDefaultDoesNotAffectOtherGroups() {
+        val drafts = mutableListOf<GroupListSourceDraft>()
+        val merchants = runBlocking { container.merchantRepository.observeMerchants().first() }
+        composeRule.setThemedContent {
+            NotificationSourceWizardDialog(
+                candidates = listOf("八群", "九群").map { ActiveNotificationSourceItem(it, "微信", 1_760_000_000_000L) },
+                merchants = merchants,
+                publicTemplates = mapOf(merchantAId to listOf(templateA)),
+                zoneId = ZoneId.of("Asia/Shanghai"),
+                onQuickCreateMerchant = null,
+                onConfirm = { drafts.addAll(it) },
+                onDismiss = {},
+                onOpenScreenshotImport = {},
+                scopedMerchantId = merchantAId,
+                globalKeywords = globalKeywords,
+            )
+        }
+        fun click(tag: String) = composeRule.onNodeWithTag(tag).performScrollTo().performClick()
+        click("wizard_row_0")
+        click("wizard_template_0_select")
+        composeRule.onNodeWithTag("wizard_template_0_option_none").performClick()
+        click("wizard_row_1")
+        composeRule.onNodeWithTag("wizard_template_0_preview").assertDoesNotExist()
+        click("wizard_template_1_confirm_expand")
+        composeRule.onNodeWithTag("wizard_confirm").performClick()
+        composeRule.waitForIdle()
+        assertThat(drafts.single { it.sourceName == "八群" }.publicTemplateId).isNull()
+        assertThat(drafts.single { it.sourceName == "九群" }.publicTemplateId).isEqualTo(templateA.id)
+    }
+
+    @Test
     fun notificationWizard_scopedToMerchant_previewsAllFields_andRequiresExpansionConfirm() {
         val drafts = mutableListOf<GroupListSourceDraft>()
         val merchants = runBlocking { container.merchantRepository.observeMerchants().first() }
@@ -408,6 +555,7 @@ class MerchantDetailCrossGroupReuseUiTest {
         }
 
         composeRule.onNodeWithTag("wizard_row_0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("wizard_template_0_preview").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("wizard_template_0_select").performScrollTo().performClick()
         composeRule.onNodeWithTag("wizard_template_0_option_tpl-b-1").assertDoesNotExist()
         composeRule.onNodeWithTag("wizard_template_0_option_tpl-a-1").performClick()
@@ -476,6 +624,7 @@ class MerchantDetailCrossGroupReuseUiTest {
         }
 
         composeRule.waitForTag("group_list_row_0")
+        composeRule.onNodeWithTag("group_list_template_0_preview").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("group_list_template_0_select").performScrollTo().performClick()
         composeRule.onNodeWithTag("group_list_template_0_option_tpl-b-1").assertDoesNotExist()
         composeRule.onNodeWithTag("group_list_template_0_option_tpl-a-1").performClick()

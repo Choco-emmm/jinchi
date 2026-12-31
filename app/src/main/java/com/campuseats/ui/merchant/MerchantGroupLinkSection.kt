@@ -619,7 +619,7 @@ private fun WechatNotificationTroubleshootDialog(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    text = "3. 群名如与通知标题不完全一致，请在下方发团来源中核对群名。",
+                    text = "3. 群名与通知标题不一致时，点「核对群关联」修改名称。",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }

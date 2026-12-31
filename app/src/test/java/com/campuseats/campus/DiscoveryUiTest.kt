@@ -312,6 +312,7 @@ class DiscoveryUiTest {
         }
         openSchoolCampus()
         openGuideCard(work.id)
+        compose.waitForTag("reader_actions_shop:e1").performScrollTo().performClick()
         compose.waitForTag("share_entry_e1").performScrollTo().performClick()
         compose.waitForTag("copy_public_code").performClick()
         compose.waitForCondition("shop code") {
@@ -1067,6 +1068,7 @@ class DiscoveryUiTest {
         assertThat(saved?.campus).isEqualTo("东区")
 
         openGuideCard("work-1")
+        compose.waitForTag("reader_pick").performClick()
         listOf("午餐1", "午餐9", "午餐17").forEach { label ->
             compose.onNodeWithText(label).performScrollTo().performClick()
         }
@@ -1134,7 +1136,10 @@ class DiscoveryUiTest {
         openSchoolCampus()
         openGuideCard(guide.id)
         compose.waitForText("章节目录").performScrollTo().performClick()
+        click("reader_fold_夜宵")
+        compose.onNodeWithTag("reader_actions_shop:${entries[10].id}").assertDoesNotExist()
         click("reader_chapter_夜宵")
+        compose.waitForTag("reader_actions_shop:${entries[10].id}")
         compose.waitForTag("reader_chapter_return").performScrollTo().performClick()
         click("reader_author")
         click("public_author_work_more")
@@ -1349,6 +1354,7 @@ class DiscoveryUiTest {
 
         // Unsupported format version is rejected with clear message and zero select calls.
         openGuideCard("work-future")
+        compose.waitForTag("reader_pick").performClick()
         compose.onNodeWithText("烧烤摊").performScrollTo().performClick()
         compose.onNodeWithText("预览差异（1 家）").performScrollTo().performClick()
         compose.waitForText("暂不支持此规则包格式，请更新今吃后重试").assertIsDisplayed()
@@ -1357,6 +1363,7 @@ class DiscoveryUiTest {
 
         // Higher sender app version triggers upgrade dialog and retains pinned revision.
         openGuideCard("work-1")
+        compose.waitForTag("reader_pick").performClick()
         listOf("午餐1", "午餐9", "午餐17").forEach { label ->
             compose.onNodeWithText(label).performScrollTo().performClick()
         }

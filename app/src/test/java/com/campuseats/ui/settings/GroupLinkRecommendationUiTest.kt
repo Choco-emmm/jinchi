@@ -17,6 +17,7 @@ import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.storage.db.MerchantEntity
+import com.campuseats.storage.db.PublicGroupTemplateEntity
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.TestFixtures
 import com.campuseats.ui.theme.CampusEatsTheme
@@ -47,6 +48,113 @@ class GroupLinkRecommendationUiTest {
         isNew = true,
         hasContact = false,
     )
+
+    private fun rule(id: String, merchantId: String, expands: Boolean = false) =
+        PublicGroupTemplateEntity(
+            id = id, merchantId = merchantId, referenceName = "作者群$id", referenceKey = id,
+            triggerAtAll = false, triggerAttachments = emptyList(), triggerKeywords = emptyList(),
+            keywordList = StoredKeywordList(
+                open = if (expands) listOf("今晚发餐$id") else emptyList(),
+                stop = listOf("今日售完$id"), block = emptyList(),
+            ),
+        )
+
+    @Test
+    fun ignoredForeignAndRedundantRulesDoNotBlockAndConsentDoesNotTravelToAnotherChat() {
+        val target = GroupListSourceDraft("m1", "我的三群")
+        val templates = listOf(rule("a", "m1", true), rule("b", "m2"), rule("c", "m1"))
+        val global = StoredKeywordList(stop = listOf("今日售完c"))
+        val initial = target.withGroupRule(templates, null, global, false)
+        assertThat(initial.draft.publicTemplateId).isEqualTo("a")
+        assertThat(initial.needsExpansionConsent).isTrue()
+        val consent = GroupRuleChoice("a", "我的三群")
+        assertThat(target.withGroupRule(templates, consent, global, false).needsExpansionConsent).isFalse()
+        assertThat(target.copy(sourceName = "我的四群")
+            .withGroupRule(templates, consent, global, false).needsExpansionConsent).isTrue()
+    }
+
+    @Test
+    fun manualGroupCanUseSingleRuleWithoutNotificationAccessAndCanOptOut() {
+        val m = merchant("m1", "青禾轻食")
+        var saved = emptyList<GroupListSourceDraft>()
+        composeRule.setContent {
+            CampusEatsTheme(darkTheme = false) {
+                GroupLinkRecommendationDialog(
+                    unlinkedMerchants = listOf(m), recommendations = emptyList(),
+                    allAuthorizedCandidates = emptyList(), hasNotificationAccess = false,
+                    zoneId = zoneId, scopedMerchantId = m.localId,
+                    publicTemplates = mapOf("m1" to listOf(rule("a", "m1"))),
+                    onConfirm = { _, manual -> saved = manual }, onDismiss = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag("group_link_manual_input").performScrollTo().performTextInput("我的三群")
+        composeRule.onNodeWithTag("group_link_confirm").performClick()
+        assertThat(saved.single().sourceName).isEqualTo("我的三群")
+        assertThat(saved.single().publicTemplateId).isEqualTo("a")
+        composeRule.onNodeWithTag("group_rule_m1_select").performScrollTo().performClick()
+        composeRule.onNodeWithTag("group_rule_m1_option_none").performClick()
+        composeRule.onNodeWithTag("group_link_confirm").performClick()
+        assertThat(saved.single().publicTemplateId).isNull()
+    }
+
+    @Test
+    fun batchRulesRequireExplicitChoiceForMultipleAndExpansionConsentForCurrentGroup() {
+        val merchants = listOf(merchant("m1", "青禾轻食"), merchant("m2", "阿花"))
+        val recommendations = merchants.map {
+            MerchantGroupLinkRecommendation(
+                it, GroupMatchConfidence.HIGH,
+                listOf(RecommendedGroupCandidate(it.name + "三群", "微信", 1_700_000_000_000L)),
+            )
+        }
+        var saved = emptyList<GroupListSourceDraft>()
+        composeRule.setContent {
+            CampusEatsTheme(darkTheme = false) {
+                GroupLinkRecommendationDialog(
+                    unlinkedMerchants = merchants, recommendations = recommendations,
+                    allAuthorizedCandidates = recommendations.flatMap { it.candidates },
+                    hasNotificationAccess = true, zoneId = zoneId,
+                    publicTemplates = mapOf(
+                        "m1" to listOf(rule("a", "m1")),
+                        "m2" to listOf(rule("b", "m2"), rule("c", "m2", expands = true)),
+                    ),
+                    onConfirm = { recommended, _ -> saved = recommended }, onDismiss = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag("group_link_confirm").assertIsNotEnabled()
+        composeRule.onNodeWithTag("group_rule_m2_select").performScrollTo().performClick()
+        composeRule.onNodeWithTag("group_rule_m2_option_c").performClick()
+        composeRule.onNodeWithTag("group_link_confirm").assertIsNotEnabled()
+        composeRule.onNodeWithTag("group_rule_m2_confirm_expand").performScrollTo().performClick()
+        composeRule.onNodeWithTag("group_link_confirm").assertIsEnabled().performClick()
+        assertThat(saved.map { it.publicTemplateId }).containsExactly("a", "c").inOrder()
+        assertThat(saved.last().confirmTriggerExpansion).isTrue()
+    }
+
+    @Test
+    fun manualEntryOverridesPreselectedGroupForSameShop() {
+        val m = merchant("m1", "青禾轻食")
+        val candidate = RecommendedGroupCandidate("青禾轻食一群", "微信", 1_700_000_000_000L)
+        var saved = emptyList<GroupListSourceDraft>()
+        composeRule.setContent {
+            CampusEatsTheme(darkTheme = false) {
+                GroupLinkRecommendationDialog(
+                    unlinkedMerchants = listOf(m),
+                    recommendations = listOf(MerchantGroupLinkRecommendation(m, GroupMatchConfidence.HIGH, listOf(candidate))),
+                    allAuthorizedCandidates = listOf(candidate), hasNotificationAccess = true,
+                    zoneId = zoneId, scopedMerchantId = m.localId,
+                    publicTemplates = mapOf("m1" to listOf(rule("a", "m1"))),
+                    onConfirm = { recommended, manual -> saved = recommended + manual }, onDismiss = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag("group_link_expand_manual").performScrollTo().performClick()
+        composeRule.onNodeWithTag("group_link_manual_input").performScrollTo().performTextInput("我的三群")
+        composeRule.onNodeWithTag("group_link_confirm").performClick()
+        assertThat(saved.single().sourceName).isEqualTo("我的三群")
+        assertThat(saved.single().publicTemplateId).isEqualTo("a")
+    }
 
     @Test
     fun dialog_showsHighBatchAndAmbiguousManualSelection_andConfirmsOnlySelected() {
@@ -278,15 +386,18 @@ class GroupLinkRecommendationUiTest {
             assertThat(blocked.rejectedNoPermission).isTrue()
             assertThat(repo.observeAll().first()).isEmpty()
 
+            db.publicGroupTemplateDao().upsertAll(listOf(rule("a", "m1", expands = true)))
             // 正常确认绑定
             val firstCommit = commitRecommendedGroupLinks(
-                recommendedDrafts = listOf(GroupListSourceDraft("m1", "三饭老王黄焖鸡②群")),
+                recommendedDrafts = listOf(GroupListSourceDraft("m1", "三饭老王黄焖鸡②群", "a", true)),
                 manualDrafts = emptyList(),
                 hasNotificationAccess = true,
                 watchSourceRepository = repo,
                 globalKeywords = keywords,
             )
             assertThat(firstCommit.boundCount).isEqualTo(1)
+            assertThat(firstCommit.appliedRuleCount).isEqualTo(1)
+            assertThat(repo.observeAll().first().single().keywordList.open).contains("今晚发餐a")
             assertThat(firstCommit.skippedAlreadyBound).isEqualTo(0)
             assertThat(repo.observeAll().first()).hasSize(1)
 

@@ -11,17 +11,6 @@ import androidx.compose.ui.unit.dp
 import com.campuseats.campus.*
 
 @Composable
-internal fun SectionHeading(key: String, sections: Map<String, String>, chapter: String?, back: () -> Unit) {
-    val name = sections[key] ?: return
-    if (sections.entries.first { it.value == name }.key == key) {
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            if (chapter == name) TextButton(onClick = back, modifier = Modifier.testTag("reader_chapter_return")) { Text("返回目录") }
-        }
-    }
-}
-
-@Composable
 internal fun ReadingShelf(works: List<CatalogWork>, onRead: (CatalogWork) -> Unit) {
     works.groupBy { it.effectiveScopeKind() }.forEach { (kind, group) ->
         val title = when (kind) {

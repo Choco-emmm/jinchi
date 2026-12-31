@@ -110,6 +110,7 @@ class CatalogDeliveryUiTest {
         compose.waitForTag("campus_campus_东区").performClick()
         compose.waitForTag("campus_guide_card_work-1").performScrollTo().performClick()
         compose.waitForTag("work_report_menu").assertExists()
+        compose.waitForTag("reader_pick").performClick()
         target.forEach { label -> compose.onNodeWithText(label).performScrollTo().performClick() }
         compose.onNodeWithText("预览差异（${target.size} 家）").performScrollTo().performClick()
         composeAction()
