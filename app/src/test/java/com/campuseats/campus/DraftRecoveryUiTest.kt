@@ -2,13 +2,10 @@ package com.campuseats.campus
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.okio.OkioStorage
@@ -30,7 +27,6 @@ import com.campuseats.testutil.FakeSecretStore
 import com.campuseats.testutil.TestFixtures
 import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.uiTestRuleChain
-import com.campuseats.testutil.waitForCondition
 import com.campuseats.testutil.waitForTag
 import com.campuseats.testutil.waitForText
 import com.campuseats.ui.CampusEatsApp
@@ -226,27 +222,13 @@ class DraftRecoveryUiTest {
         compose.waitForTag("my_food_lists_list")
     }
 
-    private fun openDraftBox() {
-        compose.waitForTag("my_food_lists_open_drafts").performClick()
-        compose.waitForTag("my_food_lists_drafts_list").assertIsDisplayed()
-    }
-
-    private fun waitAndScrollToText(text: String): androidx.compose.ui.test.SemanticsNodeInteraction {
-        compose.waitForCondition("draft item '$text'") {
-            runCatching {
-                compose.onNodeWithTag("my_food_lists_drafts_list")
-                    .performScrollToNode(hasText(text, substring = true))
-            }.isSuccess
-        }
-        return compose.onNodeWithText(text, substring = true).performScrollTo()
-    }
+    private fun waitAndScrollToText(text: String) = compose.waitForText(text).performScrollTo()
 
     @Test
     fun emptyTitleAndStandaloneDraftsRecoverRenameCancelAndReloadWithoutPublishing() {
         val seeded = seedDrafts()
         compose.setContent { CampusEatsApp(container) }
         openCreatorCenter()
-        openDraftBox()
 
         // 四类空标题草稿与正常草稿均可见且不崩溃。
         waitAndScrollToText("泰式打抛饭").assertIsDisplayed()
@@ -261,7 +243,6 @@ class DraftRecoveryUiTest {
         compose.waitForTag("food_list_editor_title_input").performTextReplacement("单品午餐合集")
         compose.waitForTag("food_list_editor_meta_confirm").performClick()
         compose.waitForTag("food_list_editor_back").performClick()
-        openDraftBox()
         waitAndScrollToText("单品午餐合集").assertIsDisplayed()
 
         // 2. 重开完全空草稿 -> 重命名 -> 自动保存返回（无需商家或推荐也能保存）。
@@ -270,7 +251,6 @@ class DraftRecoveryUiTest {
         compose.waitForTag("food_list_editor_title_input").performTextReplacement("待补充食单")
         compose.waitForTag("food_list_editor_meta_confirm").performClick()
         compose.waitForTag("food_list_editor_back").performClick()
-        openDraftBox()
         waitAndScrollToText("待补充食单").assertIsDisplayed()
 
         // 3. 重开纯场所草稿 -> 修改标题 -> 取消修改 -> 返回，原显示标题保持不变。
@@ -279,7 +259,6 @@ class DraftRecoveryUiTest {
         compose.waitForTag("food_list_editor_title_input").performTextReplacement("不要保存的标题")
         compose.waitForTag("food_list_editor_meta_cancel").performClick()
         compose.waitForTag("food_list_editor_back").performClick()
-        openDraftBox()
         waitAndScrollToText("二食堂").assertIsDisplayed()
         compose.onNodeWithText("不要保存的标题").assertDoesNotExist()
 
@@ -309,7 +288,6 @@ class DraftRecoveryUiTest {
         compose.waitForTag("my_food_lists_back").performClick()
         compose.waitForTag("profile_creator").performScrollTo().performClick()
         compose.waitForTag("my_food_lists_list")
-        openDraftBox()
         waitAndScrollToText("单品午餐合集").assertIsDisplayed()
         waitAndScrollToText("待补充食单").assertIsDisplayed()
         waitAndScrollToText("二食堂").assertIsDisplayed()
@@ -323,9 +301,8 @@ class DraftRecoveryUiTest {
         tokenStore.write("token-f04")
         compose.setContent { CampusEatsApp(container) }
         openCreatorCenter()
-        openDraftBox()
 
-        // 已按 Q4 移除「我的食单」内重复的旧版「投稿与审核」列表；验证所有空标题草稿直接安全渲染在草稿箱中。
+        // 已按 Q4 移除「我的食单」内重复的旧版「投稿与审核」列表；验证所有空标题草稿直接安全渲染在主列表中。
         compose.onNodeWithText("投稿与审核").assertDoesNotExist()
         waitAndScrollToText("泰式打抛饭").assertIsDisplayed()
         waitAndScrollToText("二食堂").assertIsDisplayed()

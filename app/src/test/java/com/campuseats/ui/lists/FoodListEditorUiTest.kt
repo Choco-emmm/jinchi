@@ -147,23 +147,17 @@ class FoodListEditorUiTest {
         compose.waitForTag("my_food_lists_empty_cta").performClick()
         compose.waitForTag("my_food_lists_quick_create_name").performTextInput("纯标题灵感单")
         compose.waitForTag("my_food_lists_quick_create_confirm").performClick()
-        compose.waitForText("未发布的草稿已收纳到右上角草稿箱（1 份）。").assertIsDisplayed()
-        compose.waitForTag("my_food_lists_open_drafts").performClick()
         compose.waitForText("纯标题灵感单").performClick()
         compose.waitForTag("food_list_editor_intro").performClick()
         compose.waitForTag("food_list_editor_intro_input").performTextReplacement("先记名字以后慢慢补")
         compose.waitForTag("food_list_editor_meta_confirm").performClick()
         compose.waitForTag("food_list_editor_back").performClick()
-        compose.waitForTag("my_food_lists_open_drafts").performClick()
         compose.waitForText("纯标题灵感单").assertIsDisplayed()
-        compose.onNodeWithText("关闭").performClick()
 
         // 2. 新建普通商家 + 独立单品草稿 -> 添加本机商家与手动单品 -> 返回。
         compose.waitForTag("my_food_lists_create").performClick()
         compose.waitForTag("my_food_lists_quick_create_name").performTextInput("午饭推荐单")
         compose.waitForTag("my_food_lists_quick_create_confirm").performClick()
-        compose.waitForText("未发布的草稿已收纳到右上角草稿箱（2 份）。").assertIsDisplayed()
-        compose.waitForTag("my_food_lists_open_drafts").performClick()
         compose.waitForText("午饭推荐单").performClick()
 
         // 添加独立单品（不填价格/校区/联系方式也可正常保存）。
@@ -187,7 +181,6 @@ class FoodListEditorUiTest {
         compose.waitForText("老王饺子馆").assertIsDisplayed()
 
         compose.waitForTag("food_list_editor_back").performClick()
-        compose.waitForTag("my_food_lists_open_drafts").performClick()
         compose.waitForText("午饭推荐单").assertIsDisplayed()
 
         // 校验落盘数据，确认重启/重开后完整恢复。

@@ -15,9 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import com.campuseats.ui.place.DirectoryHeader
 import com.campuseats.campus.AuthorAccount
 import com.campuseats.campus.AuthorWork
@@ -41,7 +38,6 @@ import com.campuseats.testutil.TestFixtures
 import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.uiTestRuleChain
 import com.campuseats.testutil.waitForNode
-import com.campuseats.testutil.waitForTag
 import com.campuseats.ui.theme.CampusEatsTheme
 import com.campuseats.update.AppVersion
 import kotlinx.coroutines.CoroutineScope
@@ -165,12 +161,8 @@ class ListsAuthorCenterVisualProofTest {
                 }
             }
         }
-        composeRule.waitForNode(androidx.compose.ui.test.hasText("还没有公开发布的食单"))
-        capture(view, "creator-light-360")
-        composeRule.onNodeWithTag("my_food_lists_open_drafts").performClick()
-        composeRule.waitForTag("my_food_lists_drafts_list")
         composeRule.waitForNode(androidx.compose.ui.test.hasText("广工夜宵"))
-        composeRule.onNodeWithText("关闭").performClick()
+        capture(view, "creator-light-360")
         composeRule.runOnIdle { dark = true }
         capture(view, "creator-dark-360")
     }
@@ -199,12 +191,8 @@ class ListsAuthorCenterVisualProofTest {
                 }
             }
         }
-        composeRule.waitForNode(androidx.compose.ui.test.hasText("还没有公开发布的食单"))
-        capture(view, "creator-light-320")
-        composeRule.onNodeWithTag("my_food_lists_open_drafts").performClick()
-        composeRule.waitForTag("my_food_lists_drafts_list")
         composeRule.waitForNode(androidx.compose.ui.test.hasText("广工夜宵"))
-        composeRule.onNodeWithText("关闭").performClick()
+        capture(view, "creator-light-320")
         composeRule.runOnIdle { dark = true }
         capture(view, "creator-dark-320")
     }

@@ -77,6 +77,13 @@ internal suspend fun CampusListDraftStore.createPrivate(
 }
 
 /**
+ * 是否属于右上角草稿箱收纳的「发布修订草稿」：仅限已经挂到线上作品下的未完稿修订或历史版本恢复稿。
+ * 用户自己新建、还没打算发布的私人食单不属于这里，应留在「我创建的」主列表里可直接查看和继续编辑。
+ */
+fun MyFoodListItem.isPublishingDraftItem(): Boolean =
+    work == null && (status == MyFoodListStatus.UNSUBMITTED_CHANGES || draft?.restoredFromVersion != null)
+
+/**
  * 将作者云端作品与本机草稿按 `workId` 合并为单行列表。
  *
  * - 同一份已发布作品若存在本机修订草稿，只输出一条合并项，不重复展示。

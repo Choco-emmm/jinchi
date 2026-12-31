@@ -162,8 +162,10 @@ fun MyFoodListsScreen(
     val filteredItems = remember(items, searchQuery) {
         filterMyFoodLists(items, searchQuery)
     }
-    val draftOnlyItems = remember(items) { items.filter { it.work == null } }
-    val visiblePublishedItems = filteredItems.filter { it.work != null }
+    // 草稿箱只收纳已发布作品的修订稿 / 历史恢复稿；用户自己新建、未发布的私人食单
+    // 直接留在「我创建的」主列表里可查看和继续编辑，不再只藏在草稿箱。
+    val draftOnlyItems = remember(items) { items.filter { it.isPublishingDraftItem() } }
+    val visibleCreatedItems = filteredItems.filterNot { it.isPublishingDraftItem() }
     val visibleDraftItems = if (searchQuery.isBlank()) draftOnlyItems else filterMyFoodLists(draftOnlyItems, searchQuery)
     val filteredSaved = remember(savedWorks, searchQuery) {
         val q = searchQuery.trim()
@@ -389,7 +391,7 @@ fun MyFoodListsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MyListsTab(
-                label = "我创建的 ${items.count { it.work != null }}",
+                label = "我创建的 ${items.count { !it.isPublishingDraftItem() }}",
                 selected = !tabSaved,
                 tag = "my_lists_tab_created",
                 ink = ink,
@@ -415,7 +417,7 @@ fun MyFoodListsScreen(
         }
 
         if (!tabSaved) {
-            if (visiblePublishedItems.isEmpty() && visibleDraftItems.isEmpty()) {
+            if (visibleCreatedItems.isEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -424,40 +426,25 @@ fun MyFoodListsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        if (draftOnlyItems.isEmpty()) "还没有公开发布或在本机编辑的食单" else "还没有公开发布的食单",
+                        if (searchQuery.isNotBlank()) "没有找到匹配的食单" else "还没有创建或发布食单",
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ink,
                     )
-                    Text(
-                        if (draftOnlyItems.isEmpty()) "可以先新建一份，本机草稿无需登录即可继续编辑；保存草稿不会发布。"
-                        else "未发布的草稿已收纳到右上角草稿箱（${draftOnlyItems.size} 份）。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = muted,
-                    )
-                    Button(
-                        onClick = { quickCreateOpen = true },
-                        enabled = !busy,
-                        colors = ButtonDefaults.buttonColors(containerColor = HomeYellow, contentColor = HomeInk),
-                        modifier = Modifier.testTag("my_food_lists_empty_cta"),
-                    ) { Text("新建食单", fontWeight = FontWeight.Bold) }
-                }
-            } else if (visiblePublishedItems.isEmpty()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().testTag("my_food_lists_no_published"),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text("还没有公开发布的食单", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ink)
-                    Text(
-                        "未发布的草稿已收纳到右上角草稿箱（${draftOnlyItems.size} 份）。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = muted,
-                    )
-                    TextButton(
-                        onClick = { draftFolderOpen = true },
-                        modifier = Modifier.testTag("my_food_lists_open_drafts"),
-                    ) { Text("打开草稿箱") }
+                    if (searchQuery.isBlank()) {
+                        Text(
+                            "可以先新建一份，未发布的私人食单和已发布作品都会留在「我创建的」里；保存草稿不会发布。",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = muted,
+                        )
+                        Button(
+                            onClick = { quickCreateOpen = true },
+                            enabled = !busy,
+                            colors = ButtonDefaults.buttonColors(containerColor = HomeYellow, contentColor = HomeInk),
+                            modifier = Modifier.testTag("my_food_lists_empty_cta"),
+                        ) { Text("新建食单", fontWeight = FontWeight.Bold) }
+                    }
                 }
             } else {
-                visiblePublishedItems.chunked(2).forEach { rowItems ->
+                visibleCreatedItems.chunked(2).forEach { rowItems ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -468,6 +455,7 @@ fun MyFoodListsScreen(
                                 modifier = Modifier.weight(1f),
                                 busy = busy,
                                 onClick = { onOpenItem(item) },
+                                onDeletePrivate = if (onDeleteDraft == null) null else { draft -> pendingDeleteDraft = draft },
                                 onOpenStatus = onOpenStatus?.let { handler -> { handler(item) } },
                                 onOpenMerge = onOpenMerge,
                                 workActions = workActions,
@@ -525,7 +513,7 @@ fun MyFoodListsScreen(
             text = {
                 if (visibleDraftItems.isEmpty()) {
                     Text(
-                        if (draftOnlyItems.isEmpty()) "还没有草稿。新建或编辑但未发布的食单会收纳在这里。"
+                        if (draftOnlyItems.isEmpty()) "还没有草稿。已发布作品的修订稿或历史版本恢复稿会收纳在这里。"
                         else "草稿箱里没有匹配当前搜索的食单。",
                         color = muted,
                         style = MaterialTheme.typography.bodyMedium,
@@ -590,9 +578,11 @@ fun MyFoodListsScreen(
         )
     }
     pendingDeleteDraft?.let { draft ->
+        val target = items.firstOrNull { it.work == null && it.draft == draft }
+        val privateList = target != null && !target.isPublishingDraftItem()
         AlertDialog(
             onDismissRequest = { pendingDeleteDraft = null },
-            title = { Text("删除草稿？") },
+            title = { Text(if (privateList) "删除私人食单？" else "删除草稿？") },
             text = { Text("「${draft.name.trim().ifEmpty { "未命名食单" }}」删除后无法恢复，也不会影响已经公开发布的作品。") },
             confirmButton = {
                 TextButton(
@@ -600,6 +590,7 @@ fun MyFoodListsScreen(
                         pendingDeleteDraft = null
                         onDeleteDraft?.invoke(draft)
                     },
+                    enabled = !busy && target != null,
                     modifier = Modifier.testTag("my_food_list_draft_delete_confirm"),
                 ) { Text("删除", color = MaterialTheme.colorScheme.error) }
             },
@@ -921,6 +912,7 @@ private fun MyFoodListGridCard(
     modifier: Modifier = Modifier,
     busy: Boolean,
     onClick: () -> Unit,
+    onDeletePrivate: ((CampusListDraft) -> Unit)?,
     onOpenStatus: (() -> Unit)? = null,
     workActions: (@Composable (AuthorWork) -> Unit)? = null,
     onOpenMerge: (CampusListDraft, CatalogWork) -> Unit,
@@ -969,6 +961,15 @@ private fun MyFoodListGridCard(
             val removal = item.work?.takedownLabel
             if (removal != null) Text(removal, style = MaterialTheme.typography.labelSmall)
             else if (item.status != MyFoodListStatus.PRIVATE) StatusPill(status = item.status)
+            else if (item.work == null && item.draft != null && onDeletePrivate != null) {
+                IconButton(
+                    onClick = { onDeletePrivate(item.draft) },
+                    enabled = !busy,
+                    modifier = Modifier.size(40.dp).testTag("my_food_list_draft_delete_${item.key}"),
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = "删除食单${item.title}", tint = muted, modifier = Modifier.size(19.dp))
+                }
+            }
         }
         item.statusNote?.let { note ->
             Text(

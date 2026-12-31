@@ -218,9 +218,8 @@ class MyFoodListsUiTest {
         }
         compose.waitForTag("my_food_lists_search_toggle").assertIsDisplayed()
         compose.onNodeWithTag("my_food_lists_search").assertDoesNotExist()
-        // 草稿不再占用主页面，而是收纳在右上角草稿箱入口。
-        compose.onNodeWithTag("my_food_lists_drafts_button").performClick()
-        drafts.forEach { compose.onNodeWithText(it.name).assertIsDisplayed() }
+        // 未发布的私人食单直接留在「我创建的」主列表，不再只藏在草稿箱。
+        drafts.forEach { compose.onNodeWithTag("my_food_list_item_draft:${it.id}").assertExists() }
         compose.runOnIdle {
             val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(bitmap))
@@ -270,8 +269,7 @@ class MyFoodListsUiTest {
         compose.onNodeWithTag("my_food_lists_quick_create_name").performTextInput("深夜糖水清单")
         compose.onNodeWithTag("my_food_lists_quick_create_confirm").performClick()
 
-        compose.waitForText("未发布的草稿已收纳到右上角草稿箱（1 份）。").assertIsDisplayed()
-        compose.onNodeWithTag("my_food_lists_open_drafts").performClick()
+        // 未发布私人食单直接显示在「我创建的」主列表，不退回收纳入口。
         compose.waitForText("深夜糖水清单").assertIsDisplayed()
         compose.onNodeWithText("私人").assertDoesNotExist()
 
@@ -305,8 +303,6 @@ class MyFoodListsUiTest {
         compose.waitForTag("my_food_lists_empty_cta").performClick()
         compose.waitForTag("my_food_lists_quick_create_name").performTextInput("旅行清单")
         compose.onNodeWithTag("my_food_lists_quick_create_confirm").performClick()
-        compose.waitForText("未发布的草稿已收纳到右上角草稿箱（1 份）。").assertIsDisplayed()
-        compose.onNodeWithTag("my_food_lists_open_drafts").performClick()
         compose.waitForText("旅行清单").assertIsDisplayed()
         val saved = runBlocking { container.campusListDraftStore.list().single() }
         assertThat(saved.scopeKind).isEqualTo(SCOPE_ANYWHERE)
@@ -427,6 +423,8 @@ class MyFoodListsUiTest {
         compose.onAllNodesWithText("食堂晚饭合集").assertCountEquals(1)
         compose.onNodeWithText("未提交修改").assertIsDisplayed()
         compose.onNodeWithTag("my_food_list_item_draft:${localRevision.id}").assertDoesNotExist()
+        compose.onNodeWithTag("my_food_list_draft_delete_work:work-unified").assertDoesNotExist()
+        compose.onNodeWithTag("my_food_lists_drafts_badge").assertDoesNotExist()
     }
 
     @Test
@@ -471,23 +469,20 @@ class MyFoodListsUiTest {
             )
         }
 
-        compose.waitForTag("my_food_lists_drafts_button").performClick()
+        // 未发布私人食单直接在主列表显示，逐个重开并返回确保不崩溃且标题回退正确。
         compose.waitForText("未命名食单草稿").performScrollTo().assertIsDisplayed()
         compose.waitForText("三食堂二楼").performScrollTo().assertIsDisplayed()
         compose.waitForText("北门面包房").performScrollTo().assertIsDisplayed()
 
-        // 逐个重开并返回，确保不会崩溃且标题回退正确。
-        compose.onNodeWithText("未命名食单草稿").performScrollTo().performClick()
+        compose.onNodeWithTag("my_food_list_item_draft:${untitledEmpty.id}").performScrollTo().performClick()
         compose.waitForTag("food_list_editor_screen").assertIsDisplayed()
         compose.waitForTag("food_list_editor_back").performClick()
 
-        compose.waitForTag("my_food_lists_drafts_button").performClick()
-        compose.waitForText("三食堂二楼").performScrollTo().performClick()
+        compose.onNodeWithTag("my_food_list_item_draft:${purePlace.id}").performScrollTo().performClick()
         compose.waitForTag("food_list_editor_screen").assertIsDisplayed()
         compose.waitForTag("food_list_editor_back").performClick()
 
-        compose.waitForTag("my_food_lists_drafts_button").performClick()
-        compose.waitForText("北门面包房").performScrollTo().performClick()
+        compose.onNodeWithTag("my_food_list_item_draft:${legacyMerchant.id}").performScrollTo().performClick()
         compose.waitForTag("food_list_editor_screen").assertIsDisplayed()
         assertThat(legacyMerchant.displayTitle()).isEqualTo("北门面包房")
     }
@@ -517,30 +512,72 @@ class MyFoodListsUiTest {
             )
         }
 
-        // 先验证搜索词保留，且在草稿箱内生效。
+        // 搜索同时在主列表生效：未发布私人食单也留在主列表里可搜可继续编辑。
         compose.waitForTag("my_food_lists_search_toggle").performClick()
         compose.waitForTag("my_food_lists_search").performTextInput("夜宵")
-        compose.waitForTag("my_food_lists_drafts_button").performClick()
         compose.waitForText("校园夜宵 14").assertIsDisplayed()
         compose.onNodeWithText("日常午餐 1").assertDoesNotExist()
 
-        // 清空搜索后，草稿箱立即恢复显示全部草稿，仍能打开并继续编辑。
+        // 清空搜索后立即恢复显示全部食单，仍能打开并继续编辑。
         compose.onNodeWithTag("my_food_lists_search_clear").performClick()
         val secondDraft = drafts.first { it.name == "日常午餐 2" }
-        val secondTag = "my_food_list_draft_item_draft:${secondDraft.id}"
+        val secondTag = "my_food_list_item_draft:${secondDraft.id}"
         compose.waitForTag(secondTag).performScrollTo().performClick()
         compose.waitForTag("food_list_editor_screen").assertIsDisplayed()
         compose.waitForTag("food_list_editor_back").performClick()
 
-        waitUntilEnabled("my_food_lists_drafts_button")
-        compose.onNodeWithTag("my_food_lists_drafts_button").performClick()
+        waitUntilEnabled("my_food_lists_search_toggle")
         compose.waitForTag(secondTag).assertExists()
+    }
+
+    @Test
+    fun privateListDeletionRequiresConfirmationAndKeepsRestoredDraft() {
+        val container = newContainer()
+        val privateList = newPrivateDraft("午餐私藏")
+        val restored = newPrivateDraft("恢复的旧食单").copy(
+            workId = "published",
+            baseVersion = 3,
+            restoredFromVersion = 1,
+        )
+        runBlocking {
+            container.campusListDraftStore.save(privateList)
+            container.campusListDraftStore.save(restored)
+        }
+        compose.setThemedContent {
+            CampusListsHost(
+                container = container,
+                startInCreator = true,
+                onMerchant = {},
+                onUpdate = {},
+                onBack = {},
+                onMessage = {},
+            )
+        }
+        val delete = "my_food_list_draft_delete_draft:${privateList.id}"
+        compose.waitForTag(delete).performScrollTo().performClick()
+        compose.waitForText("删除私人食单？").assertIsDisplayed()
+        compose.onNodeWithText("取消").performClick()
+        compose.waitForText("午餐私藏").assertIsDisplayed()
+        compose.onNodeWithText("恢复的旧食单").assertDoesNotExist()
+        compose.waitForTag("my_food_lists_drafts_button").performScrollTo().performClick()
+        compose.waitForText("草稿箱（1）").assertIsDisplayed()
+        compose.waitForText("恢复的旧食单").assertIsDisplayed()
+        compose.onNodeWithText("关闭").performClick()
+        compose.waitForTag(delete).performScrollTo().performClick()
+        compose.waitForTag("my_food_list_draft_delete_confirm").performClick()
+        compose.waitForTag("my_food_lists_empty").assertExists()
+        compose.onNodeWithText("午餐私藏").assertDoesNotExist()
+        assertThat(runBlocking { container.campusListDraftStore.list() }.map { it.id }).containsExactly(restored.id)
     }
 
     @Test
     fun draftBoxDeletesDraftAfterConfirmation() {
         val container = newContainer()
-        val draft = newPrivateDraft("待删面包草稿")
+        // 草稿箱只收纳已发布作品的修订稿；未发布私人食单留在主列表。
+        val draft = newPrivateDraft("待删面包修订").copy(
+            workId = "work-published-1",
+            baseVersion = 1,
+        )
         runBlocking { container.campusListDraftStore.save(draft) }
         compose.setThemedContent {
             CampusListsHost(
@@ -553,12 +590,12 @@ class MyFoodListsUiTest {
             )
         }
         compose.waitForTag("my_food_lists_drafts_button").performClick()
-        compose.waitForText("待删面包草稿").assertIsDisplayed()
+        compose.waitForText("待删面包修订").assertIsDisplayed()
         compose.waitForTag("my_food_list_draft_delete_draft:${draft.id}").performClick()
         compose.waitForText("删除草稿？").assertIsDisplayed()
         compose.waitForTag("my_food_list_draft_delete_confirm").performClick()
-        compose.waitForText("还没有草稿。新建或编辑但未发布的食单会收纳在这里。").assertIsDisplayed()
-        compose.onNodeWithText("待删面包草稿").assertDoesNotExist()
+        compose.waitForText("还没有草稿。已发布作品的修订稿或历史版本恢复稿会收纳在这里。").assertIsDisplayed()
+        compose.onNodeWithText("待删面包修订").assertDoesNotExist()
         assertThat(runBlocking { container.campusListDraftStore.list() }).isEmpty()
     }
 
@@ -581,16 +618,15 @@ class MyFoodListsUiTest {
             )
         }
 
-        compose.waitForTag("my_food_lists_drafts_button").performClick()
+        // 未发布私人食单重启后仍在「我创建的」主列表直接可见。
         compose.waitForText("跨重启食单").assertIsDisplayed()
         compose.onNodeWithText("私人").assertDoesNotExist()
-        compose.onNodeWithText("跨重启食单").performClick()
+        compose.onNodeWithTag("my_food_list_item_draft:${draft.id}").performScrollTo().performClick()
         compose.waitForTag("food_list_editor_title").performClick()
         compose.waitForTag("food_list_editor_title_input").performTextReplacement("跨重启食单已更新")
         compose.waitForTag("food_list_editor_meta_confirm").performClick()
         compose.waitForTag("food_list_editor_back").performClick()
 
-        compose.waitForTag("my_food_lists_drafts_button").performClick()
         compose.waitForText("跨重启食单已更新").assertIsDisplayed()
         val persisted = runBlocking { restartedContainer.campusListDraftStore.list() }
         assertThat(persisted.single().name).isEqualTo("跨重启食单已更新")
