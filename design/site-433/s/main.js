@@ -8,6 +8,15 @@ function reset() {
   clearTimeout(expiryTimer);
   active = null;
   el("open").removeAttribute("href");
+  el("launch").removeAttribute("href");
+  el("open").hidden = el("cover-art").hidden = el("handoff").hidden = true;
+  el("cover-art").removeAttribute("src");
+  el("cover").classList.remove("ready");
+  el("author").textContent = el("heading").textContent = el("receive").textContent = "";
+  el("jump").replaceChildren();
+  el("receive").setAttribute("aria-expanded", "false");
+  chapters = [];
+  lastPick = null;
   el("actions").hidden = el("retry").hidden = true;
   entries = visible = [];
   lastView = "";
@@ -30,9 +39,15 @@ function line(card, tag, text) {
   node.textContent = text;
   card.append(node);
 }
-function card(item) {
+function card(item, number) {
   const node = document.createElement("article");
-  line(node, "strong", item.section);
+  if (number) line(node, "b", String(number).padStart(2, "0"));
+  const image = document.createElement("img");
+  image.src = picture(item);
+  image.alt = "";
+  image.loading = "lazy";
+  node.append(image);
+  if (!number) line(node, "strong", item.section);
   line(node, "h2", item.name);
   if (item.author) line(node, "strong", item.author + " · 《" + item.work + "》第 " + item.version + " 版");
   line(node, "p", [item.merchant,item.campus,item.location].filter(Boolean).join(" · "));
@@ -50,26 +65,111 @@ function card(item) {
   }
   return node;
 }
-function filter() {
-  const query = el("search").value.trim().toLowerCase();
-  visible = entries.filter(item => (!section || item.section === section) &&
-    [item.name,item.merchant,item.dish,item.location,item.campus,item.reason,item.intro]
-      .some(value => value && value.toLowerCase().includes(query)));
+// The overview's art identifier is not a URL. Only bundled illustrations may be loaded.
+const artwork = new Map([
+  ...["b10_croissant","b02_rice_burger_strawberry","r09_omelet","n01_noodle_soup","d03_lemon","w05_salad"]
+    .map(id => ["food_" + id, "../assets/food_" + id + ".webp"]),
+  ...["b03_blueberry","b06_raisin","b07_pretzel_bun","b09_salt_roll","b12_baguette","braised_pork_rice",
+    "d01_boba","d04_yogurt","d05_cake","d06_tart","d07_pudding","d08_icecream","r02_egg_fried_rice",
+    "r03_thai_basil_rice","r04_curry_rice","tomato_egg_rice"]
+    .map(id => ["food_" + id, "../trial/assets/food_" + id + ".webp"])
+]);
+function picture(item) {
+  const words = [item.dish, item.name].join(" ");
+  const choice = [
+    [/蛋挞/, "d06_tart"], [/蛋糕/, "d05_cake"], [/贝果/, "b03_blueberry"],
+    [/面包|烘焙|可颂|甜点/, "b10_croissant"], [/奶茶/, "d01_boba"], [/打抛/, "r03_thai_basil_rice"],
+    [/沙拉|轻食/, "w05_salad"], [/面|粉|汤/, "n01_noodle_soup"], [/饭|餐|食堂/, "r09_omelet"]
+  ].find(([pattern]) => pattern.test(words));
+  return artwork.get(item.art) || (choice ? artwork.get("food_" + choice[1]) : "../assets/bowl.svg");
+}
+function nextAction(items) {
+  if (items.every(i => i.kind === "activity" || i.times?.length || i.groupInfo)) return "用今吃接收开团提醒";
+  if (items.every(i => i.kind === "stall" || i.kind === "place")) return "保存到今吃，方便记餐";
+  if (items.every(i => /面包|烘焙|贝果|可颂/.test(i.name))) return "收藏到今吃，下次买";
+  if (items.every(i => i.kind === "item")) return "收藏单品到今吃";
+  return items.length > 1 ? "收藏食单到今吃" : "收藏到今吃";
+}
+let chapters = [], lastPick = null;
+function syncChoices() {
+  visible = chapters.flatMap(group => (!group.element.matches("details") || group.element.open) ? group.items : []);
+  lastPick = null;
   el("pick").replaceChildren();
   el("draw").disabled = !visible.length;
-  el("count").textContent = visible.length ? "共 " + visible.length + " 条推荐" : "没有匹配的推荐，试试其他关键词或章节。";
-  el("cards").replaceChildren(...visible.map(card));
+  const count = chapters.reduce((n, g) => n + g.items.length, 0);
+  el("count").textContent = count ? "共 " + count + " 条推荐" : "没找到，试试其他关键词或章节。";
+  el("heading").textContent = visible.length ? "挑一挑 · " + visible.length : count ? "展开章节再翻牌" : "挑一挑";
 }
+function filter() {
+  const query = el("search").value.trim().toLowerCase();
+  const groups = new Map();
+  for (const item of entries) {
+    if (section && section !== item.section) continue;
+    if (query && ![item.name,item.merchant,item.dish,item.location,item.campus,item.reason,item.intro,
+        item.section,item.groupInfo,...(item.times || [])].some(v => v && v.toLowerCase().includes(query))) continue;
+    const name = item.section || "";
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(item);
+  }
+  const host = el("cards"), jump = el("jump");
+  host.replaceChildren();
+  jump.replaceChildren(new Option("章节目录", ""));
+  chapters = [];
+  let number = 0;
+  for (const [name, items] of groups) {
+    const labeled = name || groups.size > 1;
+    const element = document.createElement(labeled ? "details" : "div");
+    if (labeled) {
+      element.open = true;
+      const label = name || "未分组";
+      line(element, "summary", label + " · " + items.length);
+      jump.add(new Option(label, String(chapters.length)));
+      let expanded = element.open;
+      element.ontoggle = () => {
+        if (!element.isConnected || expanded === element.open) return;
+        expanded = element.open;
+        syncChoices();
+      };
+    }
+    chapters.push({element, items});
+    for (const item of items) element.append(card(item, ++number));
+    host.append(element);
+  }
+  jump.hidden = chapters.length < 2;
+  syncChoices();
+}
+el("jump").onchange = () => {
+  const index = el("jump").value;
+  if (!index) return;
+  const target = chapters[Number(index)].element;
+  target.open = true;
+  target.querySelector("summary").focus({preventScroll:true});
+  target.scrollIntoView({block:"start"});
+  el("jump").value = "";
+};
 el("search").oninput = filter;
 el("draw").onclick = () => {
-  if (visible.length) el("pick").replaceChildren(card(visible[Math.floor(Math.random() * visible.length)]));
+  if (!visible.length) return;
+  const pool = visible.length === 1 ? visible : visible.filter(i => i !== lastPick);
+  lastPick = pool[Math.floor(Math.random() * pool.length)];
+  el("pick").replaceChildren(card(lastPick));
 };
 function render(data) {
-  entries = data.entries;
+  const names = [...new Set([...(data.sections || []), ...data.entries.map(i => i.section)])]
+    .filter(name => name && data.entries.some(i => i.section === name));
+  const rank = new Map(names.map((name, index) => [name, index]));
+  entries = [...data.entries].sort((a,b) => (rank.get(a.section) ?? names.length) - (rank.get(b.section) ?? names.length));
+  const first = entries[0];
+  el("cover").classList.add("ready");
+  el("cover-art").src = picture(first);
+  el("cover-art").hidden = false;
+  const authors = [...new Set(entries.map(i => i.author).filter(Boolean))];
+  el("author").textContent = [...authors, entries.length + " 条推荐"].join(" · ");
+  el("receive").textContent = nextAction(entries);
   el("reader").hidden = false;
   el("removed").hidden = !(data.removedCount > 0);
   el("removed").textContent = data.removedCount > 0 ? "有 " + data.removedCount + " 条推荐已失效，其余仍可查看。" : "";
-  const nav = el("sections"), names = data.sections || [];
+  const nav = el("sections");
   nav.hidden = !names.length;
   nav.replaceChildren();
   if (!names.includes(section)) section = "";
@@ -86,6 +186,15 @@ function render(data) {
   }
   filter();
 }
+function showHandoff() {
+  if (!active) return;
+  el("handoff").hidden = false;
+  el("receive").setAttribute("aria-expanded", "true");
+  el("handoff").scrollIntoView({block:"center"});
+  el("launch").focus({preventScroll:true});
+}
+el("receive").onclick = showHandoff;
+el("open").onclick = showHandoff;
 async function load(refresh = false) {
   if (refresh !== true) reset();
   const code = location.hash.slice(1), ticket = request;
@@ -107,8 +216,10 @@ async function load(refresh = false) {
     const remaining = data.private ? data.expires * 1000 - Date.now() : Infinity;
     if (remaining <= 0) return unavailable("expired");
     const items = data.entries;
+    if (!items.length) return unavailable("removed");
+    const work = items.every(i => i.work === items[0].work) ? items[0].work : "";
     el("stamp").textContent = data.private ? "私人分享" : "公开食单";
-    el("title").textContent = items.length === 1 ? items[0].name : "朋友分享了 " + items.length + " 条推荐";
+    el("title").textContent = items.length === 1 ? items[0].name : data.title || work || "朋友分享了 " + items.length + " 条推荐";
     el("note").textContent = data.private ? "持链接的人可以查看和转发。有效至 " + new Date(data.expires * 1000).toLocaleString("zh-CN") : "来自当前公开版本，打开今吃可以核对详情。";
     const view = JSON.stringify(data);
     if (view !== lastView) {
@@ -122,7 +233,8 @@ async function load(refresh = false) {
       draftCode = code;
     }
     active = code;
-    el("open").href = "jinchi://share/" + code;
+    el("open").hidden = false;
+    el("launch").href = el("open").href = "jinchi://share/" + code;
     el("actions").hidden = false;
     clearTimeout(expiryTimer);
     if (remaining <= 2147483647) expiryTimer = setTimeout(() => unavailable("expired"), remaining);
@@ -141,9 +253,9 @@ async function load(refresh = false) {
 }
 el("copy").onclick = async () => {
   if (!active) return;
-  const text = "今吃食单【" + active + "】";
-  try { await navigator.clipboard.writeText(text); el("hint").textContent = "已复制，请打开今吃。"; }
-  catch { el("hint").textContent = "请长按复制 " + text; }
+  const code = active, text = "今吃食单【" + code + "】";
+  try { await navigator.clipboard.writeText(text); if (active === code) el("hint").textContent = "已复制，请打开今吃。"; }
+  catch { if (active === code) el("hint").textContent = "请长按复制 " + text; }
 };
 el("retry").onclick = load;
 window.addEventListener("hashchange", load);

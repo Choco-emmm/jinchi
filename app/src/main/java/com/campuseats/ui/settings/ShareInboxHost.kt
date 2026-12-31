@@ -48,8 +48,7 @@ internal fun ShareInboxHost(
     var sharing by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(inbox) {
         inbox.copied.collect { message ->
-            val result = snackbar.showSnackbar("已复制分享口令", actionLabel = "转发与海报", duration = SnackbarDuration.Long)
-            if (result == SnackbarResult.ActionPerformed) sharing = message
+            sharing = message
         }
     }
     sharing?.let { SharePosterDialog(container, it) { sharing = null } }

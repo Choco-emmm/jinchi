@@ -66,7 +66,7 @@ private fun PublicShareDialog(
     val shareWhole = whole
     SharePostcardDialog(
         selection = listOf(work, entry, keys, whole), busy = busy, setBusy = { busy = it }, close = close,
-        label = "复制口令", tag = "copy_public_code", copy = { container.copyShare(it) },
+        label = "生成并复制", tag = "copy_public_code", copy = { container.copyShare(it) },
         generate = {
             val service = container.campusListService
             if (entry != null) service.shareShop(container.privateShopStore, work, entry)
@@ -77,16 +77,27 @@ private fun PublicShareDialog(
             target = entry?.name ?: work.name,
             scope = when {
                 entry != null -> "仅此店 · 最新公开版"
+                whole && work.recommendations.isNotEmpty() ->
+                    "整份食单 · ${work.merchants.size + work.recommendations.size} 项 · 含后续新增"
                 whole -> "整份食单 · 含后续新增"
                 else -> "仅已选商家 · 最新公开版"
             },
-            count = if (entry != null) 0 else if (whole) work.merchants.size else keys.size,
+            count = when {
+                entry != null -> 0
+                !whole -> keys.size
+                work.recommendations.isNotEmpty() -> 0
+                else -> work.merchants.size
+            },
+            credit = "${work.author} · 第 ${work.contentVersion} 版",
             publicValidity = if (entry != null) "商家移除、食单下架或撤销后失效" else "食单下架或撤销后失效",
         )
         if (entry == null && selected.isNotEmpty()) {
             ShareCheck("分享整份食单", whole, !busy) { whole = it }
         }
-        Text("${work.author} · 导入后仅可获取作者授权的联系方式。")
+        if (!whole && entry == null) {
+            Text(work.merchants.filter { it.id in keys }.joinToString("、") { it.name })
+        }
+        Text("导入后仅可获取作者授权的联系方式。")
     }
 }
 
@@ -256,7 +267,7 @@ internal fun ShareOpinionsButton(
                     catch (e: Exception) { error = shareFailure(e) }
                     finally { busy = false }
                 }
-            }) { Text("复制口令") }
+            }) { Text("生成并复制") }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = { open = false }) { Text("取消") } },
     )

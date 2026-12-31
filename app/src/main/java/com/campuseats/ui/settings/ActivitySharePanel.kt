@@ -78,16 +78,16 @@ internal fun ActivityShareButton(
             store.shareActivity(container.campusListService, draft, days, activity.merchantId, activity.id)
         },
     ) {
-        SharePostcardPreviewCard(
-            snapshot.merchant, "本场开团快照 · ${snapshot.mode.displayName}", days = days,
-        )
-        ShareDuration(days, !busy) { days = it }
         val facts = listOfNotNull(
             snapshot.mealDay?.let { LocalDate.ofEpochDay(it).toString() },
             snapshot.slot?.displayName,
-            if (snapshot.closed) "已截单" else snapshot.cutoff?.let { displayTime(it, container.clock.zoneId()) + " 截单" },
+            if (snapshot.closed) "已截单" else snapshot.cutoff?.let { displayTime(it, container.clock.zoneId()) + " 截单" } ?: "截单时间待核实",
         )
-        if (facts.isNotEmpty()) Text(facts.joinToString(" · "))
+        SharePostcardPreviewCard(
+            snapshot.merchant, "本场开团快照 · ${snapshot.mode.displayName}", days = days,
+            credit = facts.joinToString(" · "),
+        )
+        ShareDuration(days, !busy) { days = it }
         if (snapshot.points.isNotEmpty()) Text("取餐点 · " + snapshot.points.joinToString("、"))
         OutlinedTextField(summary, { summary = it.take(240) }, enabled = !busy, maxLines = 4,
             label = { Text("公开说明（可选）") },

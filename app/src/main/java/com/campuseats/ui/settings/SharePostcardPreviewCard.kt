@@ -14,6 +14,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.campuseats.foodart.FoodArtInput
+import com.campuseats.ui.components.FoodArtImage
+import com.campuseats.ui.theme.PosterPalette
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -21,16 +24,29 @@ import kotlinx.coroutines.launch
 internal fun SharePostcardPreviewCard(
     target: String, scope: String, count: Int = 0, days: Int? = null,
     publicValidity: String = "食单下架或撤销后失效",
+    artwork: String = target, picture: String? = null, credit: String? = null,
 ) {
-    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(target, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-            Text(if (count > 0) "$scope · ${count} 家" else scope)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-            Text(days?.let { "生成后 " + durationLabel(it) + " 有效" } ?: publicValidity)
+    Surface(
+        modifier = Modifier.fillMaxWidth().testTag("share_postcard"),
+        shape = MaterialTheme.shapes.large, color = PosterPalette.posterYellow, contentColor = PosterPalette.ink,
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("今吃 Jinchi", style = MaterialTheme.typography.labelMedium)
+                    Text(target, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                }
+                FoodArtImage(FoodArtInput(item = artwork, itemChoice = picture), Modifier.size(68.dp))
+            }
+            if (!credit.isNullOrBlank()) Text(credit, style = MaterialTheme.typography.bodyMedium)
+            Text(if (count > 0) "$scope · ${count} 家" else scope, style = MaterialTheme.typography.titleSmall)
+            Text(days?.let { "生成后 " + durationLabel(it) + " 有效" } ?: publicValidity,
+                style = MaterialTheme.typography.bodySmall)
         }
     }
-    Text("口令可转发，撤销无法收回已导入的副本。卸载后可能无法撤销。", style = MaterialTheme.typography.bodySmall)
+    if (days != null) {
+        Text("仅分享本次内容，后续修改不同步。口令可转发，撤销不影响已导入的副本。卸载后可能无法撤销。", style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 private fun durationLabel(days: Int) = if (days == 1) "24 小时" else "$days 天"
@@ -69,7 +85,7 @@ internal fun ShareCheck(label: String, checked: Boolean, enabled: Boolean, chang
 internal fun SharePostcardDialog(
     selection: Any, busy: Boolean, setBusy: (Boolean) -> Unit, close: () -> Unit,
     generate: suspend () -> String, copy: (String) -> Unit,
-    ready: Boolean = true, label: String = "生成并复制", tag: String = "share_confirm",
+    title: (@Composable () -> Unit)? = null, ready: Boolean = true, label: String = "生成并复制", tag: String = "share_confirm",
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -79,6 +95,7 @@ internal fun SharePostcardDialog(
     val enabled = !busy && !submitting
     AlertDialog(
         onDismissRequest = { if (enabled) close() },
+        title = title,
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 content()

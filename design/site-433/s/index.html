@@ -14,30 +14,45 @@
 </head>
 <body>
   <main>
-    <header><a href="../"><img src="../assets/bowl.svg" alt="">今吃</a><span>朋友分享</span></header>
-    <section aria-live="polite">
-      <p id="stamp">今吃食单</p>
-      <h1 id="title">正在查看分享…</h1>
-      <p id="note"></p>
+    <header><a href="../"><img src="../assets/bowl.svg" alt="">今吃 Jinchi</a><a hidden id="open">打开今吃 ↗</a></header>
+    <section>
+      <div id="cover">
+        <div>
+          <p id="stamp">今吃食单</p>
+          <h1 id="title">正在查看分享…</h1>
+          <p id="author"></p>
+        </div>
+        <img hidden id="cover-art" alt="">
+      </div>
+      <p id="note" role="status"></p>
       <div hidden id="reader">
         <p hidden id="removed"></p>
+        <div class="line">
+          <h2 id="heading">挑一挑</h2>
+          <button id="draw">翻一张</button>
+        </div>
         <div class="tools">
           <input type="search" id="search" aria-label="搜索食单" placeholder="搜店名、菜品、位置或理由" autocomplete="off">
-          <button id="draw">翻一张</button>
         </div>
         <nav hidden id="sections" aria-label="按章节筛选"></nav>
         <div id="pick" role="status"></div>
-        <p id="count"></p>
+        <div class="line">
+          <p id="count" role="status"></p>
+          <select id="jump" aria-label="跳至章节" hidden></select>
+        </div>
       </div>
       <div id="cards"></div>
     </section>
     <button hidden id="retry">重新查看</button>
     <footer hidden id="actions">
-      <a class="primary" id="open">打开今吃</a>
+      <div class="dock"><button class="primary" id="receive" aria-expanded="false" aria-controls="handoff">收藏到今吃</button></div>
+      <div hidden id="handoff">
+      <a id="launch">打开今吃 ↗</a>
       <button id="copy">复制口令</button>
       <p id="hint" role="status">微信内无法打开？请在浏览器中打开，或复制口令到今吃的「发现食单」。</p>
       <a href="../download/" target="_blank" rel="noopener noreferrer">下载今吃 ↗</a>
       <span>安装后回到本页，再点「打开今吃」。</span>
+      </div>
       <details id="report">
         <summary>举报这条分享</summary>
         <form id="report-form">

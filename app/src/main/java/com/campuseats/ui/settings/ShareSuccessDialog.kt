@@ -12,15 +12,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.campuseats.campus.*
 import com.campuseats.core.AppContainer
 import kotlinx.coroutines.*
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ShareSuccessDialog(
     container: AppContainer,
@@ -32,7 +35,9 @@ internal fun ShareSuccessDialog(
     val context = LocalContext.current
     var preview by remember { mutableStateOf(false) }
     var qr by remember { mutableStateOf<Bitmap?>(null) }
-    var poster by remember { mutableStateOf<Bitmap?>(null) }
+    var intro by remember { mutableStateOf(defaultShareIntro(code)) }
+    val message = shareMessage(code, intro)
+    val validMessage = remember(message) { shareCodes(message) == listOf(code) }
     var unavailable by remember { mutableStateOf<String?>(null) }
     var feedback by remember { mutableStateOf(if (copyFailed) "复制失败，请重试。" else null) }
     var deadline by remember { mutableStateOf(expires) }
@@ -67,8 +72,11 @@ internal fun ShareSuccessDialog(
         catch (_: Exception) { feedback = "二维码生成失败，请重新打开或转发文字。" }
     }
     val ready = deadline != null && unavailable == null && !expired()
-    Dialog(onDismissRequest = ::back) {
-        Surface(shape = MaterialTheme.shapes.large) {
+    Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(0.94f).heightIn(max = 720.dp),
+            shape = MaterialTheme.shapes.large,
+        ) {
             key(preview) {
                 Column(
                     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -85,55 +93,39 @@ internal fun ShareSuccessDialog(
                     if (failure != null) {
                         Text(failure, color = MaterialTheme.colorScheme.error)
                     } else if (preview) {
-                        LaunchedEffect(Unit) {
-                            if (poster != null) return@LaunchedEffect
-                            try {
-                                val data = container.campusListService.posterContent(code)
-                                poster = withContext(Dispatchers.Default) {
-                                    renderPoster(context, data, requireNotNull(qr))
-                                }
-                            } catch (e: CancellationException) { throw e }
-                            catch (e: Exception) {
-                                if (e is CampusServiceError && e.status in listOf(404, 410)) {
-                                    unavailable = shareFailure(e)
-                                } else feedback = "海报生成失败，请返回后重试。"
-                            }
-                        }
-                        val page = poster
-                        if (page != null) {
-                            val scope = rememberCoroutineScope()
-                            var sending by remember { mutableStateOf(false) }
-                            Image(page.asImageBitmap(), "含分享二维码的海报", Modifier.fillMaxWidth().aspectRatio(0.75f))
-                            Button(enabled = ready && !sending, onClick = {
-                                sending = true
-                                scope.launch {
-                                    try {
-                                        val send = withContext(Dispatchers.IO) { posterIntent(context, page, container.clock) }
-                                        if (preview && !expired() && unavailable == null) {
-                                            context.startActivity(Intent.createChooser(send, "分享今吃海报"))
-                                        }
-                                    } catch (e: CancellationException) { throw e }
-                                    catch (_: Exception) { feedback = "无法分享海报，请重试。" }
-                                    finally { sending = false }
-                                }
-                            }) { Text("分享海报") }
-                        } else if (feedback == null) LinearProgressIndicator()
+                        PosterPreview(
+                            container, code, requireNotNull(qr), { !expired() && unavailable == null },
+                            onUnavailable = { unavailable = it },
+                        )
                     } else {
                         qr?.let { Image(it.asImageBitmap(), "今吃分享二维码", Modifier.size(160.dp)) }
                         Text(code, style = MaterialTheme.typography.bodyMedium)
-                        TextButton(enabled = ready, onClick = {
-                            if (expired()) return@TextButton
+                        OutlinedTextField(
+                            value = intro, onValueChange = { if (it.length <= 300) { intro = it; feedback = null } },
+                            modifier = Modifier.fillMaxWidth().testTag("share_intro"),
+                            label = { Text("转发介绍") }, minLines = 2, maxLines = 4,
+                            isError = !validMessage,
+                        )
+                        if (!validMessage) Text("请移除其他分享口令", color = MaterialTheme.colorScheme.error)
+                        Text(SHARE_URL + code, style = MaterialTheme.typography.bodySmall)
+                        fun copy(label: String, value: String) {
+                            if (expired()) return
                             feedback = try {
-                                container.copyShare(code)
-                                "已复制口令"
+                                container.copySharePart(code, value)
+                                "已复制$label"
                             } catch (_: RuntimeException) { "复制失败，请重试。" }
-                        }) { Text("复制口令") }
-                        TextButton(enabled = ready, onClick = {
-                            if (expired()) return@TextButton
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.Center) {
+                            TextButton(enabled = ready, onClick = { copy("口令", code) }) { Text("复制口令") }
+                            TextButton(enabled = ready, onClick = { copy("链接", SHARE_URL + code) }) { Text("复制链接") }
+                            TextButton(enabled = ready && validMessage, onClick = { copy("全文", message) }) { Text("复制全文") }
+                        }
+                        Button(enabled = ready && validMessage, onClick = {
+                            if (expired()) return@Button
                             try {
                                 val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                                    .putExtra(Intent.EXTRA_TEXT, shareMessage(code))
-                                context.startActivity(Intent.createChooser(send, "分享今吃口令"))
+                                    .putExtra(Intent.EXTRA_TEXT, message)
+                                context.startActivity(Intent.createChooser(send, "分享今吃食单"))
                             } catch (_: RuntimeException) { feedback = "无法转发文字，请复制口令。" }
                         }) { Text("转发文字") }
                         OutlinedButton(enabled = ready && qr != null, onClick = {
@@ -150,5 +142,104 @@ internal fun ShareSuccessDialog(
                 }
             }
         }
+    }
+}
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PosterPreview(
+    container: AppContainer,
+    code: String,
+    qr: Bitmap,
+    available: () -> Boolean,
+    onUnavailable: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var data by remember { mutableStateOf<PosterContent?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var style by remember { mutableStateOf(PosterStyle.COVER) }
+    var index by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(retry) {
+        try {
+            data = container.campusListService.posterContent(code)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (e: Exception) {
+            if (e is CampusServiceError && e.status in listOf(404, 410)) onUnavailable(shareFailure(e))
+            else error = "海报生成失败，请返回后重试。"
+        }
+    }
+    val content = data
+    if (content != null) {
+        val count = remember(content, style) { posterPageCount(content, style) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            PosterStyle.entries.forEach { item ->
+                FilterChip(selected = item == style, enabled = !busy, label = { Text(item.label) }, onClick = {
+                    style = item
+                    index = 0
+                    error = null
+                })
+            }
+        }
+        if (count > 1) Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(enabled = !busy && index > 0, onClick = { index--; error = null }) { Text("上一张") }
+            Text("${index + 1} / $count")
+            TextButton(enabled = !busy && index + 1 < count, onClick = { index++; error = null }) { Text("下一张") }
+        }
+        key(content, style, index, retry) {
+            val selectedStyle = style
+            val selectedIndex = index
+            var image by remember { mutableStateOf<Bitmap?>(null) }
+            var status by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(Unit) {
+                try {
+                    image = withContext(Dispatchers.Default) {
+                        renderPoster(context, content, qr, selectedStyle, selectedIndex)
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    error = "海报生成失败，请返回后重试。"
+                }
+            }
+            val page = image
+            if (page != null) {
+                Image(page.asImageBitmap(), "含分享二维码的海报",
+                    Modifier.fillMaxWidth().aspectRatio(page.width.toFloat() / page.height))
+                fun export(save: Boolean) {
+                    if (!available() || busy) return
+                    busy = true
+                    status = null
+                    scope.launch {
+                        try {
+                            if (save) {
+                                withContext(Dispatchers.IO) { savePosterPage(context, page) }
+                                status = "已保存到相册"
+                            } else {
+                                val send = withContext(Dispatchers.IO) { posterIntent(context, page, container.clock) }
+                                if (available()) context.startActivity(Intent.createChooser(send, "分享今吃海报"))
+                            }
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            status = if (save) "保存失败，请重试。" else "无法分享海报，请重试。"
+                        } finally { busy = false }
+                    }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(enabled = available() && !busy, onClick = { export(false) }) { Text("分享海报") }
+                    OutlinedButton(enabled = available() && !busy, onClick = { export(true) }) {
+                        Text(if (count > 1) "保存当前页" else "保存到相册")
+                    }
+                }
+                status?.let { Text(it) }
+            } else if (error == null) LinearProgressIndicator()
+        }
+    } else if (error == null) LinearProgressIndicator()
+    error?.let {
+        Text(it, color = MaterialTheme.colorScheme.error)
+        TextButton(onClick = { data = null; error = null; index = 0; retry++ }) { Text("重试") }
     }
 }

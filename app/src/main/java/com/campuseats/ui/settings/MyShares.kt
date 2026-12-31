@@ -77,7 +77,7 @@ internal fun MyShares(
                 TextButton(onClick = { show = row }) { Text("海报与二维码") }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = {
-                        try { container.copyShare(row.code) }
+                        try { container.copySharePart(row.code, row.code); message("已复制口令") }
                         catch (_: IllegalStateException) { message("无法复制，请出示二维码。") }
                     }) { Text("复制口令") }
                     TextButton(onClick = { revoking = row }) { Text("撤销") }

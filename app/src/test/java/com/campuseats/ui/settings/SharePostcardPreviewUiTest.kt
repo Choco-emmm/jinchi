@@ -69,14 +69,14 @@ class SharePostcardPreviewUiTest {
         var payload = ""
         var closed = false
         render(true) {
-            var checked by remember { mutableStateOf(false) }
+            var checked by remember { mutableStateOf(emptySet<PostcardContact>()) }
             var busy by remember { mutableStateOf(false) }
             SharePostcardDialog(
                 checked, busy, { busy = it }, { closed = true },
                 generate = {
                     attempts++
                     if (attempts == 1) error("offline")
-                    payload = batchPostcardEntries(listOf(shop), emptyMap(), if (checked) setOf("a") else emptySet()).toString()
+                    payload = batchPostcardEntries(listOf(shop), emptyMap(), checked).toString()
                     "code"
                 },
                 copy = { copies++; if (copies == 1) error("clipboard unavailable") },
@@ -85,9 +85,9 @@ class SharePostcardPreviewUiTest {
                 ShopContactChoice(shop, checked, !busy) { checked = it }
             }
         }
-        val toggle = compose.onNodeWithText("附上面馆的文字联系方式")
+        val toggle = compose.onNodeWithText("电话 · 123456")
         toggle.performScrollTo().assertIsOff().performClick()
-        compose.onNodeWithText("123456").performScrollTo().assertIsDisplayed()
+        toggle.performScrollTo().assertIsOn()
         compose.onNodeWithTag("share_confirm").performClick()
         compose.onNodeWithText("重试").performClick()
         compose.onNodeWithText("复制失败，请重试。").assertIsDisplayed()
@@ -101,13 +101,38 @@ class SharePostcardPreviewUiTest {
         }
     }
 
+    @Test fun contactConsentIsPerShopAndPerFieldAndNeverFollowsAnEditedValue() {
+        val a = shop.copy(availableContacts = listOf(
+            RulePackContact(phone = "123456", wechatId = "secret_handle", joinInstructions = "private_notes", qrBase64 = "privateQR"),
+            RulePackContact(wechatId = "second_handle"),
+        ))
+        val b = a.copy(id = "b")
+        var chosen by mutableStateOf(emptySet<PostcardContact>())
+        render(false) { ShopContactChoice(a, chosen, true) { chosen = it } }
+        compose.onNodeWithText("微信 · secret_handle").assertIsOff()
+        compose.onNodeWithText("入群说明 · private_notes").assertIsOff()
+        compose.onNodeWithText("电话 · 123456").assertIsOff().performClick()
+        compose.onNodeWithText("微信 · second_handle").assertIsOff().performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(RulePackContact(phone = "123456"), RulePackContact(wechatId = "second_handle")),
+                a.postcardSnapshot(chosen).contacts)
+            assertTrue(b.postcardSnapshot(chosen).contacts.isEmpty())
+            val edited = a.copy(availableContacts = listOf(RulePackContact(phone = "456789")))
+            assertTrue(edited.postcardSnapshot(chosen).contacts.isEmpty())
+            val payload = batchPostcardEntries(listOf(a, b), emptyMap(), chosen).toString()
+            assertTrue(payload.contains("123456"))
+            assertTrue(payload.contains("second_handle"))
+            listOf("secret_handle", "private_notes", "privateQR", "群绑定").forEach { assertFalse(payload.contains(it)) }
+        }
+    }
+
     @Test fun qrOnlyHasNoOptInAndPublicReferenceIgnoresStaleConsent() {
         val qrOnly = shop.copy(availableContacts = listOf(RulePackContact(qrBase64 = "privateQR")))
-        render(false) { ShopContactChoice(qrOnly, false, true) {} }
+        render(false) { ShopContactChoice(qrOnly, emptySet(), true) {} }
         compose.onNode(isToggleable()).assertDoesNotExist()
         val ref = CatalogImport("work", "entry", "b", 1, "", "", "", "", "privateSnapshot")
         val payload = batchPostcardEntries(
-            listOf(shop, shop.copy(id = "b")), mapOf("b" to ref), setOf("b"),
+            listOf(shop, shop.copy(id = "b")), mapOf("b" to ref), shop.copy(id = "b").contactOptions().toSet(),
         ).toString()
         listOf("123456", "privateQR", "私人备注", "群绑定", "privateSnapshot").forEach {
             assertFalse(payload.contains(it))
