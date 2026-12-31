@@ -207,7 +207,6 @@ fun WhatToEatSection(
                             onKeep(current)
                         }
                     },
-                    slot = target?.second ?: mealSlot ?: MealSlot.entries.find { it.displayName == targetSlotLabel },
                     fact = current.flipFactReason(nowEpochMillis, zone),
                     onDetail = {
                         val stock = current.pantryItem

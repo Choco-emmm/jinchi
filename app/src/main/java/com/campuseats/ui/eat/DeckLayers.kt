@@ -11,10 +11,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
@@ -34,7 +42,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -53,7 +60,6 @@ import androidx.compose.ui.unit.sp
 import com.campuseats.core.Money
 import com.campuseats.recommend.Recommendation
 import com.campuseats.storage.ExplorationLevel
-import com.campuseats.storage.MealSlot
 
 internal fun deckBackLayerCount(candidateCount: Int): Int {
     return when {
@@ -86,6 +92,45 @@ internal fun MealDeck.nextPoster(pool: List<Recommendation>) {
     cursor = history.lastIndex
 }
 
+private fun Modifier.printShadow(color: Color, radius: Int, depth: Int) = drawBehind {
+    drawRoundRect(color, Offset(0f, depth.dp.toPx()), size, CornerRadius(radius.dp.toPx()))
+}
+
+private fun DrawScope.sparkle(x: Float, y: Float, arm: Float, color: Color) {
+    val shape = Path().apply {
+        moveTo(x, y - arm)
+        quadraticTo(x, y, x + arm, y)
+        quadraticTo(x, y, x, y + arm)
+        quadraticTo(x, y, x - arm, y)
+        quadraticTo(x, y, x, y - arm)
+        close()
+    }
+    drawPath(shape, color)
+}
+
+@Composable
+private fun PosterBackdrop(ink: Color, dark: Boolean) {
+    Canvas(Modifier.fillMaxSize()) {
+        val dot = if (dark) ink.copy(alpha = 0.12f) else Color(0x28A03411)
+        val pitch = 6.dp.toPx()
+        for (row in 0..(size.height / pitch).toInt()) {
+            for (col in 0..(size.width / pitch).toInt()) {
+                drawCircle(dot, 0.9.dp.toPx(), Offset(col * pitch, row * pitch))
+            }
+        }
+        // The prototype crops the lower arc behind the checker strip.
+        val radius = minOf(size.width * 0.36f, size.height * 0.59f)
+        val center = Offset(size.width / 2, size.height * 0.105f + radius)
+        val rim = 7.dp.toPx()
+        drawCircle(if (dark) Color(0xFFB76A1E) else Color(0xFFFFAD17), radius + rim, center)
+        drawCircle(if (dark) PosterPalette.darkPaper else Color(0xFFFFF3CE), radius, center)
+        drawCircle(ink, radius, center, style = Stroke(2.dp.toPx()))
+        sparkle(center.x - radius * 0.94f, size.height * 0.39f, 11.dp.toPx(), ink)
+        sparkle(center.x - radius * 1.17f, size.height * 0.46f, 6.dp.toPx(), ink)
+        sparkle(center.x + radius, size.height * 0.63f, 15.dp.toPx(), if (dark) PosterPalette.posterOrange else Color(0xFFAB3019))
+    }
+}
+
 @Composable
 internal fun FoodPoster(
     card: Recommendation,
@@ -94,7 +139,6 @@ internal fun FoodPoster(
     pickupLocation: String?,
     kept: Boolean,
     onToggleKeep: () -> Unit,
-    slot: MealSlot?,
     fact: String?,
     onDetail: () -> Unit,
     onNext: () -> Unit,
@@ -115,11 +159,11 @@ internal fun FoodPoster(
     }
     val dark = colors.surface.luminance() < 0.5f
     val ink = if (dark) PosterPalette.cream else PosterPalette.ink
-    val paper = if (dark) PosterPalette.darkPaper else PosterPalette.posterPaper
+    val paper = if (dark) PosterPalette.darkPaper else Color(0xFFFFF5DB)
     val caption = if (dark) PosterPalette.darkMuted else PosterPalette.posterCaption
-    val yellow = if (dark) PosterPalette.darkArtBackground else PosterPalette.posterYellow
+    val yellow = if (dark) PosterPalette.darkArtBackground else Color(0xFFFFCC38)
     val green = PosterPalette.posterGreen
-    val orange = PosterPalette.posterOrange
+    val orange = Color(0xFFFF6037)
     val priceCents = card.pantryItem?.referencePriceCents ?: card.referencePriceCents
     val subtitle = when {
         card.pantryItem != null -> "家里囤货 · ${card.pantryItem.storageType.displayName}"
@@ -128,9 +172,9 @@ internal fun FoodPoster(
         else -> card.currentMenu ?: card.profile.merchant.supplyMode.displayName
     }
     Surface(
-        modifier = Modifier.fillMaxWidth()
-            .testTag("eat_recommendation_card"),
-        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
+            .printShadow(PosterPalette.ink, 12, 4).testTag("eat_recommendation_card"),
+        shape = RoundedCornerShape(12.dp),
         color = paper,
         contentColor = ink,
         border = BorderStroke(2.dp, ink),
@@ -139,49 +183,18 @@ internal fun FoodPoster(
         Column {
             val largeText = LocalDensity.current.fontScale > 1.25f
             val screen = LocalConfiguration.current
-            val artHeight = when {
-                largeText || screen.screenHeightDp < 740 -> 144.dp
-                screen.screenWidthDp < 380 -> 164.dp
-                else -> 186.dp
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(artHeight)
-                    .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
-                    .background(yellow)
+            BoxWithConstraints(
+                Modifier.fillMaxWidth().clipToBounds().background(yellow)
                     .clickable(onClickLabel = "查看详情", onClick = onDetail)
                     .testTag("food_poster_body"),
             ) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val pitch = 5.dp.toPx().coerceAtLeast(1f)
-                    val dot = ink.copy(alpha = 0.13f)
-                    for (row in 0..(size.height / pitch).toInt()) {
-                        for (col in 0..(size.width / pitch).toInt()) {
-                            drawCircle(dot, 0.65.dp.toPx(), Offset((col + (row % 2) * 0.5f) * pitch, row * pitch))
-                        }
-                    }
-                    val center = Offset(size.width / 2, size.height * 0.61f)
-                    val radius = size.height * 0.54f
-                    drawCircle(ink, radius + 8.dp.toPx(), center)
-                    drawCircle(orange, radius + 6.dp.toPx(), center)
-                    drawCircle(paper, radius, center)
-                    drawCircle(ink, radius, center, style = Stroke(1.5.dp.toPx()))
-                    for ((x, y) in listOf(0.16f to 0.55f, 0.84f to 0.68f)) {
-                        val point = Offset(size.width * x, size.height * y)
-                        val arm = 9.dp.toPx()
-                        val star = Path().apply {
-                            moveTo(point.x, point.y - arm)
-                            for ((dx, dy) in listOf(1 to 0, 0 to 1, -1 to 0, 0 to -1)) {
-                                quadraticTo(point.x, point.y, point.x + dx * arm, point.y + dy * arm)
-                            }
-                            close()
-                        }
-                        drawPath(star, if (x < 0.5f) ink else com.campuseats.ui.theme.mealPosterAccent(slot, orange))
-                    }
-                }
+                val compact = largeText || screen.screenHeightDp < 740
+                val artHeight = (maxWidth * if (compact) 0.55f else 0.64f).coerceAtMost(240.dp)
+                Spacer(Modifier.height(artHeight))
+                Box(Modifier.matchParentSize()) { PosterBackdrop(ink, dark) }
                 Box(
-                    Modifier.align(Alignment.Center).size(artHeight)
+                    Modifier.align(Alignment.Center).offset(y = artHeight * 0.04f)
+                        .size(minOf(artHeight * 0.82f, maxWidth * 0.57f))
                         .graphicsLayer { rotationY = tilt.value },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -193,7 +206,7 @@ internal fun FoodPoster(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
-                        .clip(RoundedCornerShape(6.dp)).background(ink)
+                        .background(ink)
                         .padding(horizontal = 7.dp, vertical = 3.dp),
                 )
                 IconButton(
@@ -204,22 +217,19 @@ internal fun FoodPoster(
                         imageVector = if (kept) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                         contentDescription = if (kept) "已留备选" else "留备选",
                         tint = ink,
-                        modifier = Modifier.size(34.dp).background(paper, RoundedCornerShape(50)).padding(6.dp),
+                        modifier = Modifier.size(26.dp),
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(8.dp).align(Alignment.BottomCenter),
-                ) {
-                    repeat(22) { index ->
-                        Box(
-                            Modifier.weight(1f).fillMaxHeight()
-                                .background(if (index % 2 == 0) ink else paper),
-                        )
+                Canvas(Modifier.fillMaxWidth().height(14.dp).align(Alignment.BottomCenter)) {
+                    drawRect(ink)
+                    val cell = size.width / 27f
+                    for (i in 0..26 step 2) {
+                        drawRect(paper, Offset(i * cell, 0f), Size(cell, size.height - 1.6.dp.toPx()))
                     }
                 }
             }
             Column(
-                modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Row(
@@ -229,8 +239,8 @@ internal fun FoodPoster(
                     Text(
                         card.merchantName,
                         modifier = Modifier.weight(1f).testTag("eat_recommendation_name"),
-                        fontSize = if (card.merchantName.length > 9) 19.sp else 23.sp,
-                        lineHeight = 25.sp,
+                        fontSize = if (card.merchantName.length > 9) 19.sp else 26.sp,
+                        lineHeight = 28.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = ink,
                         maxLines = 2,
@@ -239,7 +249,7 @@ internal fun FoodPoster(
                     if (priceCents != null && priceCents > 0) {
                         Text(
                             if (priceCents % 100 == 0L) "¥${priceCents / 100}" else Money.formatYuan(priceCents),
-                            fontSize = 21.sp,
+                            fontSize = 23.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = ink,
                             modifier = Modifier.padding(start = 8.dp),
@@ -267,16 +277,16 @@ internal fun FoodPoster(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     val padding = PaddingValues(horizontal = 2.dp, vertical = 9.dp)
-                    val shape = RoundedCornerShape(7.dp)
+                    val shape = RoundedCornerShape(6.dp)
                     OutlinedButton(
                         onNext,
-                        Modifier.weight(0.87f).testTag("eat_next_button"),
+                        Modifier.weight(0.87f).heightIn(min = 48.dp).printShadow(PosterPalette.ink, 6, 2).testTag("eat_next_button"),
                         shape = shape,
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = paper,
@@ -289,8 +299,9 @@ internal fun FoodPoster(
                     }
                     Button(
                         onAskAi,
-                        Modifier.weight(1.12f).testTag("eat_ask_ai_button"),
+                        Modifier.weight(1.12f).heightIn(min = 48.dp).printShadow(PosterPalette.ink, 6, 2).testTag("eat_ask_ai_button"),
                         shape = shape,
+                        border = BorderStroke(1.5.dp, ink),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = green,
                             contentColor = PosterPalette.onAction,
@@ -301,8 +312,9 @@ internal fun FoodPoster(
                     }
                     Button(
                         onChoose,
-                        Modifier.weight(1f).testTag("eat_choose_button"),
+                        Modifier.weight(1f).heightIn(min = 48.dp).printShadow(PosterPalette.ink, 6, 2).testTag("eat_choose_button"),
                         shape = shape,
+                        border = BorderStroke(1.5.dp, ink),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = orange,
                             contentColor = PosterPalette.ink,
