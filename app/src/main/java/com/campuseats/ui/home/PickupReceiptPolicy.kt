@@ -30,6 +30,7 @@ internal data class PickupReceipt(
     val compact: Boolean,
     val entry: PendingPickupEntry? = null,
     val order: TakeoutOrder? = null,
+    val pointName: String? = null,
 )
 
 internal fun pickupReceipts(
@@ -78,6 +79,11 @@ internal fun pickupReceipts(
             PickupReceipt(
                 key, entry.merchantName, eta, arrived, unread, previous,
                 compact = distant(eta) && !arrived && unread.isEmpty(),
+                pointName = when (entry) {
+                    is PendingPickupEntry.CampusActivityEntry -> entry.actualPickupPoint?.name ?: pickupPointName(point)
+                    is PendingPickupEntry.LegacyOrderEntry -> entry.pickupPoint?.name ?: pickupPointName(point)
+                        ?: entry.order.pickupPointRaw ?: entry.activity?.pickupPointRaw
+                }?.takeIf(String::isNotBlank),
                 entry = entry,
             ),
         )
@@ -90,8 +96,9 @@ internal fun pickupReceipts(
             PickupReceipt(
                 "takeout-${order.id}", order.merchantName ?: "外卖订单", eta, arrived, emptyList(), null,
                 compact = distant(eta) && !arrived,
+                pointName = order.pickupPointRaw?.takeIf(String::isNotBlank),
                 order = order,
             ),
         )
     }
-}.sortedBy { it.compact }
+}.sortedWith(compareBy<PickupReceipt> { it.compact }.thenBy { if (it.compact) it.eta else null })

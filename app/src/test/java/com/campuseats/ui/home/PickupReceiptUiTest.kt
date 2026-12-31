@@ -76,6 +76,45 @@ class PickupReceiptUiTest {
     }
 
     @Test
+    fun distantReceiptShowsDestinationAndTimeInASingleRowAndExpandsOnlyOnDemand() {
+        orders.value = emptyList()
+        show(dark = false)
+        val tag = "pickup_toggle_campus-a"
+        val time = com.campuseats.storage.GroupBuyTimes.instantText(now + 31 * 60_000L, clock.zoneId()).substringAfter(' ')
+        rule.onNodeWithText("食堂a").assertIsDisplayed()
+        rule.onNodeWithText("南门").assertIsDisplayed()
+        rule.onNodeWithText(time, substring = true).assertIsDisplayed()
+        val bounds = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+        assertThat((bounds.bottom - bounds.top).value).isAtMost(50f)
+        rule.scrollAndClickTag(tag)
+        rule.onNodeWithText("取餐点：南门").assertIsDisplayed()
+        rule.onNodeWithText("收起凭条", substring = true).assertDoesNotExist()
+        rule.onNodeWithTag("home_pending_complete_a").assertIsDisplayed()
+        rule.runOnIdle { assertThat(actions).isEmpty() }
+    }
+
+    @Test
+    fun severalDistantMealsShareOneSummaryButUrgentMealsAlwaysRemainVisible() {
+        meals.value = listOf(
+            receiptMeal(now, now + 120 * 60_000L, "b"),
+            receiptMeal(now, now + 40 * 60_000L, "a"),
+            receiptMeal(now, now + 10 * 60_000L, "c"),
+        )
+        orders.value = emptyList()
+        show(dark = true)
+        rule.onNodeWithTag("home_pending_complete_c").assertIsDisplayed()
+        rule.onNodeWithTag("pickup_toggle_campus-a").assertIsDisplayed()
+        rule.onNodeWithTag("pickup_toggle_campus-b").assertDoesNotExist()
+        rule.scrollAndClickTag("pickup_more_distant")
+        rule.onNodeWithTag("pickup_toggle_campus-b").assertIsDisplayed()
+        rule.scrollAndClickTag("pickup_more_distant")
+        rule.onNodeWithTag("pickup_toggle_campus-b").assertDoesNotExist()
+        rule.runOnIdle { tick.value += 90 * 60_000L }
+        rule.onNodeWithTag("home_pending_complete_b").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("pickup_more_distant").assertDoesNotExist()
+    }
+
+    @Test
     fun manualCollapseGivesWayToThirtyMinuteThreshold() {
         show(dark = false)
         val toggle = "pickup_toggle_campus-a"

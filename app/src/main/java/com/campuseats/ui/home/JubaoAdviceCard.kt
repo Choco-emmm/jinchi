@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -16,20 +15,18 @@ import com.campuseats.recommend.JubaoAdvice
 
 @Composable
 internal fun JubaoAdviceCard(advice: JubaoAdvice, onDismiss: () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().testTag("jubao_advice"),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        shape = MaterialTheme.shapes.medium,
+    Row(
+        Modifier.fillMaxWidth().testTag("jubao_advice"),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                advice.message,
-                Modifier.weight(1f).padding(vertical = 10.dp),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag("jubao_dismiss")) {
-                Text("关闭")
-            }
+        Text(
+            advice.message,
+            Modifier.weight(1f).padding(vertical = 4.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        TextButton(onClick = onDismiss, modifier = Modifier.testTag("jubao_dismiss")) {
+            Text("关闭")
         }
     }
 }

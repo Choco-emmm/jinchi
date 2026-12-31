@@ -17,10 +17,15 @@ import java.time.LocalTime
 import java.time.ZoneId
 
 internal object TodayDynamicLayoutPolicy {
-    fun sections(prefs: MealPlanningPreferences, usage: Map<MealHomeSection, Int>): List<MealHomeSection> {
+    fun sections(
+        prefs: MealPlanningPreferences,
+        usage: Map<MealHomeSection, Int>,
+        campusAvailable: Boolean = false,
+    ): List<MealHomeSection> {
         val enabled = prefs.homeSections.filterTo(mutableSetOf()) {
             when (it) {
-                MealHomeSection.FLIP_CARDS -> MealPlanningScene.DELIVERY in prefs.enabledScenes
+                MealHomeSection.FLIP_CARDS -> MealPlanningScene.DELIVERY in prefs.enabledScenes ||
+                    (campusAvailable && MealPlanningScene.GROUP_BUYS in prefs.enabledScenes)
                 else -> MealPlanningScene.GROUP_BUYS in prefs.enabledScenes
             }
         }
@@ -105,19 +110,17 @@ internal object TodayDynamicLayoutPolicy {
         return current
     }
 
-    fun overview(activities: List<GroupBuyActivity>, now: Long, pending: Int): String {
+    fun overview(activities: List<GroupBuyActivity>, now: Long, urgentBannerVisible: Boolean = false): String {
+        if (urgentBannerVisible) return ""
         val closing = activities.count { activity ->
             activity.cutoffAtEpochMillis?.let { it - now in 1L..30 * 60_000L } == true
         }
         val followed = activities.count { it.followed }
-        return listOfNotNull(
-            if (pending > 0) "待取 $pending 单" else null,
-            if (activities.isNotEmpty()) "可订 ${activities.size} 场" else null,
-            when {
-                closing > 0 -> "$closing 场即将截单"
-                followed > 0 -> "已关注 $followed 场"
-                else -> null
-            },
-        ).joinToString(" · ")
+        // Counts of orders and available offers already appear in their own sections.
+        return when {
+            closing > 0 -> "$closing 场即将截单"
+            followed > 0 -> "已关注 $followed 场"
+            else -> ""
+        }
     }
 }

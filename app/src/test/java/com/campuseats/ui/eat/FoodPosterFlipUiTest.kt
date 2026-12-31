@@ -4,12 +4,14 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Text
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -21,6 +23,7 @@ import com.campuseats.storage.MealSlot
 import com.campuseats.testutil.TestFixtures.merchantProfile
 import com.campuseats.ui.theme.CampusEatsTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,13 +58,13 @@ class FoodPosterFlipUiTest {
                             onLaunch = { error("unexpected launch") },
                             onEatPantry = { error("unexpected deduction") },
                             onSession = { error("unexpected session") },
-                            onKeep = { error("unexpected keep") },
+                            onKeep = { events.add("keep") },
                             onOpenMerchant = { events.add(it) },
                             onAddMerchant = {}, onOpenMerchantList = {}, dailySection = {},
                             onAskAi = { events.add("ai") }, aiConfigured = false,
                             targetMealLabel = "午餐", targetEpochDay = 100L, mealSlot = MealSlot.LUNCH,
                             nowEpochMillis = 8_640_000_000L, zone = java.time.ZoneOffset.UTC,
-                            sessionStore = store,
+                            sessionStore = store, targetSelector = { Text("今天午餐") },
                         )
                     }
                 }
@@ -71,6 +74,19 @@ class FoodPosterFlipUiTest {
             compose.onNodeWithText(text).performScrollTo().assertIsDisplayed().performClick()
         }
         compose.onNodeWithTag("flip_fact_reason").assertDoesNotExist()
+        val target = compose.onNodeWithText("今天午餐").fetchSemanticsNode().boundsInRoot
+        val alternatives = compose.onNodeWithTag("meal_compare_alternatives").fetchSemanticsNode().boundsInRoot
+        assertTrue(target.center.y in alternatives.top..alternatives.bottom)
+        compose.onNodeWithText("01 / 02").assertIsDisplayed()
+        val card = compose.onNodeWithTag("food_poster_body").fetchSemanticsNode().boundsInRoot
+        val heart = compose.onNodeWithTag("eat_keep_button").assertIsDisplayed()
+        assertTrue(card.contains(heart.fetchSemanticsNode().boundsInRoot.center))
+        heart.performClick()
+        compose.onNodeWithContentDescription("已留备选").assertExists()
+        compose.onNodeWithText("本餐备选 1").assertExists()
+        compose.onNodeWithTag("eat_choose_button").assertIsDisplayed()
+        val adjust = compose.onNodeWithTag("meal_conditions_toggle").fetchSemanticsNode().boundsInRoot
+        assertTrue(adjust.top >= card.bottom)
         click("南门小店")
         click("就吃这个")
         compose.onNodeWithTag("flip_tentative").performScrollTo().assertIsDisplayed()
@@ -82,6 +98,6 @@ class FoodPosterFlipUiTest {
         compose.onNodeWithText("关闭").assertIsDisplayed().performClick()
         click("就吃这个")
         compose.onNodeWithText("暂定 · 苹果　撤销").assertExists()
-        compose.runOnIdle { assertEquals(listOf("shop", "ai"), events) }
+        compose.runOnIdle { assertEquals(listOf("keep", "shop", "ai"), events) }
     }
 }

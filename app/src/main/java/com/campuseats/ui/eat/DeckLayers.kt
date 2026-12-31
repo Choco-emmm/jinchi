@@ -3,6 +3,7 @@ package com.campuseats.ui.eat
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,10 +20,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -32,13 +35,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import com.campuseats.ui.theme.PosterPalette
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,7 +54,6 @@ import com.campuseats.core.Money
 import com.campuseats.recommend.Recommendation
 import com.campuseats.storage.ExplorationLevel
 import com.campuseats.storage.MealSlot
-import com.campuseats.ui.theme.mealPosterAccent
 
 internal fun deckBackLayerCount(candidateCount: Int): Int {
     return when {
@@ -79,19 +86,14 @@ internal fun MealDeck.nextPoster(pool: List<Recommendation>) {
     cursor = history.lastIndex
 }
 
-private fun Recommendation.posterSource(): String {
-    val price = pantryItem?.referencePriceCents ?: referencePriceCents
-    return when {
-        price != null && price > 0 -> "参考 ${Money.formatYuan(price)}"
-        pantryItem != null -> "家里囤货"
-        session != null -> "校园团餐"
-        else -> profile.merchant.supplyMode.displayName
-    }
-}
-
 @Composable
 internal fun FoodPoster(
     card: Recommendation,
+    position: Int,
+    total: Int,
+    pickupLocation: String?,
+    kept: Boolean,
+    onToggleKeep: () -> Unit,
     slot: MealSlot?,
     fact: String?,
     onDetail: () -> Unit,
@@ -111,70 +113,104 @@ internal fun FoodPoster(
         tilt.snapTo(-32f)
         tilt.animateTo(0f, tween(180))
     }
-    val ink = PosterPalette.ink
-    val paper = PosterPalette.posterPaper
-    val yellow = PosterPalette.posterYellow
+    val dark = colors.surface.luminance() < 0.5f
+    val ink = if (dark) PosterPalette.cream else PosterPalette.ink
+    val paper = if (dark) PosterPalette.darkPaper else PosterPalette.posterPaper
+    val caption = if (dark) PosterPalette.darkMuted else PosterPalette.posterCaption
+    val yellow = if (dark) PosterPalette.darkArtBackground else PosterPalette.posterYellow
     val green = PosterPalette.posterGreen
     val orange = PosterPalette.posterOrange
     val priceCents = card.pantryItem?.referencePriceCents ?: card.referencePriceCents
-    val subtitle = listOfNotNull(
-        slot?.displayName,
-        card.session?.summary?.takeIf { it.isNotBlank() }
-            ?: card.currentMenu
-            ?: card.profile.merchant.supplyMode.displayName,
-    ).joinToString(" · ")
+    val subtitle = when {
+        card.pantryItem != null -> "家里囤货 · ${card.pantryItem.storageType.displayName}"
+        !pickupLocation.isNullOrBlank() -> "取餐 · $pickupLocation"
+        card.session != null && card.currentMenu == null && priceCents == null -> "暂无本场菜单"
+        else -> card.currentMenu ?: card.profile.merchant.supplyMode.displayName
+    }
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)
+        modifier = Modifier.fillMaxWidth()
             .testTag("eat_recommendation_card"),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         color = paper,
         contentColor = ink,
         border = BorderStroke(2.dp, ink),
         shadowElevation = 0.dp,
     ) {
         Column {
+            val largeText = LocalDensity.current.fontScale > 1.25f
+            val screen = LocalConfiguration.current
+            val artHeight = when {
+                largeText || screen.screenHeightDp < 740 -> 144.dp
+                screen.screenWidthDp < 380 -> 164.dp
+                else -> 186.dp
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(192.dp)
+                    .height(artHeight)
+                    .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
                     .background(yellow)
                     .clickable(onClickLabel = "查看详情", onClick = onDetail)
                     .testTag("food_poster_body"),
             ) {
-                Box(
-                    Modifier
-                        .align(Alignment.Center)
-                        .size(168.dp)
-                        .graphicsLayer { rotationY = tilt.value },
-                ) {
-                    RecommendationArt(card, Modifier.fillMaxSize())
+                Canvas(Modifier.fillMaxSize()) {
+                    val pitch = 5.dp.toPx().coerceAtLeast(1f)
+                    val dot = ink.copy(alpha = 0.13f)
+                    for (row in 0..(size.height / pitch).toInt()) {
+                        for (col in 0..(size.width / pitch).toInt()) {
+                            drawCircle(dot, 0.65.dp.toPx(), Offset((col + (row % 2) * 0.5f) * pitch, row * pitch))
+                        }
+                    }
+                    val center = Offset(size.width / 2, size.height * 0.61f)
+                    val radius = size.height * 0.54f
+                    drawCircle(ink, radius + 8.dp.toPx(), center)
+                    drawCircle(orange, radius + 6.dp.toPx(), center)
+                    drawCircle(paper, radius, center)
+                    drawCircle(ink, radius, center, style = Stroke(1.5.dp.toPx()))
+                    for ((x, y) in listOf(0.16f to 0.55f, 0.84f to 0.68f)) {
+                        val point = Offset(size.width * x, size.height * y)
+                        val arm = 9.dp.toPx()
+                        val star = Path().apply {
+                            moveTo(point.x, point.y - arm)
+                            for ((dx, dy) in listOf(1 to 0, 0 to 1, -1 to 0, 0 to -1)) {
+                                quadraticTo(point.x, point.y, point.x + dx * arm, point.y + dy * arm)
+                            }
+                            close()
+                        }
+                        drawPath(star, if (x < 0.5f) ink else com.campuseats.ui.theme.mealPosterAccent(slot, orange))
+                    }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                Box(
+                    Modifier.align(Alignment.Center).size(artHeight)
+                        .graphicsLayer { rotationY = tilt.value },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        "今吃推荐",
-                        color = paper,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(ink)
-                            .padding(horizontal = 7.dp, vertical = 3.dp),
-                    )
+                    RecommendationArt(card, Modifier.fillMaxSize(), poster = true)
+                }
+                Text(
+                    "${position.toString().padStart(2, '0')} / ${total.toString().padStart(2, '0')}",
+                    color = paper,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
+                        .clip(RoundedCornerShape(6.dp)).background(ink)
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                )
+                IconButton(
+                    onClick = onToggleKeep,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).testTag("eat_keep_button"),
+                ) {
                     Icon(
-                        imageVector = Icons.Default.FavoriteBorder,
-                        contentDescription = null,
+                        imageVector = if (kept) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        contentDescription = if (kept) "已留备选" else "留备选",
                         tint = ink,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(34.dp).background(paper, RoundedCornerShape(50)).padding(6.dp),
                     )
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth().height(8.dp).align(Alignment.BottomCenter),
                 ) {
-                    repeat(18) { index ->
+                    repeat(22) { index ->
                         Box(
                             Modifier.weight(1f).fillMaxHeight()
                                 .background(if (index % 2 == 0) ink else paper),
@@ -183,20 +219,21 @@ internal fun FoodPoster(
                 }
             }
             Column(
-                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().clickable(onClickLabel = "查看详情", onClick = onDetail),
-                    verticalAlignment = Alignment.Bottom,
+                    verticalAlignment = Alignment.Top,
                 ) {
                     Text(
                         card.merchantName,
                         modifier = Modifier.weight(1f).testTag("eat_recommendation_name"),
-                        fontSize = 23.sp,
+                        fontSize = if (card.merchantName.length > 9) 19.sp else 23.sp,
+                        lineHeight = 25.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = ink,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (priceCents != null && priceCents > 0) {
@@ -209,40 +246,37 @@ internal fun FoodPoster(
                         )
                     }
                 }
-                Text(
-                    subtitle,
-                    fontSize = 12.5.sp,
-                    color = PosterPalette.posterCaption,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (card.session != null && card.currentMenu == null && card.referencePriceCents == null) {
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                androidx.compose.foundation.layout.FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     Text(
-                        "暂无本场菜单",
+                        subtitle,
                         fontSize = 12.5.sp,
-                        color = PosterPalette.posterCaption,
+                        color = caption,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (fact != null) Text(
+                        fact,
+                        modifier = Modifier.testTag("flip_fact_reason"),
+                        fontSize = 12.sp,
+                        color = caption,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (fact != null) Text(
-                    fact,
-                    modifier = Modifier.testTag("flip_fact_reason"),
-                    fontSize = 12.sp,
-                    color = PosterPalette.posterCaption,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(7.dp))
+                Spacer(Modifier.height(3.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    val padding = PaddingValues(horizontal = 4.dp, vertical = 9.dp)
-                    val shape = RoundedCornerShape(10.dp)
+                    val padding = PaddingValues(horizontal = 2.dp, vertical = 9.dp)
+                    val shape = RoundedCornerShape(7.dp)
                     OutlinedButton(
                         onNext,
-                        Modifier.weight(1f).testTag("eat_next_button"),
+                        Modifier.weight(0.87f).testTag("eat_next_button"),
                         shape = shape,
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = paper,
@@ -255,7 +289,7 @@ internal fun FoodPoster(
                     }
                     Button(
                         onAskAi,
-                        Modifier.weight(1f).testTag("eat_ask_ai_button"),
+                        Modifier.weight(1.12f).testTag("eat_ask_ai_button"),
                         shape = shape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = green,
@@ -271,7 +305,7 @@ internal fun FoodPoster(
                         shape = shape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = orange,
-                            contentColor = PosterPalette.onAction,
+                            contentColor = PosterPalette.ink,
                         ),
                         contentPadding = padding,
                     ) {

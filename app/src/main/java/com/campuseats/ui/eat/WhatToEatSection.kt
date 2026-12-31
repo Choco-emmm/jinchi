@@ -1,6 +1,7 @@
 package com.campuseats.ui.eat
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,10 +16,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.campuseats.recommend.Recommendation
 import com.campuseats.recommend.RecommendationFilters
@@ -103,7 +104,7 @@ fun WhatToEatSection(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("what_to_eat_section"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         key(deck) {
             val cards = if (filters == activeFilters) recommendations else emptyList()
@@ -170,7 +171,6 @@ fun WhatToEatSection(
                     aiConfigured = aiConfigured,
                 )
             } else if (current != null) {
-                targetSelector?.invoke()
                 val saved = (alternatives + deck.kept.map { it.key }).distinct()
                 var comparing by remember { mutableStateOf(false) }
                 var loading by remember { mutableStateOf(false) }
@@ -181,19 +181,32 @@ fun WhatToEatSection(
                     deck.kept = deck.kept.filterNot { it.key == id }
                     onRemoveAlternative(id)
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    PosterFilters(deck, activeFilters, groups, canteenPlaces, onOpenPoolRules,
-                        onSaveDefaultCanteens, onOpenCanteenPlace, onOpenMerchantList) {
-                        if (target != null) deck.chosenFilters = it
-                        deck.filters = it
-                        onFiltersChange(it)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        targetSelector?.invoke() ?: Text(targetMealLabel, fontWeight = FontWeight.Bold)
                     }
-                    TextButton({ comparing = true }, Modifier.testTag("meal_compare_alternatives")) {
+                    TextButton(
+                        { comparing = true },
+                        Modifier.testTag("meal_compare_alternatives"),
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                    ) {
                         Text("本餐备选 ${saved.size + dishAlternatives.size}")
                     }
                 }
+                val kept = current.key in saved
                 FoodPoster(
                     card = current,
+                    position = deck.cursor + 1,
+                    total = pool.size.coerceAtMost(5).coerceAtLeast(deck.cursor + 1),
+                    pickupLocation = current.activityId?.let(pickupLocations::get),
+                    kept = kept,
+                    onToggleKeep = {
+                        if (kept) remove(current.key) else {
+                            deck.kept += current
+                            deck.recordNewAlternative()
+                            onKeep(current)
+                        }
+                    },
                     slot = target?.second ?: mealSlot ?: MealSlot.entries.find { it.displayName == targetSlotLabel },
                     fact = current.flipFactReason(nowEpochMillis, zone),
                     onDetail = {
@@ -222,21 +235,17 @@ fun WhatToEatSection(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     val compact = PaddingValues(horizontal = 2.dp, vertical = 8.dp)
-                    TextButton({ deck.cursor-- }, Modifier.testTag("eat_previous_button_top"), contentPadding = compact,
-                        enabled = deck.cursor > 0) { Text("上一张") }
-                    val kept = current.key in saved
-                    val label = if (kept) "已留备选" else "留备选"
-                    TextButton(
-                        onClick = {
-                            if (kept) remove(current.key) else {
-                                deck.kept += current
-                                deck.recordNewAlternative()
-                                onKeep(current)
-                            }
-                        },
-                        contentPadding = compact,
-                        modifier = Modifier.testTag("eat_keep_button").semantics { contentDescription = label },
-                    ) { Text(label) }
+                    if (deck.cursor > 0) {
+                        TextButton({ deck.cursor-- }, Modifier.testTag("eat_previous_button_top"), contentPadding = compact) {
+                            Text("上一张")
+                        }
+                    }
+                    PosterFilters(deck, activeFilters, groups, canteenPlaces, onOpenPoolRules,
+                        onSaveDefaultCanteens, onOpenCanteenPlace, onOpenMerchantList) {
+                        if (target != null) deck.chosenFilters = it
+                        deck.filters = it
+                        onFiltersChange(it)
+                    }
                     TextButton({ deck.reset() }, Modifier.testTag("meal_reshuffle_button"), contentPadding = compact) { Text("重新洗牌") }
                 }
                 if (current.profile.merchant.venueKind == OnSiteKind.CANTEEN) {

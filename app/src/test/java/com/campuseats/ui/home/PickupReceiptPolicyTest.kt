@@ -77,6 +77,17 @@ class PickupReceiptPolicyTest {
     }
 
     @Test
+    fun distantReceiptsAreChronologicalAndKeepTheirOwnPickupPoint() {
+        val later = receiptMeal(now, now + 120 * 60_000L, "later")
+        val rows = pickupReceipts(listOf(later, meal), emptyList(), false, now) {
+            if (it == "south") "南门" else null
+        }
+        assertThat(rows.map { it.key }).containsExactly("campus-a", "campus-later").inOrder()
+        assertThat(rows.first().pointName).isEqualTo("南门")
+        assertThat(rows.first().compact).isTrue()
+    }
+
+    @Test
     fun unknownTimeStaysVisible() {
         val row = pickupReceipts(listOf(receiptMeal(now, null)), emptyList(), false, now).single()
         assertThat(row.compact).isFalse()

@@ -41,7 +41,12 @@ class TodayDynamicLayoutUiTest {
     private var opened = false
     private var logged = false
 
-    private fun show(dark: Boolean, tentative: Boolean = false, disabled: Boolean = false) {
+    private fun show(
+        dark: Boolean,
+        tentative: Boolean = false,
+        disabled: Boolean = false,
+        campusOnly: Boolean = false,
+    ) {
         val activity = pickup.activity.copy(
             disposition = GroupBuyDisposition.PENDING,
             cutoffAtEpochMillis = now + 15 * 60_000L,
@@ -60,14 +65,19 @@ class TodayDynamicLayoutUiTest {
                             completedMeals = if (completed.value) listOf(pickup.activity.copy(isClosed = true)) else emptyList(),
                             tentativeChoice = if (tentative) TentativeMeal(day, MealSlot.LUNCH, "m-a", "a") else null,
                         ),
-                        mealPlanningPreferences = if (disabled) MealPlanningPreferences(enabledScenes = emptySet())
-                            else MealPlanningPreferences(),
+                        mealPlanningPreferences = when {
+                            disabled -> MealPlanningPreferences(enabledScenes = emptySet())
+                            campusOnly -> MealPlanningPreferences(enabledScenes = setOf(
+                                com.campuseats.storage.MealPlanningScene.GROUP_BUYS,
+                            ))
+                            else -> MealPlanningPreferences()
+                        },
                         onOpenMerchants = {}, onCreateMerchant = {}, onOpenMerchantDetail = {},
                         onLaunchPreferred = {}, onEditMerchant = {}, onOpenBackup = {},
                         onOpenByokSettings = {}, onOpenNotifySettings = {},
                         todayEpochDay = day.toInt(), nowEpochMillis = tick.value, zoneId = clock.zoneId(),
                         pendingPickupEntries = entries.value,
-                        bookableActivities = if (tentative) listOf(activity) else emptyList(),
+                        bookableActivities = if (tentative || campusOnly) listOf(activity) else emptyList(),
                         onOpenGroupActivity = { opened = true },
                         onCompleteCampusActivity = { completed.value = true; entries.value = emptyList() },
                     )
@@ -104,6 +114,15 @@ class TodayDynamicLayoutUiTest {
         rule.onNodeWithTag("home_order_choice").assertDoesNotExist()
         rule.onNodeWithTag("home_offline_overview").assertDoesNotExist()
         lunch.assertIsDisplayed()
+    }
+
+    @Test
+    fun campusOnlyCanChooseFromAnOpenLunchWithoutEnablingDelivery() {
+        entries.value = emptyList()
+        show(dark = false, campusOnly = true)
+        rule.onNodeWithText(HomeMeal(day, MealSlot.LUNCH).label(day)).assertIsDisplayed()
+        rule.runOnIdle { tick.value += 16 * 60_000 }
+        rule.onNodeWithText(HomeMeal(day, MealSlot.LUNCH).label(day)).assertDoesNotExist()
     }
 
     @Test

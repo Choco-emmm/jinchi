@@ -1,36 +1,38 @@
 package com.campuseats.ui.home
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -48,7 +50,12 @@ import com.campuseats.storage.GroupBuyTimes
 import com.campuseats.storage.HomeGroupSummary
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.nextActivityChange
-import com.campuseats.ui.groupbuy.ActivityFoodArt
+import com.campuseats.foodart.FoodArtInput
+import com.campuseats.foodart.FoodArtSource
+import com.campuseats.ui.components.FoodArtImage
+import com.campuseats.ui.components.LocalFoodArt
+import java.time.Instant
+import java.time.format.DateTimeFormatter
 import java.time.ZoneId
 import kotlinx.coroutines.delay
 
@@ -87,7 +94,8 @@ fun HomeBookableMealsSection(
     pickupPointName: (String?) -> String? = { null },
 ) {
     if (activities.isEmpty() && onFilter == null) return
-    val visible = activities.sortedBy { it.cutoffAtEpochMillis ?: Long.MAX_VALUE }
+    val visible = remember(activities) { activities.sortedBy { it.cutoffAtEpochMillis ?: Long.MAX_VALUE } }
+    var expanded by rememberSaveable(targetLabel) { mutableStateOf(false) }
     var filtering by rememberSaveable { mutableStateOf(false) }
     if (filtering) onFilter?.invoke { filtering = false }
 
@@ -116,51 +124,27 @@ fun HomeBookableMealsSection(
                 Text("查看全部 ›", color = MaterialTheme.colorScheme.secondary)
             }
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         if (otherCount > 0) {
             Text("其他餐次可订 $otherCount 场", style = MaterialTheme.typography.labelMedium)
         }
         if (visible.isEmpty()) HomeBookableMealsFoldedEmpty(targetLabel)
-        val cardWidth = 216.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.2f)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Max)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            visible.forEach { activity ->
-                Card(
-                    onClick = { onOpenActivity(activity) },
-                    modifier = Modifier
-                        .width(cardWidth)
-                        .fillMaxHeight()
-                        .testTag("home_bookable_meal_${activity.id}"),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    shape = RoundedCornerShape(18.dp),
-                ) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        BookableMealInfo(
-                            activity, todayEpochDay, zoneId,
-                            pickupPointName(activity.pickupPointId) ?: activity.pickupPointRaw,
-                        )
-                        Text(
-                            merchantNames[activity.merchantId] ?: "商家已删除",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (activity.summary.isNotBlank()) {
-                            Text(
-                                activity.summary,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
+        val previewCount = 2
+        val rows = if (expanded) visible else visible.take(previewCount)
+        rows.forEachIndexed { index, activity ->
+            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            BookableMealRow(
+                activity, merchantNames[activity.merchantId] ?: "商家已删除", todayEpochDay, zoneId,
+                pickupPointName(activity.pickupPointId) ?: activity.pickupPointRaw,
+                onClick = { onOpenActivity(activity) },
+            )
+        }
+        if (visible.size > previewCount) {
+            TextButton(
+                onClick = { expanded = !expanded },
+                modifier = Modifier.align(Alignment.CenterHorizontally).testTag("home_bookable_expand"),
+            ) {
+                Text(if (expanded) "收起场次" else "展开其余 ${visible.size - previewCount} 场")
             }
         }
     }
@@ -192,64 +176,89 @@ internal fun CampusMealFilter(
     )
 }
 
+private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BookableMealInfo(
+private fun BookableMealRow(
     activity: GroupBuyActivity,
+    name: String,
     todayEpochDay: Long,
     zoneId: ZoneId,
     pickupPoint: String?,
+    onClick: () -> Unit,
 ) {
-    val dayLabel = HomeGroupSummary.displayMealDate(activity, zoneId)?.let {
-        HomeGroupSummary.mealDayLabel(it.toEpochDay(), todayEpochDay)
-    }
-    val slotLabel = if (activity.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL) {
-        activity.mealSlot?.displayName ?: "未指定"
-    } else null
-    val cutoffLabel = activity.cutoffAtEpochMillis
-        ?.let { (if (activity.cutoffIsEstimated) "预计截单 " else "截单 ") + GroupBuyTimes.instantText(it, zoneId) }
-        ?: GroupBuyTimes.cutoffMissingLabel(activity.bookingState)
-
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        ActivityFoodArt(activity)
-        Column {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                dayLabel?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                slotLabel?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
+    val mealDay = HomeGroupSummary.displayMealDate(activity, zoneId)?.toEpochDay()
+    val cutoffLabel = activity.cutoffAtEpochMillis?.let { epoch ->
+        val time = Instant.ofEpochMilli(epoch).atZone(zoneId)
+        val cutoffDay = time.toLocalDate().toEpochDay()
+        // A tomorrow meal can close today. Show the cutoff day only when it differs.
+        val prefix = if (mealDay == cutoffDay) "" else HomeGroupSummary.mealDayLabel(cutoffDay, todayEpochDay)
+        prefix + (if (activity.cutoffIsEstimated) "预计截单 " else "截单 ") + time.format(clockFormat)
+    } ?: GroupBuyTimes.cutoffMissingLabel(activity.bookingState)
+    val pickupTime = activity.pickupAtEpochMillis?.let { Instant.ofEpochMilli(it).atZone(zoneId).format(clockFormat) }
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().testTag("home_bookable_meal_${activity.id}")
+            .clickable(role = Role.Button, onClickLabel = "查看开团详情", onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val art = FoodArtInput(merchantId = activity.merchantId.takeIf { it.isNotBlank() }, dish = activity.summary)
+        val choices = LocalFoodArt.current
+        val picture = remember(art, choices) {
+            if (choices.resolve(art).source != FoodArtSource.FALLBACK) art
+            else com.campuseats.ui.eat.posterCategoryArt("", activity.summary)
+        }
+        if (choices.resolve(picture).source == FoodArtSource.FALLBACK) {
+            Box(
+                Modifier.size(38.dp).background(scheme.secondaryContainer, CircleShape).clearAndSetSemantics { },
+                contentAlignment = Alignment.Center,
+            ) {
+                val title = name.trim().ifEmpty { "店" }
+                Text(title.substring(0, title.offsetByCodePoints(0, 1)), color = scheme.onSecondaryContainer,
+                    style = MaterialTheme.typography.titleSmall)
             }
-            Text(
-                text = cutoffLabel,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (activity.cutoffAtEpochMillis != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("home_bookable_cutoff_${activity.id}"),
-            )
-            activity.pickupAtEpochMillis?.let {
-                Text("取餐 ${GroupBuyTimes.instantText(it, zoneId)}", style = MaterialTheme.typography.bodySmall)
-            }
-            pickupPoint?.takeIf { it.isNotBlank() }?.let { point ->
-                Text(
-                    text = "取餐 $point",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("home_bookable_pickup_${activity.id}"),
-                )
+        } else FoodArtImage(picture, Modifier.size(38.dp))
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val stacked = maxWidth < 245.dp * LocalDensity.current.fontScale || cutoffLabel.length > 11
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (!stacked) Cutoff(activity, cutoffLabel)
+                }
+                if (stacked) Cutoff(activity, cutoffLabel)
+                androidx.compose.material3.ProvideTextStyle(
+                    MaterialTheme.typography.bodySmall.copy(color = scheme.onSurfaceVariant),
+                ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        mealDay?.let { Text(HomeGroupSummary.mealDayLabel(it, todayEpochDay)) }
+                        if (activity.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL) {
+                            Text(activity.mealSlot?.displayName ?: "未指定")
+                        }
+                        pickupTime?.let { Text("取餐 $it") }
+                        pickupPoint?.takeIf { it.isNotBlank() }?.let { point ->
+                            Text(if (pickupTime == null) "取餐 $point" else point,
+                                Modifier.testTag("home_bookable_pickup_${activity.id}"),
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun Cutoff(activity: GroupBuyActivity, label: String) {
+    Text(
+        label, Modifier.testTag("home_bookable_cutoff_${activity.id}"),
+        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+        color = if (activity.cutoffAtEpochMillis != null) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable

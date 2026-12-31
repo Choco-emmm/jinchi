@@ -203,7 +203,8 @@ class HomeBookableMealsUiTest {
         composeRule.runOnIdle { selected.value = dinner.copy(summary = "斑斓素米") }
         checkArt("food_b01_rice_bread_pandan")
         composeRule.runOnIdle { selected.value = dinner.copy(summary = "") }
-        checkArt("food_g01_plate")
+        composeRule.onNodeWithTag(FoodArtTags.image("food_g01_plate"), useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithText("招", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -304,11 +305,11 @@ class HomeBookableMealsUiTest {
         composeRule.onAllNodesWithText("同一家商家").assertCountEquals(2)
         val lunch = composeRule.onNodeWithTag("home_bookable_meal_lunch").fetchSemanticsNode().boundsInRoot
         val dinner = composeRule.onNodeWithTag("home_bookable_meal_dinner").fetchSemanticsNode().boundsInRoot
-        assertThat(lunch.right).isAtMost(dinner.left)
+        assertThat(lunch.bottom).isAtMost(dinner.top)
     }
 
     @Test
-    fun homeBookable_cardsShareSameHeightWhenContentVaries() {
+    fun homeBookable_stackedRowsKeepFullWidthAndDisambiguateEarlyCutoff() {
         val short = activity(
             "short", "m-a", today, CampusMealSlot.LUNCH,
             cutoffAt = millis(today, 18, 0),
@@ -327,8 +328,43 @@ class HomeBookableMealsUiTest {
 
         val shortBounds = composeRule.onNodeWithTag("home_bookable_meal_short").fetchSemanticsNode().boundsInRoot
         val tallBounds = composeRule.onNodeWithTag("home_bookable_meal_tall").fetchSemanticsNode().boundsInRoot
-        assertThat(shortBounds.top).isEqualTo(tallBounds.top)
-        assertThat(shortBounds.height).isEqualTo(tallBounds.height)
+        assertThat(shortBounds.bottom).isAtMost(tallBounds.top)
+        assertThat(shortBounds.left).isEqualTo(tallBounds.left)
+        assertThat(shortBounds.right).isEqualTo(tallBounds.right)
+        composeRule.onNodeWithText("截单 18:00").assertIsDisplayed()
+        composeRule.onNodeWithText("今天截单 19:00").assertIsDisplayed()
+        composeRule.onNodeWithText("取餐 12:00").assertIsDisplayed()
+        composeRule.onNodeWithText("今晚十二点截单").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h760dp")
+    fun bookable_previewKeepsNextTwoFullRowsAndLetsMeOpenLaterOnesAtLargeScale() {
+        val noise = "coco回小味：12月31日周[表情]"
+        val meals = (1..4).map {
+            activity("a$it", "m$it", today, CampusMealSlot.LUNCH, cutoffAt = millis(today, 10, it), summary = noise)
+                .copy(cutoffIsEstimated = it == 1, pickupPointRaw = "大学城南门一号摊位")
+        }
+        var opened = ""
+        composeRule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.4f)) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    HomeBookableMealsSection(
+                        meals.reversed(), meals.associate { it.merchantId to "回味团餐大学城店" },
+                        todayEpochDay, zone, { opened = it.id }, {},
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithText("预计截单 10:01").assertIsDisplayed()
+        composeRule.onNodeWithText("截单 10:02").assertIsDisplayed()
+        composeRule.onNodeWithText(noise).assertDoesNotExist()
+        composeRule.onNodeWithTag("home_bookable_meal_a3").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_bookable_expand").performScrollTo().performClick()
+        composeRule.onNodeWithTag("home_bookable_meal_a4").performScrollTo().performClick()
+        assertThat(opened).isEqualTo("a4")
+        composeRule.onNodeWithTag("home_bookable_expand").performScrollTo().performClick()
+        composeRule.onNodeWithTag("home_bookable_meal_a4").assertDoesNotExist()
     }
 
     @Test

@@ -614,22 +614,13 @@ internal fun rememberDefaultHomeSlots(
                 mealSlot = targetSlot,
                 targetSelector = {
                     Box(Modifier.testTag("meal_target_selector")) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            MealTargetButton(
-                                label = HomeMeal(targetEpochDay, targetSlot).label(todayEpochDay.toLong()),
-                                onClick = { showMealTargetPicker = true },
-                            )
-                            if (mealTargetOutOfRange) {
-                                Text(
-                                    "所选日期已超出可选范围，已回到今天",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                )
-                            }
-                        }
+                        MealTargetButton(
+                            label = HomeMeal(targetEpochDay, targetSlot).label(todayEpochDay.toLong()),
+                            onClick = { showMealTargetPicker = true },
+                        )
                         if (showMealTargetPicker) {
                             MealTargetPickerSheet(
-                                title = "想选哪一餐？",
+                                title = if (mealTargetOutOfRange) "上次选的日期已过期，请重新选餐" else "想选哪一餐？",
                                 todayEpochDay = todayEpochDay.toLong(),
                                 selected = HomeMeal(targetEpochDay, targetSlot),
                                 availableSlots = availableMealSlots,
@@ -654,7 +645,11 @@ internal fun rememberDefaultHomeSlots(
                         }
                     }
                 },
-                recommendations = recommendations,
+                recommendations = if (MealPlanningScene.DELIVERY in preferences.mealPlanning.enabledScenes) {
+                    recommendations
+                } else {
+                    recommendations.filter { it.session != null }
+                },
                 groups = groups,
                 filters = eatFilters,
                 merchants = merchants,
