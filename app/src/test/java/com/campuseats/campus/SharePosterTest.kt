@@ -79,7 +79,7 @@ class SharePosterTest {
 
     @Test fun samplePosterExportsHaveReadableCodes() {
         val code = "P" + "x".repeat(22)
-        val data = PosterContent("大学城午餐小记", "泰式打抛饭 · 招牌云吞面 · 手作贝果", "自由基 · 大学城校区",
+        val data = PosterContent("大学城觅食小记", "泰式打抛饭 · 招牌云吞面 · 手作贝果", "自由基 · 大学城校区",
             entries = listOf(
                 PosterEntry("泰式打抛饭", "三饭二楼 · 12 元 · 现炒的罗勒很香，记得加一个流心煎蛋。", "日常正餐"),
                 PosterEntry("招牌云吞面", "一饭南门 · 13 元 · 虾籽汤底，推荐加一份青菜。", "日常正餐"),
@@ -92,6 +92,8 @@ class SharePosterTest {
             val page = renderPoster(RuntimeEnvironment.getApplication(), data, shareQr(code), style, 0)
             assertEquals(code, scanShareBitmap(page))
             assertEquals(code, scanShareBitmap(Bitmap.createScaledBitmap(page, 540, page.height / 2, true)))
+            assertEquals(android.graphics.Color.rgb(255, 249, 236), page.getPixel(10, 10))
+            assertEquals(android.graphics.Color.rgb(255, 220, 111), page.getPixel(540, 165))
             dir.resolve("${style.name}.png").outputStream().use {
                 assertTrue(page.compress(Bitmap.CompressFormat.PNG, 100, it))
             }

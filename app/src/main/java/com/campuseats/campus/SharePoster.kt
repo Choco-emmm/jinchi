@@ -161,16 +161,19 @@ internal fun renderPoster(
     val pages = if (guide) data.guidePages() else emptyList()
     val pick = if (style == PosterStyle.PICKS) data.rows[pageIndex] else null
     val rows = if (guide) pages[pageIndex] else if (pick != null) listOf(pick) else data.rows
-    val height = if (guide) 960 + 192 * rows.size else 1440
+    val showList = guide || (pick == null && rows.size > 1)
+    val displayed = if (guide) rows else rows.take(3)
+    val listTop = if (guide) 754 else 794
+    val height = if (showList) listTop + displayed.size * 212 + 370 else 1440
     val page = Bitmap.createBitmap(1080, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(page)
     val ink = Color.rgb(52, 36, 25)
     val brush = Paint(Paint.ANTI_ALIAS_FLAG)
     fun block(value: String, x: Int, y: Int, width: Int, size: Int, lines: Int, bold: Boolean = true,
-              align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL): Int {
+              align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL, tint: Int = ink): Int {
         val pen = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = size.toFloat()
-            color = ink
+            color = tint
             typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         }
         val text = value.replace(Regex("[\\p{Cntrl}]"), " ")
@@ -189,51 +192,59 @@ internal fun renderPoster(
             draw(canvas)
         }
     }
-    canvas.drawColor(Color.rgb(255, 206, 61))
+    val accent = Color.rgb(182, 63, 29)
+    canvas.drawColor(Color.rgb(255, 249, 236))
     canvas.posterBrand(ink)
     block("今吃 Jinchi", 148, 56, 440, 43, 1)
-    val count = if (style == PosterStyle.COVER) "${rows.size} 个推荐" else "${style.label}  ${pageIndex + 1} / $total"
+    val count = if (style == PosterStyle.COVER) "${rows.size} 条推荐" else "${style.label}  ${pageIndex + 1} / $total"
     block(count, 600, 58, 430, 40, 1, align = Layout.Alignment.ALIGN_OPPOSITE)
-    val titleBottom = 157 + block(data.title, 48, 157, 984, if (guide) 78 else 94, if (guide) 1 else 2)
-    val artTop = titleBottom + 14
-    val artEnd = if (guide) 492 else if (pick != null) 794 else 870
-    val size = artEnd - artTop
-    brush.color = Color.argb(36, 173, 88, 34)
-    val tile = if (guide) 30 else 45
-    val bands = size / tile
-    val start = artTop + (size - bands * tile) / 2
-    repeat(bands) { row ->
-        val y = (start + row * tile).toFloat()
-        for (x in (row % 2) * tile until 1080 step 2 * tile) {
-            canvas.drawRect(x.toFloat(), y, x + tile.toFloat(), y + tile, brush)
+    val end = if (guide) 630 else if (showList) 765 else 838
+    val cover = Path().apply {
+        addRoundRect(RectF(48f, 151f, 1032f, end.toFloat()), 44f, 44f, Path.Direction.CW)
+    }
+    canvas.save()
+    canvas.clipPath(cover)
+    canvas.drawColor(Color.rgb(255, 220, 111))
+    val titleBottom = 187 + block(data.title, 92, 187, 896, if (guide) 72 else 88, 2)
+    brush.color = Color.argb(30, 173, 88, 34)
+    repeat(4) { row ->
+        val y = end - (4 - row) * 38f
+        for (x in 48 + (row % 2) * 38 until 1032 step 76) {
+            canvas.drawRect(x.toFloat(), y, x + 38f, y + 38, brush)
         }
     }
     val keys = posterArtKeys(rows)
+    val size = minOf(520, end - titleBottom - 10)
+    val artTop = end - size
     val side = size * 2 / 3
-    val center = if (keys.size == 2) 640 else 540
+    val center = if (keys.size == 2) 630 else 540
     keys.getOrNull(1)?.let { illustration(it, center - size / 2 - side / 2, artTop + size / 4, side) }
     keys.getOrNull(2)?.let { illustration(it, center + size / 2 - side / 2, artTop + size / 12, side) }
     illustration(keys.first(), center - size / 2, artTop, size)
-    when {
-        guide -> {
-            val chapter = rows.first().section.ifBlank { "推荐清单" }
-            val continued = pageIndex > 0 && pages[pageIndex - 1].first().section == rows.first().section
-            block(chapter + if (continued) " · 续" else "", 48, 514, 984, 52, 1)
-            val offset = pages.take(pageIndex).sumOf { it.size }
-            rows.forEachIndexed { i, row ->
-                val y = 600 + i * 192
-                brush.color = Color.argb(75, 61, 36, 25)
-                canvas.drawRect(48f, y.toFloat(), 1032f, y + 3f, brush)
-                block("%02d".format(offset + i + 1), 48, y + 20, 88, 38, 1)
-                block(row.name, 145, y + 16, 880, 46, 1)
-                block(row.detail, 145, y + 82, 880, 36, 2, bold = false)
-            }
+    canvas.restore()
+
+    if (guide) {
+        val chapter = rows.first().section.ifBlank { "推荐清单" }
+        val continued = pageIndex > 0 && pages[pageIndex - 1].first().section == rows.first().section
+        block(chapter + if (continued) " · 续" else "", 52, 664, 980, 52, 1)
+    }
+    if (showList) {
+        val offset = pages.take(pageIndex).sumOf { it.size }
+        displayed.forEachIndexed { i, row ->
+            val y = listTop + i * 212
+            brush.color = Color.rgb(248, 237, 219)
+            canvas.drawRoundRect(48f, y.toFloat(), 1032f, y + 196f, 30f, 30f, brush)
+            block("%02d".format(offset + i + 1), 76, y + 70, 92, 42, 1, tint = accent)
+            illustration(row.pictureKey(), 162, y + 15, 166)
+            block(row.name, 354, y + if (row.detail.isBlank()) 65 else 14, 650, 46, 1)
+            block(row.detail, 354, y + 80, 650, 37, 2, bold = false)
         }
-        pick != null -> {
-            block(pick.name, 48, 806, 984, 57, 1)
-            block(pick.detail, 48, 894, 984, 40, 3, bold = false)
-        }
-        else -> block(data.caption, 48, 910, 984, 45, 2)
+    } else {
+        val featured = pick ?: rows.first()
+        val sameTitle = featured.name == data.title
+        if (!sameTitle) block(featured.name, 54, 862, 972, 56, 1)
+        block(featured.detail.ifBlank { data.caption }, 54, if (sameTitle) 865 else 937,
+            972, 39, if (sameTitle) 4 else 3, bold = false)
     }
 
     val seam = height - 350f
