@@ -115,13 +115,15 @@ object MealIdentity {
 
     internal fun stripConsumptionAdvice(text: String): String = consumptionAdvice.replace(text, " ")
 
-    fun declaredMeal(text: String): CampusMealSlot? = mealNames.findAll(stripConsumptionAdvice(text)).map {
+    fun declaredMeal(text: String): CampusMealSlot? = declaredMeals(text).singleOrNull()
+
+    internal fun declaredMeals(text: String): Set<CampusMealSlot> = mealNames.findAll(stripConsumptionAdvice(text)).map {
         when (it.value) {
             "早餐", "早饭" -> CampusMealSlot.BREAKFAST
             "午餐", "午饭", "中午团" -> CampusMealSlot.LUNCH
             else -> CampusMealSlot.DINNER
         }
-    }.distinct().singleOrNull()
+    }.toSet()
 
 }
 

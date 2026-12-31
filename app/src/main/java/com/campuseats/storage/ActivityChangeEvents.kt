@@ -22,6 +22,8 @@ enum class ActivityChangeKind(val displayName: String) {
     COMPLETED("已完成"),
     /** 明确停接（含自动停接与手动关闭）。 */
     CLOSED("停接"),
+    /** 群内追加的配菜 / 菜单 / 供应变更说明，作为开团情报留存。 */
+    SUPPLEMENT("群补充"),
     ;
 
     companion object {

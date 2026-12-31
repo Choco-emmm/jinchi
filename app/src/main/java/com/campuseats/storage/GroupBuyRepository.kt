@@ -212,6 +212,38 @@ class GroupBuyRepository(
         changeEventDao.insertIgnore(ActivityChangeEventEntity.fromDomain(event))
     }
 
+    /**
+     * 给尚未结束的开团活动追加一条群补充情报（配菜更换、菜单/供应说明等）。
+     * 只写本场变动时间线与更新时间，不改摘要、处置状态或已跟团选择，因此不会被自动合并保护拦截。
+     */
+    internal suspend fun appendGroupSupplement(
+        merchantId: String,
+        mealDay: Long,
+        mealSlot: CampusMealSlot?,
+        detail: String,
+        recordedAt: Long = clock.nowEpochMillis(),
+    ): GroupBuyActivity? = database.withTransaction {
+        val existing = listActivitiesForMerchant(merchantId).singleOrNull { activity ->
+            activity.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL &&
+                activity.mealDateEpochDay == mealDay &&
+                (mealSlot == null || activity.mealSlot == mealSlot) &&
+                !activity.isClosed && activity.bookingState != BookingState.CLOSED &&
+                activity.disposition != GroupBuyDisposition.SKIPPED
+        } ?: return@withTransaction null
+        val activityId = existing.id
+        val clean = detail.trim().takeIf { it.isNotEmpty() } ?: return@withTransaction null
+        recordChange(
+            activityId = activityId,
+            kind = ActivityChangeKind.SUPPLEMENT,
+            source = ChangeEvidenceSource.CAPTURED,
+            detail = clean,
+            recordedAt = recordedAt,
+        )
+        val updated = existing.copy(updatedAtEpochMillis = maxOf(existing.updatedAtEpochMillis, recordedAt))
+        upsertActivity(entityOf(updated))
+        updated
+    }
+
     /** 实体三态编码串还原为领域选择；引用态取 id，专用态取入口，缺失回落无入口。 */
     private fun GroupBuyActivityEntity.toActivityDomain(): GroupBuyActivity {
         val choice = ActivityChannelChoiceCodec.decode(channelEntryId)

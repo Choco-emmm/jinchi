@@ -81,6 +81,16 @@ object GroupBuyTimeParser {
             .mapNotNull { resolveDate(it, receivedDay)?.date?.toEpochDay() }
             .distinct().singleOrNull()
 
+    // 补充消息没有日期时默认当日。逐个核对日期，避免跨日通知被其中一个“今天”误导。
+    private val OTHER_DAY = Regex("明[日天早午晚]|后[日天早午晚]|昨[日天早午晚]|前天|[上下](?:周|星期)|下个星期")
+    internal fun isSameDaySupplement(text: String, today: LocalDate): Boolean {
+        if (OTHER_DAY.containsMatchIn(text)) return false
+        val body = stripClockRanges(text)
+        return listOf(MONTH_DAY, DOT_DAY, WEEKDAY).all { pattern ->
+            pattern.findAll(body).all { resolveDate(it.value, today)?.date == today }
+        }
+    }
+
     private val RANGE_TIME = Regex(
         """([0-9]{1,2}|[零一二两三四五六七八九十]{1,3})\s*[:：点时]\s*([0-9]{1,2}|半|[零一二三四五六七八九十]{1,2})?\s*[—–\-~至到]\s*([0-9]{1,2}|[零一二两三四五六七八九十]{1,3})\s*[:：点时]\s*([0-9]{1,2}|半|[零一二三四五六七八九十]{1,2})?"""
     )

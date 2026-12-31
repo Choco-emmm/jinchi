@@ -26,6 +26,7 @@ import com.campuseats.parser.TriggerMode
 import com.campuseats.parser.WatchSourceType
 import com.campuseats.storage.BookingState
 import com.campuseats.storage.CampusMealSlot
+import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.CaptureAuditLogRepository
 import com.campuseats.storage.CaptureLeadRepository
 import com.campuseats.storage.ChannelEntryDraft
@@ -940,6 +941,120 @@ class NotificationOrchestratorTest {
     }
 
     @Test
+    fun atAllSupplementAppendsIntelToJoinedActivityWithoutChangingSummaryOrDisposition() = runTest {
+        val merchant = createMerchant("示例小厨")
+        val source = watchSources.save(
+            merchant.merchant.id,
+            "示例小厨 测试群",
+            WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.CONDITIONAL,
+            triggerAtAll = true,
+            parseMode = ParseMode.LOCAL_ONLY,
+        )
+        assertThat(source.triggerAtAll).isTrue()
+        val activity = groupBuys.upsert(
+            GroupBuyActivityDraft(
+                merchantId = merchant.merchant.id,
+                mealDateEpochDay = clock.today().toEpochDay(),
+                mealSlot = CampusMealSlot.DINNER,
+                openAtEpochMillis = now - 3_600_000L,
+                cutoffAtEpochMillis = now + 3_600_000L,
+                summary = "示例小厨小助手: [小程序] 12.31",
+            ),
+        )
+        val joined = groupBuys.joinCampusActivity(activity.id, null, null)
+        assertThat(joined.disposition).isEqualTo(GroupBuyDisposition.JOINED)
+
+        val result = orchestrator.handle(
+            snap(
+                title = "示例小厨 测试群",
+                text = "示例小厨小助手：@所有人 今晚餐食配菜＋配菜换成：清炒菜心、番茄炒蛋；果汁断货，改用豆浆",
+                id = 720,
+            ),
+        )
+
+        assertThat(result.outcome).isInstanceOf(GroupBuyCaptureOutcome.AutoPromoted::class.java)
+        val after = groupBuys.getActivity(activity.id)!!
+        assertThat(after.summary).isEqualTo("示例小厨小助手: [小程序] 12.31")
+        assertThat(after.disposition).isEqualTo(GroupBuyDisposition.JOINED)
+        val supplements = groupBuys.listActivityChanges(activity.id)
+            .filter { it.kind == com.campuseats.storage.ActivityChangeKind.SUPPLEMENT }
+        assertThat(supplements).hasSize(1)
+        assertThat(supplements.single().detail).contains("配菜换成")
+        assertThat(supplements.single().detail).contains("豆浆")
+        assertThat(groupBuys.listActivitiesForMerchant(merchant.merchant.id)).hasSize(1)
+    }
+
+    @Test
+    fun supplementsUseOnlyCurrentPlainAnnouncementAndUnambiguousMealToday() = runTest {
+        val merchantId = createMerchant("补充测试").merchant.id
+        val title = "补充测试群"
+        watchSources.save(
+            merchantId, title, WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.CONDITIONAL, triggerAtAll = true, parseMode = ParseMode.LOCAL_ONLY,
+        )
+        suspend fun seed(slot: CampusMealSlot) = groupBuys.upsert(
+            GroupBuyActivityDraft(
+                merchantId = merchantId, mealDateEpochDay = clock.today().toEpochDay(), mealSlot = slot,
+                openAtEpochMillis = now - 3_600_000L, cutoffAtEpochMillis = now + 3_600_000L, summary = "原始团餐",
+            ),
+        )
+        val dinner = seed(CampusMealSlot.DINNER)
+        var id = 730
+        suspend fun send(body: String) { orchestrator.handle(snap(title = title, text = body, id = id++)) }
+        suspend fun supplements(key: String) = groupBuys.listActivityChanges(key)
+            .filter { it.kind == com.campuseats.storage.ActivityChangeKind.SUPPLEMENT }.map { it.detail }
+        send("邻居：请帮我带个快递")
+        val notice = "@所有人 今晚配菜换成酸辣土豆丝"
+        send(notice)
+        assertThat(supplements(dinner.id)).containsExactly(notice)
+        send("今晚配菜换成黄瓜")
+        send("@所有人 今晚配菜换成青菜吗？")
+        send("@所有人 今天晚餐配菜换成西红柿 [图片]")
+        send("@所有人 明天晚餐配菜换成土豆")
+        send("@所有人 今天午餐和晚餐配菜换成豆角")
+        send("@所有人 今晚取餐点改为南门")
+        val lunch = seed(CampusMealSlot.LUNCH)
+        send("@所有人 果汁断货改用纯奶")
+        assertThat(supplements(dinner.id)).containsExactly(notice)
+        assertThat(supplements(lunch.id)).isEmpty()
+        assertThat(groupBuys.listActivitiesForMerchant(merchantId)).hasSize(2)
+    }
+
+    @Test
+    fun supplementIsIgnoredWhenSourceDoesNotAcceptAtAllTrigger() = runTest {
+        val merchant = createMerchant("示例小厨未开全员")
+        watchSources.save(
+            merchant.merchant.id,
+            "示例小厨未开全员群",
+            WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.CONDITIONAL,
+            triggerAtAll = false,
+            parseMode = ParseMode.LOCAL_ONLY,
+        )
+        val activity = groupBuys.upsert(
+            GroupBuyActivityDraft(
+                merchantId = merchant.merchant.id,
+                mealDateEpochDay = clock.today().toEpochDay(),
+                mealSlot = CampusMealSlot.DINNER,
+                openAtEpochMillis = now - 3_600_000L,
+                cutoffAtEpochMillis = now + 3_600_000L,
+                summary = "晚餐开团",
+            ),
+        )
+        orchestrator.handle(
+            snap(
+                title = "示例小厨未开全员群",
+                text = "@所有人 今晚餐食配菜换成清炒菜心，果汁改用豆浆",
+                id = 721,
+            ),
+        )
+        val supplements = groupBuys.listActivityChanges(activity.id)
+            .filter { it.kind == com.campuseats.storage.ActivityChangeKind.SUPPLEMENT }
+        assertThat(supplements).isEmpty()
+    }
+
+    @Test
     fun deliveryChangeUpdatesOnlyTheExistingLunchAcrossAllFourModes() = runTest {
         clock.setMillis(millis(2026, 12, 14, 18, 0))
         val modes = listOf(
@@ -1610,6 +1725,27 @@ class NotificationOrchestratorTest {
     @Test
     fun countdownCutoff_tableDriven_assertsActivityCountStateCutoffAndReminders() = runTest {
         val cases = listOf(
+            CountdownCase(
+                name = "带配菜补充的倒计时仍更新截单",
+                title = "波波福利群",
+                body = "波波团餐：@所有人 今天午餐配菜换成青菜，还有 10 分钟截单",
+                clockMillis = millis(2025, 10, 10, 10, 20),
+                expectation = CountdownExpectation.CUTOFF_UPDATED,
+                expectedCutoff = millis(2025, 10, 10, 10, 30),
+                expectedReschedules = 1,
+                expectedAlerts = 1,
+                seed = {
+                    val merchant = createBoundMerchant("波波团餐")
+                    watchSources.save(merchant.merchant.id, "波波福利群", WatchSourceType.GROUP_CHAT)
+                    listOf(
+                        seedActivity(
+                            merchant.merchant.id, LocalDate.of(2025, 10, 10), CampusMealSlot.LUNCH,
+                            openAt = millis(2025, 10, 10, 10, 0), cutoffAt = millis(2025, 10, 10, 10, 30),
+                            summary = "10.10 午餐",
+                        ),
+                    )
+                },
+            ),
             CountdownCase(
                 name = "唯一场次只更新截单时间，保持接单并重排一次提醒",
                 title = "波波福利群",

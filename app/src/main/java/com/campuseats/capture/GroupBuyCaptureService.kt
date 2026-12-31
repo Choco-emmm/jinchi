@@ -489,7 +489,10 @@ class GroupBuyCaptureService(
                 CountdownCutoffDetector.minutes(text) != null ||
                 FutureCutoffDetector.hasCutoffMoment(text)
             )
-        val payloadText = if (statusNotice || watch != null && GroupBuyTimeParser.relayDate(text, clock.today()) != null &&
+        // 补充只用当前通知判断触发和归属，不把前后聊天写入活动时间线。
+        val supplementNotice = watch?.sourceType == WatchSourceType.GROUP_CHAT &&
+            WatchSignals.isAtAll(text) && SUPPLEMENT_CUE.containsMatchIn(text)
+        val payloadText = if (statusNotice || supplementNotice || watch != null && GroupBuyTimeParser.relayDate(text, clock.today()) != null &&
             merchants.getMerchant(watch.merchantId)?.merchant?.supplyMode == SupplyMode.ONLINE_BAKERY
         ) {
             aggregator.evict(groupKey)
@@ -501,7 +504,8 @@ class GroupBuyCaptureService(
             aggregator.evict(groupKey)
             return GroupBuyCaptureOutcome.Ignored
         }
-        val triggerMissed = watch != null && watch.parseMode != ParseMode.AI_HOSTED && !watch.acceptsMessage(payloadText)
+        val acceptedBySource = watch?.acceptsMessage(payloadText) == true
+        val triggerMissed = watch != null && watch.parseMode != ParseMode.AI_HOSTED && !acceptedBySource
         if (!statusNotice && triggerMissed && watch?.parseMode != ParseMode.LOCAL_ONLY) return GroupBuyCaptureOutcome.Ignored
         // 来源级 AI 托管统一走持久化收件箱消费段：采集段入队，消费段 `ingestHostedBatch`
         // 组装滑动上下文执行 `actions[]` 多动作；这里不再保留内存防抖合批路径，避免同一来源
@@ -521,6 +525,7 @@ class GroupBuyCaptureService(
             stopClosureContextText = text,
             watchId = watch?.id,
             statusOnly = triggerMissed,
+            supplementNotice = supplementNotice && !statusNotice && acceptedBySource,
             receivedAt = epochMillis,
         )
     }
@@ -528,6 +533,27 @@ class GroupBuyCaptureService(
     private suspend fun fulfillmentOutcome(watch: WatchSource, body: String, receivedAt: Long) =
         applyDeliveryChange(watch, body, receivedAt)?.let { GroupBuyCaptureOutcome.DeliveryUpdated(it) }
             ?: GroupBuyCaptureOutcome.FulfillmentIgnored
+
+    /**
+     * 识别「今晚配菜换成…」「红豆沙牛乳断货改用…」这类群补充情报，并挂到同店同日同餐段的
+     * 唯一未结束活动上。只追加时间线，不改摘要，因此已跟团 / 关注中的活动也能收到补充。
+     */
+    private suspend fun tryCaptureGroupSupplement(
+        merchantId: String,
+        body: String,
+        receivedAt: Long,
+    ): GroupBuyActivity? {
+        if (SourceTriggerPolicy.detectAttachments(body).isNotEmpty() ||
+            NON_SUPPLEMENT.containsMatchIn(body)
+        ) return null
+        val today = receivedDay(receivedAt)
+        if (!GroupBuyTimeParser.isSameDaySupplement(body, today)) return null
+        val normalized = body.replace("今晚", "晚餐").replace("今早", "早餐")
+            .replace("中午", "午餐").replace("晚上", "晚餐")
+        val slots = MealIdentity.declaredMeals(normalized)
+        if (slots.size > 1) return null
+        return groupBuyRepository.appendGroupSupplement(merchantId, today.toEpochDay(), slots.singleOrNull(), body, receivedAt)
+    }
 
     private suspend fun applyDeliveryChange(watch: WatchSource, body: String, receivedAt: Long): GroupBuyActivity? {
         if (!FulfillmentNoticeDetector.isDeliveryChange(body)) return null
@@ -592,6 +618,7 @@ class GroupBuyCaptureService(
         stopClosureContextText: String? = null,
         watchId: String? = null,
         statusOnly: Boolean = false,
+        supplementNotice: Boolean = false,
         receivedAt: Long = clock.nowEpochMillis(),
     ): GroupBuyCaptureOutcome {
         val keywords = resolveKeywords(globalKeywordsProvider(), watchKeywords)
@@ -678,6 +705,19 @@ class GroupBuyCaptureService(
         // 本地按条件来源的截单与停接独立于开团触发词，未命中时禁止走普通建团路径。
         if (!unclearStop && !continuing && statusOnly && (result.action == CaptureAction.OPEN || result.action == CaptureAction.NEUTRAL)) {
             return GroupBuyCaptureOutcome.Ignored
+        }
+        // 群内补充情报（配菜更换、菜单/供应说明）：不是新开团，但触发已放行且能唯一定位到
+        // 本店当日餐段活动时，只追加到本场变动时间线，不动摘要与已跟团等处置状态。
+        // @所有人本身会让一级解析返回 OPEN，真正的开团词和开团时刻仍走原流程。
+        if (supplementNotice && watchMerchantId != null &&
+            (result.action == CaptureAction.NEUTRAL || result.action == CaptureAction.OPEN) &&
+            !continuing && !unclearStop && !explicitStop && !hasOpenKeyword && !hasExplicitOpenSlot &&
+            !evidence.previewWord && merchants.getMerchant(watchMerchantId)?.merchant?.supplyMode == SupplyMode.CAMPUS_GROUP_MEAL
+        ) {
+            if (evidence.question) return GroupBuyCaptureOutcome.Ignored
+            val updated = tryCaptureGroupSupplement(watchMerchantId, text, receivedAt)
+                ?: return GroupBuyCaptureOutcome.Ignored
+            return GroupBuyCaptureOutcome.AutoPromoted(listOf(updated), createdCount = 0)
         }
 
         // 正式预告携带明确场次时，允许穿过「无开团动作」的早退门，后续按预告门控判定。
@@ -2682,5 +2722,9 @@ class GroupBuyCaptureService(
             """\[小程序]\s*(?:早|午|晚)餐团(?:\[表情]|\s)*(?:\d{1,2}月\d{1,2}日?|明天|今天|后天|周[一二三四五六日天])(?:[（(](?:周|星期)[一二三四五六日天][）)])?[~～!！\s]*$"""
         )
         val PRE_TRIGGER_ATTACHMENT_MARKERS = listOf("[小程序]", "[链接]", "[图片]", "小程序", "https://", "http://")
+        private val NON_SUPPLEMENT = Regex("请问|[?？]|吗|能不能|可不可以|有没有|是不是|https?://")
+        private val SUPPLEMENT_CUE = Regex(
+            "配菜|菜品|菜单更新|菜式调整|主食更换|售罄|断货|卖完|估清|沽清|停售|加料|配料|口味调整"
+        )
     }
 }
