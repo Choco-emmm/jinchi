@@ -39,7 +39,7 @@ def handle(route):
             return route.fulfill(status=404 if code.startswith("M") else 410, json=dict(error=ERRORS[code][0]))
         if code == MIXED:
             return route.fulfill(json=dict(private=False, sections=["午餐", "点心"], removedCount=2, entries=[
-                dict(name="米粉店", section="午餐", dish="炒粉", location="西门", reason="锅气足"),
+                dict(name="米粉店", section="午餐", dish="炒粉", location="西门", reason="锅气足", art="../../private", groupInfo="午餐送到东门", phone="不应显示"),
                 dict(name="蛋挞", section="点心", merchant="烘焙房", reason="a" * 160)]))
         if code == CODE:
             return route.fulfill(json=dict(private=True, expires=int(time.time()) + 3600,
@@ -49,20 +49,29 @@ def handle(route):
                 location="三饭 · 二楼", author="小林", work="午饭", version=3, dish="泰式打抛饭", price="12 元",
                 reason="罗勒很香", times=["午餐通常 10:30 截单"])]))
         return route.fulfill(status=410, json=dict(error="share_unavailable"))
+    if path.startswith("/assets/food_") or path.startswith("/trial/assets/food_"):
+        assert path.endswith(".webp") and (ROOT / path[1:]).is_file()
+        return route.fulfill(path=ROOT / path[1:])
     assert path in {"/s/", "/s/main.js", "/s/style.css", "/assets/bowl.svg", "/assets/favicon.svg"}
     return route.fulfill(path=ROOT / ("s/index.html" if path == "/s/" else path[1:]))
 
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL", "chrome"))
-    for color in ("light", "dark"):
-        page = browser.new_page(viewport=dict(width=360, height=800), color_scheme=color)
+    for color, width in (("light", 360), ("dark", 360), ("light", 320), ("dark", 320)):
+        page = browser.new_page(viewport=dict(width=width, height=800), color_scheme=color)
+        errors = []
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.route("**/*", handle)
         page.goto("https://jinchi.choconote.cn/s/#" + CODE)
         expect(page.locator("h1")).to_have_text("面包房")
         expect(page.locator("meta[name=robots]")).to_have_attribute("content", "noindex,nofollow,noarchive,nosnippet")
         expect(page.locator("#open")).to_have_attribute("href", "jinchi://share/" + CODE)
         expect(page.locator("footer a").last).to_have_attribute("target", "_blank")
+        expect(page.locator("#handoff")).to_be_hidden()
+        expect(page.locator("#receive")).to_contain_text("收藏")
+        page.locator("#receive").click()
+        expect(page.locator("#handoff")).to_be_visible()
         page.locator("#report summary").click()
         page.locator("#complaint").fill("联系方式有误")
         page.locator("#report-form button").click()
@@ -82,7 +91,17 @@ with sync_playwright() as pw:
         cards = page.locator("#cards article")
         expect(cards).to_have_count(2)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        for word in ("米粉店", "炒粉", "西门", "锅气足"):
+        expect(page.locator("body")).not_to_contain_text("不应显示")
+        expect(page.locator("#cards")).to_contain_text("午餐送到东门")
+        page.locator("#jump").select_option(label="点心")
+        expect(page.locator("#cards summary").last).to_be_focused()
+        page.locator("#cards summary").first.click()
+        page.locator("#draw").click()
+        expect(page.locator("#pick")).to_contain_text("蛋挞")
+        page.locator("#cards summary").last.click()
+        expect(page.locator("#draw")).to_be_disabled()
+        expect(page.locator("#pick")).to_be_empty()
+        for word in ("米粉店", "炒粉", "西门", "锅气足", "东门"):
             page.locator("#search").fill(word)
             expect(cards).to_have_count(1)
             expect(cards).to_contain_text("米粉店")
@@ -111,6 +130,9 @@ with sync_playwright() as pw:
             expect(page.locator("#reader")).to_be_hidden()
             expect(page.locator("#cards")).to_be_empty()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            expect(page.locator("#cover-art")).to_be_hidden()
+            assert page.locator("#open").get_attribute("href") is None
+        assert not errors, errors
         page.close()
     browser.close()
-print("OK: 360px light/dark, private, public, unavailable, links and stale content")
+print("OK: 320/360px light/dark, private, public, unavailable, links and stale content")

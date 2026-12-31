@@ -19,7 +19,31 @@ import kotlinx.serialization.json.*
 
 class SharePosterProvider : androidx.core.content.FileProvider()
 
-internal data class PosterContent(val title: String, val caption: String, val source: String, val art: String? = null)
+internal enum class PosterStyle(val label: String) {
+    COVER("封面"), PICKS("代表推荐"), GUIDE("长图攻略")
+}
+
+internal data class PosterEntry(
+    val name: String, val detail: String, val section: String = "", val art: String? = null,
+)
+
+internal data class PosterContent(
+    val title: String, val caption: String, val source: String, val art: String? = null,
+    val entries: List<PosterEntry> = emptyList(), val chapters: List<String> = emptyList(),
+) {
+    val rows get() = entries.ifEmpty { listOf(PosterEntry(title, caption, art = art)) }
+
+    fun guidePages(): List<List<PosterEntry>> {
+        val groups = rows.groupBy { it.section }
+        return (chapters + groups.keys).distinct().flatMap { groups[it].orEmpty().chunked(5) }
+    }
+}
+
+internal fun posterPageCount(data: PosterContent, style: PosterStyle) = when (style) {
+    PosterStyle.COVER -> 1
+    PosterStyle.PICKS -> data.rows.size
+    PosterStyle.GUIDE -> data.guidePages().size
+}
 
 // The same allowlisted overview as the landing page, never the local shop or contacts delivery.
 internal suspend fun CampusListService.posterContent(code: String): PosterContent {
@@ -43,7 +67,16 @@ internal suspend fun CampusListService.posterContent(code: String): PosterConten
         code.startsWith("R") && list -> entries.map { it.field("author") }.distinct().take(3).joinToString("、") + " 推荐"
         else -> first.field("author") + " · " + first.field("campus")
     }
-    return PosterContent(title.ifBlank { "朋友的分享" }, caption, source, first.field("art").takeIf { it in foodPictures })
+    val rows = entries.map { entry ->
+        val detail = listOf("dish", "price", "location", "merchant", "reason", "intro", "groupInfo")
+            .map { entry.field(it).trim() }.filter(String::isNotEmpty).distinct().joinToString(" · ")
+        PosterEntry(entry.field("name"), detail, entry.field("section"), entry.field("art").takeIf { it in foodPictures }
+            ?: resolveFoodArt(FoodArtInput(item = entry.field("name"), dish = entry.field("dish"))).id)
+    }
+    return PosterContent(
+        title.ifBlank { "朋友的分享" }, caption, source, rows.first().art, rows,
+        body["sections"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty(),
+    )
 }
 
 internal fun shareQr(code: String, size: Int = 600): Bitmap {
@@ -74,44 +107,155 @@ internal fun scanShareImage(context: Context, uri: Uri): String? {
     return try { scanShareBitmap(bitmap) } finally { bitmap.recycle() }
 }
 
-internal fun renderPoster(context: Context, data: PosterContent, qr: Bitmap): Bitmap {
-    val page = Bitmap.createBitmap(1080, 1440, Bitmap.Config.ARGB_8888)
+private fun PosterEntry.pictureKey() = art?.takeIf { it in foodPictures }
+    ?: resolveFoodArt(FoodArtInput(item = name)).id
+
+internal fun posterArtKeys(entries: List<PosterEntry>): List<String> =
+    entries.asSequence().map { it.pictureKey() }.filterNot { it == "food_g01_plate" }
+        .distinct().take(3).toList().ifEmpty { listOf(entries.first().pictureKey()) }
+
+// Same 52 × 48 smile and steam as the Jinchi app mark, drawn on the export canvas.
+private fun Canvas.posterBrand(ink: Int) {
+    save()
+    translate(46f, 45f)
+    scale(1.6f, 1.6f)
+    val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(255, 89, 46)
+        strokeWidth = 3.5f
+        strokeCap = Paint.Cap.ROUND
+    }
+    val bowl = Path().apply {
+        moveTo(4f, 19f)
+        quadTo(5f, 41f, 26f, 41f)
+        quadTo(47f, 41f, 48f, 19f)
+        close()
+    }
+    drawPath(bowl, pen)
+    pen.color = ink
+    pen.style = Paint.Style.STROKE
+    drawPath(bowl, pen)
+    drawPath(Path().apply {
+        for (x in listOf(15f, 24f, 33f)) {
+            moveTo(x, 13f)
+            rQuadTo(-4f, -4f, 1f, -9f)
+        }
+        moveTo(20f, 44f)
+        lineTo(32f, 44f)
+        moveTo(18f, 26f)
+        lineTo(18f, 28f)
+        moveTo(34f, 26f)
+        lineTo(34f, 28f)
+        moveTo(22f, 30f)
+        quadTo(26f, 36f, 30f, 30f)
+    }, pen)
+    restore()
+}
+
+internal fun renderPoster(
+    context: Context, data: PosterContent, qr: Bitmap,
+    style: PosterStyle = PosterStyle.COVER, pageIndex: Int = 0,
+): Bitmap {
+    val total = posterPageCount(data, style)
+    require(pageIndex in 0 until total)
+    val guide = style == PosterStyle.GUIDE
+    val pages = if (guide) data.guidePages() else emptyList()
+    val pick = if (style == PosterStyle.PICKS) data.rows[pageIndex] else null
+    val rows = if (guide) pages[pageIndex] else if (pick != null) listOf(pick) else data.rows
+    val showList = guide || (pick == null && rows.size > 1)
+    val displayed = if (guide) rows else rows.take(3)
+    val listTop = if (guide) 754 else 794
+    val height = if (showList) listTop + displayed.size * 212 + 370 else 1440
+    val page = Bitmap.createBitmap(1080, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(page)
-    val ink = Color.rgb(61, 36, 25)
-    val orange = Color.rgb(185, 63, 13)
-    val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    fun block(value: String, x: Int, y: Int, width: Int, size: Int, lines: Int, color: Int = ink) {
+    val ink = Color.rgb(52, 36, 25)
+    val brush = Paint(Paint.ANTI_ALIAS_FLAG)
+    fun block(value: String, x: Int, y: Int, width: Int, size: Int, lines: Int, bold: Boolean = true,
+              align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL, tint: Int = ink): Int {
         val pen = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = size.toFloat()
-            this.color = color
-            typeface = Typeface.DEFAULT_BOLD
+            color = tint
+            typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         }
         val text = value.replace(Regex("[\\p{Cntrl}]"), " ")
         val layout = StaticLayout.Builder.obtain(text, 0, text.length, pen, width)
-            .setAlignment(Layout.Alignment.ALIGN_NORMAL).setMaxLines(lines)
-            .setIncludePad(false).setEllipsize(TextUtils.TruncateAt.END).build()
+            .setAlignment(align).setMaxLines(lines).setIncludePad(false)
+            .setEllipsize(TextUtils.TruncateAt.END).build()
         canvas.save()
         canvas.translate(x.toFloat(), y.toFloat())
         layout.draw(canvas)
         canvas.restore()
+        return layout.height
     }
-    canvas.drawColor(Color.rgb(255, 248, 232))
-    brush.color = Color.rgb(255, 218, 111)
-    canvas.drawRoundRect(54f, 54f, 1026f, 832f, 64f, 64f, brush)
-    block("今吃  Jinchi", 104, 97, 800, 48, 1)
-    block(data.title, 104, 201, 870, 80, 2)
-    block(data.caption, 104, 439, 470, 40, 3)
-    val key = data.art ?: resolveFoodArt(FoodArtInput(item = data.title)).id
-    val picture = foodPictures[key] ?: foodPictures.values.first()
-    context.getDrawable(picture.drawable)?.apply {
-        setBounds(565, 405, 974, 814)
-        draw(canvas)
+    fun illustration(key: String, x: Int, y: Int, size: Int) {
+        context.getDrawable(foodPictures.getValue(key).drawable)?.apply {
+            setBounds(x, y, x + size, y + size)
+            draw(canvas)
+        }
     }
-    block(data.source, 104, 677, 455, 32, 2, orange)
-    block("扫码查看", 86, 953, 420, 68, 1)
-    block("用今吃或微信扫一扫", 86, 1080, 445, 39, 2)
-    block("打开后由你选择是否保存", 86, 1222, 420, 31, 2, orange)
+    val accent = Color.rgb(182, 63, 29)
+    canvas.drawColor(Color.rgb(255, 249, 236))
+    canvas.posterBrand(ink)
+    block("今吃 Jinchi", 148, 56, 440, 43, 1)
+    val count = if (style == PosterStyle.COVER) "${rows.size} 条推荐" else "${style.label}  ${pageIndex + 1} / $total"
+    block(count, 600, 58, 430, 40, 1, align = Layout.Alignment.ALIGN_OPPOSITE)
+    val end = if (guide) 630 else if (showList) 765 else 838
+    val cover = Path().apply {
+        addRoundRect(RectF(48f, 151f, 1032f, end.toFloat()), 44f, 44f, Path.Direction.CW)
+    }
+    canvas.save()
+    canvas.clipPath(cover)
+    canvas.drawColor(Color.rgb(255, 220, 111))
+    val titleBottom = 187 + block(data.title, 92, 187, 896, if (guide) 72 else 88, 2)
+    brush.color = Color.argb(30, 173, 88, 34)
+    repeat(4) { row ->
+        val y = end - (4 - row) * 38f
+        for (x in 48 + (row % 2) * 38 until 1032 step 76) {
+            canvas.drawRect(x.toFloat(), y, x + 38f, y + 38, brush)
+        }
+    }
+    val keys = posterArtKeys(rows)
+    val size = minOf(520, end - titleBottom - 10)
+    val artTop = end - size
+    val side = size * 2 / 3
+    val center = if (keys.size == 2) 630 else 540
+    keys.getOrNull(1)?.let { illustration(it, center - size / 2 - side / 2, artTop + size / 4, side) }
+    keys.getOrNull(2)?.let { illustration(it, center + size / 2 - side / 2, artTop + size / 12, side) }
+    illustration(keys.first(), center - size / 2, artTop, size)
+    canvas.restore()
+
+    if (guide) {
+        val chapter = rows.first().section.ifBlank { "推荐清单" }
+        val continued = pageIndex > 0 && pages[pageIndex - 1].first().section == rows.first().section
+        block(chapter + if (continued) " · 续" else "", 52, 664, 980, 52, 1)
+    }
+    if (showList) {
+        val offset = pages.take(pageIndex).sumOf { it.size }
+        displayed.forEachIndexed { i, row ->
+            val y = listTop + i * 212
+            brush.color = Color.rgb(248, 237, 219)
+            canvas.drawRoundRect(48f, y.toFloat(), 1032f, y + 196f, 30f, 30f, brush)
+            block("%02d".format(offset + i + 1), 76, y + 70, 92, 42, 1, tint = accent)
+            illustration(row.pictureKey(), 162, y + 15, 166)
+            block(row.name, 354, y + if (row.detail.isBlank()) 65 else 14, 650, 46, 1)
+            block(row.detail, 354, y + 80, 650, 37, 2, bold = false)
+        }
+    } else {
+        val featured = pick ?: rows.first()
+        val sameTitle = featured.name == data.title
+        if (!sameTitle) block(featured.name, 54, 862, 972, 56, 1)
+        block(featured.detail.ifBlank { data.caption }, 54, if (sameTitle) 865 else 937,
+            972, 39, if (sameTitle) 4 else 3, bold = false)
+    }
+
+    val seam = height - 350f
+    brush.color = ink
+    brush.strokeWidth = 5f
+    brush.pathEffect = DashPathEffect(floatArrayOf(17f, 12f), 0f)
+    canvas.drawLine(48f, seam, 1032f, seam, brush)
+    brush.pathEffect = null
+    block(data.source, 48, height - 266, 640, 45, 2)
+    block("扫码查看", 48, height - 124, 645, 39, 1, bold = false)
     brush.isFilterBitmap = false
-    canvas.drawBitmap(qr, null, Rect(536, 897, 1020, 1381), brush)
+    canvas.drawBitmap(qr, null, Rect(732, height - 326, 1032, height - 26), brush)
     return page
 }

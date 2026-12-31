@@ -78,11 +78,23 @@ internal fun FoodShareButton(container: AppContainer, choices: List<SharedFood>,
                     catch (e: Exception) { error = "读取分享记录失败，请重试。" }
                     finally { loading = false }
                 }
-                Text(if (choices.size > 1) "挑选分享的商品" else "分享「${choices.first().name}」",
+                Text(if (choices.size > 1) "挑选分享的商品" else "分享美食",
                     style = MaterialTheme.typography.titleLarge)
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("匿名暂存，口令可转发。只发所选内容，不带个人评价和联系方式。卸载可能失去撤销权限，已保存的副本无法收回。")
+                    val pickedItems = drafts.filterIndexed { i, _ -> i in selected }
+                    val first = pickedItems.firstOrNull()
+                    SharePostcardPreviewCard(
+                        target = when {
+                            first == null -> "选几样发给朋友"
+                            choices.size == 1 -> first.name
+                            else -> "已选 ${pickedItems.size} 项 · ${first.name}"
+                        },
+                        scope = "仅所选内容 · 不带联系方式", days = days,
+                        artwork = first?.name ?: choices.first().name, picture = first?.art,
+                        credit = pickedItems.singleOrNull()?.location,
+                    )
+                    ShareDuration(days, !busy && !loading) { days = it }
                     if (busy) Text("请稍候…")
                     choices.forEachIndexed { index, item ->
                         val picked = index in selected
@@ -97,7 +109,7 @@ internal fun FoodShareButton(container: AppContainer, choices: List<SharedFood>,
                         if (picked) {
                             val draft = drafts[index]
                             fun edit(value: SharedFood) { drafts = drafts.toMutableList().also { it[index] = value } }
-                            if (item.location.isNotBlank()) Text(item.location)
+                            if (pickedItems.size > 1 && item.location.isNotBlank()) Text(item.location)
                             if (draft.groupBuyInfo.isNotBlank()) {
                                 Text(
                                     draft.groupBuyInfo,
@@ -127,12 +139,6 @@ internal fun FoodShareButton(container: AppContainer, choices: List<SharedFood>,
                             }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(1, 7, 30).forEach { n ->
-                            FilterChip(days == n, { days = n }, enabled = !busy && !loading,
-                                label = { Text(if (n == 1) "24 小时" else "$n 天") })
-                        }
-                    }
                     previous.forEach { row ->
                         TextButton(enabled = !busy, onClick = { act { store.revoke(container.campusListService, row); refresh() } }) {
                             Text("撤销 ${row.name} · " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(row.created * 1000)))
@@ -148,7 +154,7 @@ internal fun FoodShareButton(container: AppContainer, choices: List<SharedFood>,
                             val text = store.shareFood(container.campusListService, drafts.filterIndexed { i, _ -> i in selected }, days)
                             created = requireNotNull(parseShopCode(text))
                             copyFailed = try {
-                                container.copyShare(text)
+                                container.copyShare(text, showPanel = false)
                                 false
                             } catch (_: RuntimeException) { true }
                             open = false

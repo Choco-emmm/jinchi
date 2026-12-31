@@ -44,7 +44,7 @@ class ShareSuccessDialogUiTest {
     private val creates = AtomicInteger()
     private val port = FakeExternalLaunchPort()
 
-    private fun container(expires: Long = 1760604800L, failure: Exception? = null, failCreate: Boolean = false): AppContainer {
+    private fun container(expires: Long = 1760604800L, failure: Exception? = null, failCreate: Boolean = false, entryCount: Int = 1): AppContainer {
         val db = TestFixtures.newInMemoryDb(app)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         resources.register(db, scope)
@@ -71,10 +71,12 @@ class ShareSuccessDialogUiTest {
                         buildJsonObject {
                             put("private", true)
                             putJsonArray("entries") {
-                                addJsonObject {
-                                    put("name", "可颂")
-                                    put("phone", "隐藏联系方式")
-                                    put("note", "私人备注")
+                                repeat(entryCount) { i ->
+                                    addJsonObject {
+                                        put("name", if (i == 0) "可颂" else "推荐 $i")
+                                        put("phone", "隐藏联系方式")
+                                        put("note", "私人备注")
+                                    }
                                 }
                             }
                         }
@@ -98,7 +100,9 @@ class ShareSuccessDialogUiTest {
     private fun click(label: String) {
         val matcher = hasText(label) and isEnabled() and hasClickAction()
         compose.waitForNode(matcher)
-        compose.onNode(matcher).performScrollTo().assertIsDisplayed().performClick()
+        val node = compose.onNode(matcher)
+        if (!node.isDisplayed()) node.performScrollTo()
+        node.assertIsDisplayed().performClick()
     }
 
     private fun history(container: AppContainer) {
@@ -119,14 +123,42 @@ class ShareSuccessDialogUiTest {
         assertThat(port.clipboardCopies.single().text).isEqualTo(shareMessage(code))
         click("复制口令")
         compose.waitForText("已复制口令").assertExists()
+        assertThat(port.clipboardCopies.last().text).isEqualTo(code)
         click("海报预览")
-        compose.waitForText("分享海报").performScrollTo().assertIsDisplayed()
+        compose.waitForText("分享海报").assertIsDisplayed()
+        compose.onNodeWithText("保存到相册").assertIsDisplayed()
+        compose.onNodeWithContentDescription("含分享二维码的海报").assertIsDisplayed().performClick()
+        compose.waitForTag("poster_full_width").assertIsDisplayed()
+        compose.onNodeWithText("分享海报").assertIsDisplayed()
+        compose.onNodeWithContentDescription("含分享二维码的海报").performClick()
+        compose.waitForTag("poster_fit").assertIsDisplayed()
         click("返回")
         compose.waitForText(code).assertExists()
         click("关闭")
         compose.waitForIdle()
         assertThat(creates.get()).isEqualTo(1)
         assertThat(shadowOf(app).nextStartedActivity).isNull()
+    }
+
+    @Test fun expandedGuideScrollsWithoutMovingActionsAndNextPageStartsFitted() {
+        history(container(entryCount = 6))
+        click("海报与二维码")
+        click("海报预览")
+        click("长图攻略")
+        compose.waitForText("1 / 2").assertIsDisplayed()
+        val save = compose.waitForText("保存当前页").assertIsDisplayed()
+        val initial = save.fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithContentDescription("含分享二维码的海报").performClick()
+        val expanded = compose.waitForTag("poster_full_width")
+        expanded.performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        val range = expanded.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange]
+        assertThat(range.value()).isGreaterThan(0f)
+        assertThat(save.assertIsDisplayed().fetchSemanticsNode().boundsInRoot).isEqualTo(initial)
+        click("下一张")
+        compose.waitForText("2 / 2").assertIsDisplayed()
+        compose.waitForTag("poster_fit").assertIsDisplayed()
+        assertThat(creates.get()).isEqualTo(1)
     }
 
     @Test fun darkHistoryReusesCodeAndOnlyExplicitForwardSendsCanonicalText() {
@@ -143,6 +175,42 @@ class ShareSuccessDialogUiTest {
         val send = requireNotNull(chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java))
         assertThat(send.getStringExtra(Intent.EXTRA_TEXT)).isEqualTo(shareMessage(code))
         assertThat(creates.get()).isEqualTo(1)
+    }
+
+    @Test fun editedIntroSurvivesChangingPosterStyleAndKeepsOneRecognizableLink() {
+        history(container())
+        click("海报与二维码")
+        compose.waitForTag("share_intro").performScrollTo().performTextReplacement("周末一起吃可颂？")
+        click("海报预览")
+        click("代表推荐")
+        click("长图攻略")
+        compose.waitForText("保存到相册").assertIsDisplayed()
+        click("返回")
+        click("复制全文")
+        val text = port.clipboardCopies.last().text
+        assertThat(text).startsWith("周末一起吃可颂？")
+        assertThat(text).contains(SHARE_URL + code)
+        assertThat(shareCodes(text)).containsExactly(code)
+        assertThat(text).doesNotContain("隐藏联系方式")
+        assertThat(shadowOf(app).nextStartedActivity).isNull()
+        click("转发文字")
+        val send = shadowOf(app).nextStartedActivity.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+        assertThat(send?.getStringExtra(Intent.EXTRA_TEXT)).isEqualTo(text)
+        assertThat(creates.get()).isEqualTo(1)
+    }
+
+    @Test fun hostOpensSuccessImmediatelyAndCopyingJustTheLinkDoesNotReopenIt() {
+        val container = container()
+        runBlocking { container.privateShopStore.shareFood(container.campusListService, items, 7) }
+        render(false) { ShareInboxHost(container, true, remember { SnackbarHostState() }) {} }
+        compose.runOnIdle { container.copyShare(code) }
+        compose.waitForText("分享成功").assertExists()
+        click("复制链接")
+        assertThat(port.clipboardCopies.last().text).isEqualTo(SHARE_URL + code)
+        click("关闭")
+        compose.waitForIdle()
+        compose.onNodeWithText("分享成功").assertDoesNotExist()
+        assertThat(shadowOf(app).nextStartedActivity).isNull()
     }
 
     @Test fun creationFailureKeepsEditorAndDoesNotCopyOrSend() {

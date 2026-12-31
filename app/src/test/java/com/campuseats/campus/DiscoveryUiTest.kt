@@ -250,7 +250,11 @@ class DiscoveryUiTest {
             CampusListsHost(container = container, startInCreator = false,
                 onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
         }
-        fun click(tag: String) = compose.waitForTag(tag).performScrollTo().performClick()
+        fun click(tag: String) {
+            val ready = hasTestTag(tag) and isEnabled()
+            compose.waitForNode(ready)
+            compose.onNode(ready).performScrollTo().performClick()
+        }
         openSchoolCampus()
         openGuideCard(work.id)
         click("campus_rec_flip_open")
@@ -314,7 +318,9 @@ class DiscoveryUiTest {
         openGuideCard(work.id)
         compose.waitForTag("reader_actions_shop:e1").performScrollTo().performClick()
         compose.waitForTag("share_entry_e1").performScrollTo().performClick()
-        compose.waitForTag("copy_public_code").performClick()
+        compose.waitForTag("copy_public_code").assertIsDisplayed()
+        compose.onNodeWithText("导入后仅可获取", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("copy_public_code").performClick()
         compose.waitForCondition("shop code") {
             (container.externalLaunchPort as FakeExternalLaunchPort).clipboardCopies.isNotEmpty()
         }
@@ -388,9 +394,9 @@ class DiscoveryUiTest {
         compose.waitForText("已成功导入 · 3 台设备").assertExists()
         compose.waitForText("复制口令").performScrollTo().performClick()
         assertThat((container.externalLaunchPort as FakeExternalLaunchPort).clipboardCopies.single().text)
-            .isEqualTo(shareMessage(code))
+            .isEqualTo(code)
         compose.waitForText("海报与二维码").performScrollTo().performClick()
-        compose.waitForText("关闭").performClick()
+        compose.waitForText("关闭").performScrollTo().performClick()
         compose.waitForText("撤销").performScrollTo().performClick()
         compose.waitForText("取消").performClick()
         assertThat(revoked).isEqualTo(0)
@@ -532,6 +538,9 @@ class DiscoveryUiTest {
             }
         }
         open()
+        compose.onNodeWithTag("share_postcard").assertExists()
+        compose.onNodeWithText("0 个渠道", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("0 组参考规则", substring = true).assertDoesNotExist()
         compose.onNodeWithText("取消").performClick()
         compose.waitForCondition("dismissed before reopening") {
             compose.onAllNodesWithText("分享商家").fetchSemanticsNodes().isEmpty()
@@ -656,7 +665,8 @@ class DiscoveryUiTest {
         val choices = listOf("贝果", "可颂").map { SharedFood(FoodShareKind.BAKERY, it, "小麦面包") }
         compose.setThemedContent { com.campuseats.ui.settings.FoodShareButton(container, choices, onMessage = {}) }
         compose.waitForTag("share_food").performClick()
-        compose.waitForText("可颂").performClick()
+        compose.waitForText("可颂").performScrollTo().performClick()
+        compose.waitForTag("share_postcard").assertExists()
         compose.waitForText("本次推荐语（可选）").assertExists()
         compose.waitForCondition("share selection available") {
             compose.onAllNodes(hasText("生成并复制") and isEnabled()).fetchSemanticsNodes().isNotEmpty()

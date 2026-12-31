@@ -374,7 +374,7 @@ fun HomeScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
+            if (selectedTab != HomeTab.MERCHANTS) TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                 ),
@@ -401,21 +401,7 @@ fun HomeScreen(
                             Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = "用餐记录")
                         }
                     }
-                    IconButton(
-                        onClick = { quickAddOpen = true },
-                        modifier = Modifier.testTag("topbar_smart_capture"),
-                    ) {
-                        Icon(
-                            Icons.Default.Add,
-                            contentDescription = "智能捕获",
-                            tint = ToastCocoa,
-                            modifier = Modifier.drawBehind {
-                                drawCircle(ToastCocoa, 18.dp.toPx(), center + Offset(2.dp.toPx(), 2.dp.toPx()))
-                                drawCircle(ToastCocoa, 18.dp.toPx())
-                                drawCircle(ToastOrange, 16.dp.toPx())
-                            },
-                        )
-                    }
+                    QuickAddButton { quickAddOpen = true }
                 },
             )
         },
@@ -580,7 +566,11 @@ fun HomeScreen(
                         .fillMaxSize()
                         .padding(innerPadding),
                 ) {
-                    slots.merchantManagementBody()
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        com.campuseats.ui.place.LocalDirectoryAction provides { QuickAddButton { quickAddOpen = true } },
+                    ) {
+                        slots.merchantManagementBody()
+                    }
                 }
                 HomeTab.PROFILE -> {
                     slots.profileUpdatePrompt?.invoke()
@@ -1162,5 +1152,24 @@ private fun StartupCard(
                 TextButton(onClick = dismiss, modifier = Modifier.testTag("startup_dismiss")) { Text("不再提示") }
             }
         }
+    }
+}
+
+@Composable
+private fun QuickAddButton(open: () -> Unit) {
+    IconButton(
+        onClick = open,
+        modifier = Modifier.testTag("topbar_smart_capture"),
+    ) {
+        Icon(
+            Icons.Default.Add,
+            contentDescription = "智能捕获",
+            tint = ToastCocoa,
+            modifier = Modifier.drawBehind {
+                drawCircle(ToastCocoa, 18.dp.toPx(), center + Offset(2.dp.toPx(), 2.dp.toPx()))
+                drawCircle(ToastCocoa, 18.dp.toPx())
+                drawCircle(ToastOrange, 16.dp.toPx())
+            },
+        )
     }
 }

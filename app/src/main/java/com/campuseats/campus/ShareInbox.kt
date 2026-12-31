@@ -16,7 +16,7 @@ internal fun shareCodes(text: String): List<String> {
     }.distinct().take(20).toList()
 }
 
-internal fun shareMessage(code: String): String {
+internal fun defaultShareIntro(code: String): String {
     require(parseShopCode(code) == code)
     val topic = when (code.first()) {
         'A' -> "一场开团快照"
@@ -25,7 +25,13 @@ internal fun shareMessage(code: String): String {
         'P', 'S' -> "一家店的资料"
         else -> "一份食单"
     }
-    return "分享给你$topic。复制这条消息后打开今吃，或在发现食单里粘贴查看。\n今吃食单【$code】\n$SHARE_URL$code"
+    return "分享给你$topic，点开链接就能看。"
+}
+
+internal fun shareMessage(code: String, intro: String = defaultShareIntro(code)): String {
+    require(parseShopCode(code) == code)
+    return listOf(intro.trim(), "今吃食单【$code】", SHARE_URL + code)
+        .filter(String::isNotEmpty).joinToString("\n")
 }
 
 /** Keep only recognized tokens for this app session. Never retain unrelated clipboard text. */
@@ -40,9 +46,9 @@ internal class ShareInbox {
         ignored += code
         if (ignored.size > 128) ignored.remove(ignored.first())
     }
-    fun copied(code: String, message: String) {
+    fun copied(code: String, message: String, showPanel: Boolean = true) {
         ignore(code)
-        outgoing.trySend(message)
+        if (showPanel) outgoing.trySend(message)
         copiedEvents.tryEmit(Unit)
     }
     fun offer(codes: List<String>) {
@@ -58,9 +64,15 @@ internal class ShareInbox {
     }
 }
 
-internal fun AppContainer.copyShare(text: String) {
+internal fun AppContainer.copySharePart(code: String, text: String) {
+    require(shareCodes(text) == listOf(code))
+    externalLaunchPort.copyToClipboard("今吃食单", text)
+    shareInbox.copied(code, text, showPanel = false)
+}
+
+internal fun AppContainer.copyShare(text: String, showPanel: Boolean = true) {
     val code = requireNotNull(parseShopCode(text))
     val message = shareMessage(code)
     externalLaunchPort.copyToClipboard("今吃食单", message)
-    shareInbox.copied(code, message)
+    shareInbox.copied(code, message, showPanel)
 }
