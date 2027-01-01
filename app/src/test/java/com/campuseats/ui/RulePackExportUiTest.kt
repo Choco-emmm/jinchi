@@ -150,9 +150,9 @@ class RulePackExportUiTest {
         compose.onNodeWithTag("pack_merchant_summary_a").performScrollTo().performClick()
         compose.onNodeWithText("食堂东门").assertIsOff()
         click("食堂东门")
-        // 已有联系方式默认勾选；逐项取消未采用的电话。
-        compose.onNodeWithTag("pack_contact_1").performScrollTo().assertIsOn()
-        compose.onNodeWithTag("pack_contact_1").performScrollTo().performClick()
+        // 只选微信，不附带电话。
+        compose.onNodeWithTag("pack_contact_1").performScrollTo().assertIsOff()
+        compose.onNodeWithTag("pack_contact_0").performScrollTo().performClick()
         compose.onNodeWithText("微信号 wx_tea").assertIsOn()
         click("预览规则包")
         compose.onNodeWithText("微信号 wx_tea").performScrollTo().assertIsDisplayed()
@@ -345,7 +345,7 @@ class RulePackExportUiTest {
     }
 
     @Test
-    fun checkedMerchantsDefaultSelectExistingContactsCollapseToSummaryAndQuickAddEntersPreview() {
+    fun checkedMerchantsRequireExplicitContactsCollapseToSummaryAndQuickAddEntersPreview() {
         val shop = RulePackMerchant(
             name = "速食便当", supplyMode = "CAMPUS_GROUP_MEAL",
             contacts = listOf(RulePackContact(wechatId = "wx_existing"), RulePackContact(phone = "13800000000")),
@@ -369,15 +369,15 @@ class RulePackExportUiTest {
         compose.onNodeWithText("速食便当").performScrollTo().performClick()
         // 默认折叠：摘要显示已选联系方式/取餐点数量；详情、联系方式选择器与取餐点不展开。
         compose.onNodeWithTag("pack_merchant_summary_lunch").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("联系方式 2 · 取餐点 0").assertIsDisplayed()
+        compose.onNodeWithText("联系方式 0 · 取餐点 0").assertIsDisplayed()
         compose.onNodeWithText("微信号 wx_existing").assertDoesNotExist()
         compose.onNodeWithText("南门").assertDoesNotExist()
 
-        // 已有联系方式默认勾选；可逐项取消。
+        // 联系方式默认不选。
         compose.onNodeWithTag("pack_merchant_summary_lunch").performScrollTo().performClick()
-        compose.onNodeWithTag("pack_contact_0").performScrollTo().assertIsOn()
-        compose.onNodeWithTag("pack_contact_1").performScrollTo().assertIsOn()
-        compose.onNodeWithTag("pack_contact_1").performScrollTo().performClick()
+        compose.onNodeWithTag("pack_contact_0").performScrollTo().assertIsOff()
+        compose.onNodeWithTag("pack_contact_1").performScrollTo().assertIsOff()
+        compose.onNodeWithTag("pack_contact_0").performScrollTo().performClick()
         compose.onNodeWithTag("pack_merchant_summary_lunch").performScrollTo()
         compose.onNodeWithText("联系方式 1 · 取餐点 0").assertIsDisplayed()
 
@@ -388,7 +388,7 @@ class RulePackExportUiTest {
         compose.onNodeWithTag("pack_merchant_summary_lunch").performScrollTo()
         compose.onNodeWithText("联系方式 2 · 取餐点 1").assertIsDisplayed()
 
-        // 新增联系方式实际进入预览与导出内容；被取消的电话不夹带。
+        // 新增联系方式实际进入预览与导出内容；未选择的电话不夹带。
         compose.onNodeWithText("预览规则包").performScrollTo().performClick()
         compose.onNodeWithText("微信号 wx_new").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("分享规则包").performScrollTo().performClick()

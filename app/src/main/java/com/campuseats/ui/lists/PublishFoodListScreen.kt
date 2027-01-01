@@ -22,7 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
+import com.campuseats.campus.orderedMerchantKeys
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -103,6 +103,7 @@ fun PublishFoodListScreen(
     onWorkSubmitted: suspend (owner: String, draft: CampusListDraft, submitted: AuthorWork) -> Unit = { _, _, _ -> },
     onWorkStatusLoaded: suspend (owner: String, work: AuthorWork) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
+    managedContacts: Map<String, List<RulePackContact>> = emptyMap(),
 ) {
     val author by account.author.collectAsState()
     val scope = rememberCoroutineScope()
@@ -110,9 +111,16 @@ fun PublishFoodListScreen(
 
     var draft by remember(initialDraft.id) { mutableStateOf(initialDraft) }
     var activeWork by remember(initialDraft.id, initialWork?.id) { mutableStateOf(initialWork) }
-    var selectedContacts by remember(initialDraft.id) {
-        mutableStateOf(defaultSelectedContacts(initialDraft, initialWork))
+    // 只构造公开版本，不能污染私下分享、导出和本机自动保存的数据。
+    val publicDraft = remember(draft, managedContacts, activeWork) {
+        val previous = defaultSelectedContacts(draft, activeWork)
+        draft.copy(merchants = draft.merchants.mapValues { (key, merchant) ->
+            val values = managedContacts[key] ?: previous[key].orEmpty().toList()
+            merchant.copy(contacts = values.filter { it.hasPublicTextField() }
+                .map { it.copy(qrBase64 = "") }.distinct())
+        })
     }
+    val selectedContacts = publicDraft.merchants.mapValues { it.value.contacts.toSet() }
     var restrictions by remember(initialDraft.id) { mutableStateOf<List<ContactRestriction>>(emptyList()) }
     var feedbackItems by remember(initialDraft.id) { mutableStateOf<List<FeedbackItem>>(emptyList()) }
     var refreshSignal by remember { mutableIntStateOf(0) }
@@ -176,7 +184,7 @@ fun PublishFoodListScreen(
     }
     val preview = remember(draft, authorNickname, selectedContacts) {
         buildPublicSubmissionPreview(
-            draft = draft,
+            draft = publicDraft,
             authorNickname = authorNickname,
             selectedContactsByMerchantKey = selectedContacts,
         )
@@ -190,7 +198,7 @@ fun PublishFoodListScreen(
         authorNickname,
     ) {
         evaluatePublishChecklist(
-            draft = draft,
+            draft = publicDraft,
             selectedContactsByMerchantKey = selectedContacts,
             existingWork = activeWork,
             pendingFeedback = feedbackItems,
@@ -252,7 +260,7 @@ fun PublishFoodListScreen(
                 val currentRestrictions = account.contactRestrictions(currentAuthor.id).restrictions
                 restrictions = currentRestrictions
                 if (!evaluatePublishChecklist(
-                        draft, selectedContacts, contactRestrictions = currentRestrictions,
+                        publicDraft, selectedContacts, contactRestrictions = currentRestrictions,
                         authorNickname = currentAuthor.nickname,
                     ).canSubmit
                 ) {
@@ -266,7 +274,8 @@ fun PublishFoodListScreen(
                 }
                 val submitted = account.submit(currentAuthor.id, submitDraft, preview.submission)
                 val linkedDraft = attachReturnedWorkToDraft(submitDraft, submitted, currentAuthor.id).copy(
-                    entryIds = submitDraft.merchants.keys.zip(submitted.entryIds).toMap(),
+                    merchants = if (submitted.status == "published") publicDraft.merchants else submitDraft.merchants,
+                    entryIds = submitDraft.orderedMerchantKeys().zip(submitted.entryIds).toMap(),
                     hasRevisionDetails = true,
                     restoredFromVersion = if (submitted.status == "published") null else submitDraft.restoredFromVersion,
                 )
@@ -605,19 +614,9 @@ fun PublishFoodListScreen(
                 )
             }
 
-            // 4. 公开摘要、派生出处与隐私脱敏预览（含联系方式逐项勾选）
+            // 4. 公开摘要、派生出处与隐私脱敏预览（显示随食单公开的联系方式）
             item(key = "preview_section") {
-                PublicSummaryPreviewCard(
-                    draft = draft,
-                    preview = preview,
-                    selectedContacts = selectedContacts,
-                    busy = busy,
-                    onToggleContact = { localKey, contact, checked ->
-                        val current = selectedContacts[localKey].orEmpty()
-                        val next = if (checked) current + contact else current - contact
-                        selectedContacts = selectedContacts + (localKey to next)
-                    },
-                )
+                PublicSummaryPreviewCard(publicDraft, preview)
             }
 
             // 5. 发布前核对
@@ -912,9 +911,7 @@ private fun PublishScopeSection(
 private fun PublicSummaryPreviewCard(
     draft: CampusListDraft,
     preview: PublicSubmissionPreview,
-    selectedContacts: Map<String, Set<RulePackContact>>,
-    busy: Boolean,
-    onToggleContact: (String, RulePackContact, Boolean) -> Unit,
+
 ) {
     JinchiCard(
         modifier = Modifier
@@ -940,7 +937,7 @@ private fun PublicSummaryPreviewCard(
                 text = if (preview.merchantCount == 0) {
                     "公开条目：${preview.recommendationCount} 条推荐（独立推荐可直接发布，无需再添加商家）"
                 } else {
-                    "公开条目：${preview.merchantCount} 家商家 · ${preview.recommendationCount} 条推荐 · 已勾选 ${preview.selectedContactCount} 条文字联系方式"
+                    "公开条目：${preview.merchantCount} 家商家 · ${preview.recommendationCount} 条推荐 · 含 ${preview.selectedContactCount} 条文字联系方式"
                 },
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -963,44 +960,14 @@ private fun PublicSummaryPreviewCard(
             }
             if (draft.merchants.values.any { m -> m.contacts.any { it.hasPublicTextField() } }) {
                 HorizontalDivider()
-                Text(
-                    text = "只勾选已获授权公开的文字联系方式",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Medium,
-                )
-                draft.merchants.forEach { (localKey, merchant) ->
-                    val available = merchant.contacts.distinct().filter { it.hasPublicTextField() }
-                    if (available.isNotEmpty()) {
-                        Text(
-                            text = merchant.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        val chosen = selectedContacts[localKey].orEmpty()
-                        available.forEachIndexed { idx, contact ->
-                            val isChecked = contact in chosen
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Checkbox(
-                                    checked = isChecked,
-                                    enabled = !busy,
-                                    onCheckedChange = { onToggleContact(localKey, contact, it) },
-                                    modifier = Modifier.testTag("publish_contact_${localKey}_$idx"),
-                                )
-                                val desc = buildList {
-                                    if (contact.wechatId.isNotBlank()) add("微信号 ${contact.wechatId}")
-                                    if (contact.phone.isNotBlank()) add("电话 ${contact.phone}")
-                                    if (contact.joinInstructions.isNotBlank()) add("说明 ${contact.joinInstructions}")
-                                }.joinToString(" · ")
-                                Text(
-                                    text = desc,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
+                Text("随食单公开的联系方式", style = MaterialTheme.typography.labelLarge)
+                Text("在商家页修改或删除，已发布的关联食单会同步更新。", style = MaterialTheme.typography.bodySmall)
+                draft.merchants.forEach { (key, merchant) ->
+                    merchant.contacts.forEachIndexed { index, contact ->
+                        val fields = listOf(contact.wechatId, contact.phone, contact.joinInstructions)
+                            .filter { it.isNotBlank() }.joinToString(" · ")
+                        Text("${merchant.name} · $fields", style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.testTag("publish_contact_${key}_$index"))
                     }
                 }
             }

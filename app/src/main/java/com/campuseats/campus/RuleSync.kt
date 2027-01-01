@@ -409,6 +409,7 @@ class CampusRuleSyncService(
         owner: String,
         draft: CampusListDraft,
         submitted: AuthorWork,
+        additionsByEntry: Map<String, String>? = null,
     ) = lock.withLock {
         val catalog = backupService.rulePackCatalog()
         val localById = catalog.choices.associate { it.id to ShareableMerchantSnapshot.fromLocal(it) }
@@ -418,7 +419,7 @@ class CampusRuleSyncService(
         val draftKeys = draft.orderedMerchantKeys()
         val nextLinks = linkedMapOf<String, String>()
         submitted.entryIds.forEachIndexed { index, entryId ->
-            val draftKey = draftKeys.getOrNull(index)
+            val draftKey = if (additionsByEntry == null) draftKeys.getOrNull(index) else additionsByEntry[entryId]
             val resolvedLocalId = when {
                 draftKey != null && draftKey in localById -> draftKey
                 draftKey != null && previous?.entryToMerchant?.get(draftKey) != null ->
@@ -524,14 +525,17 @@ class CampusRuleSyncService(
         if (records.none { it.owner == owner && it.work.status == "published" && it.entryToMerchant.isNotEmpty() }) {
             return@withLock 0
         }
-        val local = backupService.rulePackCatalog().choices.filterNot { it.isArchived }
-            .associate { it.id to ShareableMerchantSnapshot.fromLocal(it) }
+        val choices = backupService.rulePackCatalog().choices.filterNot { it.isArchived }
+        val local = choices.associate { it.id to ShareableMerchantSnapshot.fromLocal(it) }
+        val managed = choices.associate {
+            it.id to ShareableMerchantSnapshot.fromLocal(it.copy(availableContacts = it.locallyManagedContacts)).contacts
+        }
         var count = 0
         for ((index, record) in records.withIndex()) {
             if (authorAccount.author.value?.id != owner) break
             val work = record.work
             if (record.owner != owner || work.status != "published" || work.contentVersion < 1) continue
-            val patch = record.publishedMerchantPatch(local) ?: continue
+            val patch = record.publishedMerchantPatch(local, managed) ?: continue
             val updated = try {
                 authorAccount.submitPartial(owner, patch.payload)
             } catch (error: IOException) {

@@ -746,6 +746,11 @@ suspend fun submitPartialRevision(
                 draftStore.save(requireNotNull(rebase.remainingDraft))
             }
             if (ruleSyncService != null) {
+                if (payload.addedLocalKeys.isNotEmpty()) {
+                    // 部分提交可能跳过或重排旧条目，只绑定此次新增的服务端 ID。
+                    val newIds = updated.entryIds.filterNot { it in baseWork.entryIds }
+                    ruleSyncService.recordSubmittedWork(owner, draft, updated, newIds.zip(payload.addedLocalKeys).toMap())
+                }
                 val existingWorks = runCatching { authorAccount.works(owner) }.getOrNull()
                 if (existingWorks != null) {
                     ruleSyncService.syncWorks(owner, existingWorks)

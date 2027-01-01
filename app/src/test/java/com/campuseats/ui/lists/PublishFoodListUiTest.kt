@@ -330,7 +330,7 @@ class PublishFoodListUiTest {
         assertThat(blockedReport.hasDisabledContactConflict).isTrue()
         assertThat(blockedReport.blockers.single().jumpTargetId).isEqualTo("contact:k1:wechatId")
 
-        // 3. 取消勾选该停用联系方式后，阻断解除
+        // 3. 删除该停用联系方式后，阻断解除
         val unblockedReport = evaluatePublishChecklist(
             draft = draft,
             selectedContactsByMerchantKey = mapOf("k1" to emptySet(), "k2" to emptySet()),
@@ -357,6 +357,7 @@ class PublishFoodListUiTest {
         compose.setThemedContent {
             PublishFoodListScreen(
                 initialDraft = initialDraft,
+                managedContacts = initialDraft.merchants.mapValues { it.value.contacts },
                 account = account,
                 onBack = {},
                 onUpdateDraft = { updated -> savedDrafts += updated },
@@ -378,7 +379,7 @@ class PublishFoodListUiTest {
         compose.onNodeWithText("审核", substring = true).assertDoesNotExist()
 
         scrollToTag("publish_contact_local-m1_0")
-        compose.onNodeWithTag("publish_contact_local-m1_0").performClick()
+        compose.onNodeWithTag("publish_contact_local-m1_0").assertIsDisplayed()
 
         // 3. 公开投稿触发邮箱登录门禁；取消登录不丢草稿、不调用提交接口
         scrollToTag("publish_submit_btn")
@@ -594,6 +595,7 @@ class PublishFoodListUiTest {
         compose.setThemedContent {
             PublishFoodListScreen(
                 initialDraft = restrictedDraft,
+                managedContacts = restrictedDraft.merchants.mapValues { it.value.contacts },
                 account = account,
                 onBack = {},
                 onUpdateDraft = { latestDraft = it },
@@ -603,9 +605,9 @@ class PublishFoodListUiTest {
             )
         }
 
-        // 主动勾选停用联系方式后，投稿按钮被阻断
+        // 自动带入停用联系方式后，投稿按钮被阻断
         scrollToTag("publish_contact_local-m1_0")
-        compose.onNodeWithTag("publish_contact_local-m1_0").performClick()
+        compose.onNodeWithTag("publish_contact_local-m1_0").assertIsDisplayed()
         scrollToTag("publish_submit_btn")
         compose.waitForIdle()
         compose.onNodeWithTag("publish_submit_btn").assertIsNotEnabled()
@@ -628,11 +630,9 @@ class PublishFoodListUiTest {
         assertThat(latestDraft.scopeKind).isEqualTo(SCOPE_MULTI_CAMPUS)
         assertThat(latestDraft.scopeTargets).hasSize(2)
 
-        // 取消勾选停用的联系方式后，投稿按钮恢复可用
-        scrollToTag("publish_contact_local-m1_0")
-        compose.onNodeWithTag("publish_contact_local-m1_0").performClick()
+        // 切换范围不能绕过停用限制。
         scrollToTag("publish_submit_btn")
-        compose.onNodeWithTag("publish_submit_btn").assertIsEnabled()
+        compose.onNodeWithTag("publish_submit_btn").assertIsNotEnabled()
     }
 
     @Test

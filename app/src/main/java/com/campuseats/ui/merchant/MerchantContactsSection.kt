@@ -64,7 +64,7 @@ internal fun MerchantContactsSection(
                 TextButton(onClick = { editing = MerchantContact(merchantId) }) { Text("添加联系人") }
             }
             if (expanded && contacts.isNotEmpty()) {
-                Text("联系方式仅保存微信号、电话和文字说明，不支持联系人二维码。今吃不会自动绑定发团来源。")
+                Text("本机填写的微信号、电话和说明会随你发布的关联食单公开。")
                 contacts.forEachIndexed { index, contact ->
                     key(contact.id) {
                         HorizontalDivider()
@@ -126,7 +126,7 @@ internal fun MerchantContactsSection(
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("移除这位联系人？") },
-            text = { Text("保留商家、其他联系人和已绑定的发团来源。") },
+            text = { Text("同步成功后，你已发布的关联食单也会移除这条联系方式。") },
             confirmButton = {
                 TextButton(onClick = {
                     removing = null
@@ -164,7 +164,10 @@ private fun ContactEditor(original: MerchantContact, onDismiss: () -> Unit, onSa
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("至少填写一项。仅保存文字联系方式，不保存联系人二维码；内容不会用于 AI 推荐。")
+                Text(
+                    if (original.sourceLabel.isNullOrBlank()) "至少填写一项。保存后会同步到你已公开的关联食单。"
+                    else "这条联系方式来自导入，修改后仅保存在本机。",
+                )
                 OutlinedTextField(
                     draft.wechatId, { draft = draft.copy(wechatId = it.take(128)) },
                     Modifier.testTag("contact_wechat"), label = { Text("微信号") }, singleLine = true,

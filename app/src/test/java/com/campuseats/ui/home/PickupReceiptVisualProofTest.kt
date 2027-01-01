@@ -11,7 +11,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithTag
+import com.campuseats.takeout.TakeoutOrderRole
+import com.campuseats.storage.MealSlot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import com.campuseats.delivery.DeliveryEvidenceKind
@@ -33,6 +36,52 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w360dp-h800dp-notnight-xhdpi")
 class PickupReceiptVisualProofTest {
     @get:Rule val rule = createComposeRule()
+
+    @Test
+    fun lunchAndDrinkArriveTogetherAndCanBePickedUpSeparately() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val day = LocalDate.of(2026, 10, 1)
+        val now = day.atTime(11, 42).atZone(zone).toInstant().toEpochMilli()
+        val lunch = receiptTakeout(now).copy(id = "lunch", merchantName = "校园小厨", pickupPointRaw = "南门",
+            role = TakeoutOrderRole.OWN_MEAL, mealConfirmed = true, mealSlot = MealSlot.LUNCH,
+            mealDateEpochDay = day.toEpochDay(), droppedAtEpochMillis = now)
+        val drink = receiptTakeout(now).copy(id = "drink", merchantName = "茶铺", role = TakeoutOrderRole.DRINK,
+            pickupPointRaw = "一号外卖柜", droppedAtEpochMillis = now)
+        val active = androidx.compose.runtime.mutableStateListOf(lunch, drink)
+        val picked = mutableListOf<String>()
+        lateinit var view: View
+        rule.setContent {
+            view = LocalView.current
+            CampusEatsTheme(darkTheme = false) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    androidx.compose.foundation.layout.Box(Modifier.padding(16.dp)) {
+                        HomePickupReceiptsSection(
+                            entries = emptyList(), orders = active.toList(), takeoutEnabled = true,
+                            todayEpochDay = day.toEpochDay(), zoneId = zone, nowEpochMillis = now,
+                            onOpenActivity = {}, onCompleteCampusActivity = { error("unexpected campus pickup") },
+                            onMarkedPickedUp = { key -> picked += key; active.removeAll { it.id == key } },
+                            onConfirmOwnMeal = {}, onMarkOtherPerson = {}, onMarkDrink = {},
+                        )
+                    }
+                }
+            }
+        }
+        rule.onNodeWithTag("home_takeout_picked_up_lunch").assertIsDisplayed()
+        rule.onNodeWithTag("home_takeout_picked_up_drink").assertIsDisplayed()
+        rule.onNodeWithText("饮料", substring = true).assertIsDisplayed()
+        rule.runOnIdle {
+            check(!drink.advancesToNextMeal && lunch.advancesToNextMeal)
+            val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(image))
+            val dir = File("build/reports/pickup-receipts").apply { mkdirs() }
+            File(dir, "lunch-drink.png").outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            image.recycle()
+        }
+        rule.onNodeWithTag("home_takeout_picked_up_drink").performClick()
+        rule.onNodeWithTag("ticket_takeout-drink").assertDoesNotExist()
+        rule.onNodeWithTag("home_takeout_picked_up_lunch").assertIsDisplayed().performClick()
+        rule.runOnIdle { check(picked == listOf("drink", "lunch")) }
+    }
 
     @Test
     fun ticketsIncludeDeliveredTakeoutWithoutEtaAndDistantMeal() {

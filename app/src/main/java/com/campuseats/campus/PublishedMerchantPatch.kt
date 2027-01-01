@@ -1,6 +1,7 @@
 package com.campuseats.campus
 
 import com.campuseats.storage.backup.CampusListDraft
+import com.campuseats.storage.backup.RulePackContact
 import com.campuseats.storage.backup.RULE_PACK_VERSION
 import com.campuseats.update.AppVersion
 
@@ -45,6 +46,7 @@ internal data class PublishedMerchantPatch(
 /** 线上版本作为唯一请求来源。作者未提交的标题、推荐、章节、排序及联系方式不会被顺带提交。 */
 internal fun AuthorWorkSyncRecord.publishedMerchantPatch(
     local: Map<String, ShareableMerchantSnapshot>,
+    managed: Map<String, List<RulePackContact>>,
 ): PublishedMerchantPatch? {
     if (work.content.schemaVersion > RULE_PACK_VERSION) return null
     if (work.entryIds.size != work.content.merchants.size || work.entryIds.distinct().size != work.entryIds.size) return null
@@ -62,10 +64,14 @@ internal fun AuthorWorkSyncRecord.publishedMerchantPatch(
                 value != online.canonicalFieldValue(field) &&
                 value != skippedFingerprints["$entry:${field.name}"]
         }
+        // 旧版刻意未公开的值不因修改其他字段被带出。只添加新填写的本机值，移除已删除的旧值。
+        val contacts = (online.contacts - (baseline.contacts - current.contacts).toSet() +
+            (current.contacts - baseline.contacts.toSet()).filter { it in managed[linked].orEmpty() }).distinct()
+        if (contacts != online.contacts) changed += ShareableField.CONTACTS
         if (changed.isEmpty()) return@mapIndexed original
         changes[entry] = changed
         baselines[entry] = baseline.withFieldsFrom(current, changed)
-        current.applyFields(original, changed).copy(channels = original.channels)
+        current.applyFields(original, changed).copy(channels = original.channels, contacts = contacts)
     }
     if (changes.isEmpty()) return null
     val payload = PartialSubmissionPayload(

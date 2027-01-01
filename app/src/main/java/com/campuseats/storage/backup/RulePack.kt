@@ -373,6 +373,8 @@ data class RulePackChoice(
     val isArchived: Boolean = false,
     val availableContacts: List<RulePackContact> = emptyList(),
     val groups: List<String> = emptyList(),
+    /** 公开食单只跟随本机维护的文字联系方式，不转发导入的联系人。 */
+    val locallyManagedContacts: List<RulePackContact> = emptyList(),
 )
 
 /** 与商家库同口径的筛选条件：搜索商家名 / 别名、供给形态、商家印象、分组与是否含已归档。 */
@@ -511,6 +513,8 @@ internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long, currentVe
             groups = memberships[id].orEmpty().mapNotNull { link -> groups[link.groupId] },
             availablePoints = pointIds.mapNotNull(points::get).distinct(),
             availableContacts = contacts[id].orEmpty().map { it.forSharing() }.distinct(),
+            locallyManagedContacts = contacts[id].orEmpty().filter { it.sourceLabel.isNullOrBlank() }
+                .map { it.forSharing() }.distinct(),
             stance = merchant.stance,
             isArchived = merchant.isArchived,
             merchant = RulePackMerchant(

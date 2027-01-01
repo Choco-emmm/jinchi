@@ -101,7 +101,7 @@ fun RulePackExportScreen(
     }
     var edits by remember { mutableStateOf(draft?.merchants.orEmpty()) }
     var contacts by remember {
-        mutableStateOf(draft?.merchants.orEmpty().mapValues { it.value.contacts.toSet() })
+        mutableStateOf(emptyMap<String, Set<RulePackContact>>())
     }
     var editing by remember { mutableStateOf<String?>(null) }
     var points by remember {
@@ -144,14 +144,8 @@ fun RulePackExportScreen(
     val visibleIds = remember(visibleChoices) { visibleChoices.map { it.id }.toSet() }
     fun select(ids: Set<String>, checked: Boolean) {
         selected = if (checked) selected + ids else selected - ids
-        if (checked) {
-            // 新选商家时默认把已有联系方式勾上，仍可逐项取消。
-            ids.forEach { id ->
-                catalog.choices.firstOrNull { it.id == id }?.let { choice ->
-                    contacts = contacts + (id to choice.availableContacts.toSet())
-                }
-            }
-        } else {
+        // 私下导出始终由作者逐项选择，不继承公开食单的联系方式。
+        if (!checked) {
             points = points - ids
             contacts = contacts - ids
             extraContacts = extraContacts - ids

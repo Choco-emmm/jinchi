@@ -651,7 +651,7 @@ class RuleSyncTest {
             },
         )
         container.campusListDraftStore.save(revision)
-        container.merchantContactRepository.save(MerchantContact(merchantId = merchantId, wechatId = "private_contact"))
+        container.merchantContactRepository.save(MerchantContact(merchantId = merchantId, wechatId = "private_contact", sourceLabel = "其他食单"))
         container.merchantRepository.updateRuleNote(merchantId, "周末休息")
         container.watchSourceRepository.save(
             merchantId, "不公开的来源", WatchSourceType.GROUP_CHAT,
@@ -682,7 +682,7 @@ class RuleSyncTest {
         assertThat(saved.merchants.values.single().groupTemplates.single().triggerAtAll).isTrue()
         sync.syncWorks(OWNER_ID, listOf(work, second))
         assertThat(sync.syncPublished(OWNER_ID)).isEqualTo(0)
-        container.merchantContactRepository.save(MerchantContact(merchantId = merchantId, wechatId = "private_changed"))
+        container.merchantContactRepository.save(MerchantContact(merchantId = merchantId, wechatId = "private_changed", sourceLabel = "其他食单"))
         assertThat(sync.syncPublished(OWNER_ID)).isEqualTo(0)
     }
 

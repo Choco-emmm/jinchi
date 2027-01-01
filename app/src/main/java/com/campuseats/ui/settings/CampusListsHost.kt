@@ -520,15 +520,26 @@ internal fun CampusListsHost(
 
     val activePublishingDraft = publishingDraft
     if (activePublishingDraft != null) {
+        // 从线上恢复的条目使用服务端 ID 占位，不能把占位项当成本机已清空联系人。
+        val managedContacts = catalog?.choices.orEmpty()
+            .filterNot { it.isArchived || activePublishingDraft.entryIds[it.id] == it.id }
+            .associate { it.id to it.locallyManagedContacts }
         val revisionBaseWork = publishingWork
             ?: myPublishedWorks.firstOrNull { it.id == activePublishingDraft.workId }
         val revisionOwner = author?.id ?: activePublishingDraft.owner
         if (activePublishingDraft.isRevisionDraft && revisionBaseWork != null && revisionOwner != null &&
             activePublishingDraft.restoredFromVersion == null && revisionBaseWork.removedBy == null && !publishingShowStatus
         ) {
+            val revisionForPublishing = activePublishingDraft.copy(
+                merchants = activePublishingDraft.merchants.mapValues { (key, merchant) ->
+                    if (key !in activePublishingDraft.entryIds && key in managedContacts) {
+                        merchant.copy(contacts = managedContacts.getValue(key))
+                    } else merchant
+                },
+            )
             PublishedRevisionSubmitScreen(
                 baseWork = revisionBaseWork,
-                draft = activePublishingDraft,
+                draft = revisionForPublishing,
                 nickname = author?.nickname?.ifBlank { activePublishingDraft.author }
                     ?: activePublishingDraft.author,
                 onSubmit = { selection, _ ->
@@ -539,7 +550,7 @@ internal fun CampusListsHost(
                         nickname = author?.nickname?.ifBlank { activePublishingDraft.author }
                             ?: activePublishingDraft.author,
                         baseWork = revisionBaseWork,
-                        draft = activePublishingDraft,
+                        draft = revisionForPublishing,
                         selection = selection,
                         ruleSyncService = container.campusRuleSyncService,
                     )
@@ -620,6 +631,7 @@ internal fun CampusListsHost(
         }
         PublishFoodListScreen(
             initialDraft = activePublishingDraft,
+            managedContacts = managedContacts,
             account = container.authorAccount,
             initialWork = publishingWork
                 ?: myPublishedWorks.firstOrNull { it.id == activePublishingDraft.workId },

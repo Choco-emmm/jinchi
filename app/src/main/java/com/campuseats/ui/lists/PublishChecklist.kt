@@ -271,7 +271,7 @@ fun evaluatePublishChecklist(
                             if (restriction.nextStep.isNotBlank()) append("建议：${restriction.nextStep}")
                         },
                         jumpTargetId = "contact:$localKey:${restriction.field}",
-                        actionLabel = "取消勾选或替换",
+                        actionLabel = "请在商家页删除或替换",
                     )
                 }
             }
@@ -347,8 +347,8 @@ fun evaluatePublishChecklist(
                 id = "missing_contact_$localKey",
                 kind = PublishCheckKind.MISSING_CONTACTS,
                 severity = PublishCheckSeverity.REMINDER,
-                title = "「${merchant.name}」未勾选公开联系方式",
-                detail = "不附带联系方式也可以发布；如需方便同学联系可勾选微信号、电话或入群文字说明。",
+                title = "「${merchant.name}」暂无公开联系方式",
+                detail = "可以直接发布，也可以在商家页添加联系方式。",
                 jumpTargetId = "contact:$localKey:all",
                 actionLabel = "去查看",
             )

@@ -118,7 +118,8 @@ internal fun PickupTicket(
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Outlined.LocationOn, null, Modifier.size(18.dp))
                     val source = receipt.order?.platform?.displayName ?: receipt.entry?.activity?.mealSlot?.displayName
-                    Text(listOfNotNull(source, status).joinToString(" · "),
+                    val drink = receipt.order?.role == com.campuseats.takeout.TakeoutOrderRole.DRINK
+                    Text(listOfNotNull(source, "饮料".takeIf { drink }, status).joinToString(" · "),
                         Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     if (update != null) Text("${clock(update)} 更新", style = MaterialTheme.typography.labelSmall)
                     if (receipt.compact) Icon(Icons.Default.KeyboardArrowUp, null, Modifier.size(20.dp))

@@ -98,6 +98,55 @@ class RuleSyncUiTest {
     }
 
     @Test
+    fun addedMerchantRemainsLinkedAfterPartialPublication(): Unit = runBlocking {
+        suspend fun create(name: String) = container.merchantRepository.createMerchant(
+            MerchantDraft(name = name, supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),
+        ).merchant.id
+        val first = create("午饭店")
+        val added = create("奶茶店")
+        val work = publishWork("午饭和奶茶", listOf(first))
+        val original = work.correction("author-1")
+        val extra = container.backupService.rulePackCatalog()
+            .selectedMerchants(setOf(added), emptyMap(), emptyMap(), emptyMap())
+        val outcome = submitPartialRevision(
+            container.authorAccount, container.campusListDraftStore, "author-1", "作者甲", work,
+            original.copy(merchants = original.merchants + extra),
+            PartialSubmissionSelection(addedKeys = setOf(PartialChangeKeys.merchantAdded(added))),
+            container.campusRuleSyncService,
+        )
+        assertThat(outcome).isInstanceOf(PartialSubmitOutcome.Published::class.java)
+        container.merchantContactRepository.save(
+            com.campuseats.storage.MerchantContact(merchantId = added, wechatId = "tea_shop"),
+        )
+        container.linkedListSync.onMerchantSaved()
+        val live = fakeService.liveWork(work.id).content.merchants
+        assertThat(live.first().contacts).isEmpty()
+        assertThat(live.last().contacts.single().wechatId).isEqualTo("tea_shop")
+    }
+
+    @Test
+    fun merchantContactsFollowPublishedListsWithoutCopyingImportedContacts(): Unit = runBlocking {
+        val id = container.merchantRepository.createMerchant(
+            MerchantDraft(name = "午餐店", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),
+        ).merchant.id
+        val work = publishWork("我的午饭", listOf(id))
+        val repo = container.merchantContactRepository
+        val mine = com.campuseats.storage.MerchantContact(merchantId = id, wechatId = "lunch_shop")
+        repo.save(mine.copy(id = "other", wechatId = "other_shop", sourceLabel = "朋友的食单"))
+        repo.save(mine)
+        container.linkedListSync.onMerchantSaved()
+        fun contacts() = fakeService.liveWork(work.id).content.merchants.single().contacts.map { it.wechatId }
+        assertThat(contacts()).containsExactly("lunch_shop")
+        repo.save(mine.copy(wechatId = "lunch_shop_new"))
+        container.linkedListSync.onMerchantSaved()
+        assertThat(contacts()).containsExactly("lunch_shop_new")
+        repo.remove(id, mine.id)
+        container.linkedListSync.onMerchantSaved()
+        assertThat(contacts()).isEmpty()
+        assertThat(fakeService.currentVersion(work.id)).isEqualTo(4)
+    }
+
+    @Test
     fun oneSaveUpdatesPublishedAndLocalListsWithoutPublishingLocalEdits(): Unit = runBlocking {
         val merchant = MerchantDraft(
             name = "轻食店", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList(),
