@@ -33,8 +33,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,7 +42,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -125,10 +122,8 @@ fun MyFoodListsScreen(
     onOpenPending: () -> Unit,
     onOpenUpdates: () -> Unit,
     onOpenBackup: () -> Unit,
-    onOpenDraftBackup: () -> Unit = {},
     onOpenShares: () -> Unit = {},
     onOpenAccount: () -> Unit = {},
-    onOpenSync: (() -> Unit)? = null,
     todoBannerText: String? = null,
     onOpenTodo: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -150,7 +145,6 @@ fun MyFoodListsScreen(
     val searchFocus = remember { FocusRequester() }
     var quickCreateOpen by remember { mutableStateOf(false) }
     var moreMenuOpen by remember { mutableStateOf(false) }
-    var draftFolderOpen by remember { mutableStateOf(false) }
     var pendingDeleteDraft by remember { mutableStateOf<CampusListDraft?>(null) }
     var showFavorites by remember { mutableStateOf(false) }
     var tabSaved by remember { mutableStateOf(false) }
@@ -159,14 +153,9 @@ fun MyFoodListsScreen(
     val ink = if (dark) PosterPalette.cream else HomeInk
     val muted = if (dark) PosterPalette.darkMuted else HomeMuted
     val line = if (dark) PosterPalette.darkLine else HomeLine
-    val filteredItems = remember(items, searchQuery) {
+    val visibleCreatedItems = remember(items, searchQuery) {
         filterMyFoodLists(items, searchQuery)
     }
-    // 草稿箱只收纳已发布作品的修订稿 / 历史恢复稿；用户自己新建、未发布的私人食单
-    // 直接留在「我创建的」主列表里可查看和继续编辑，不再只藏在草稿箱。
-    val draftOnlyItems = remember(items) { items.filter { it.isPublishingDraftItem() } }
-    val visibleCreatedItems = filteredItems.filterNot { it.isPublishingDraftItem() }
-    val visibleDraftItems = if (searchQuery.isBlank()) draftOnlyItems else filterMyFoodLists(draftOnlyItems, searchQuery)
     val filteredSaved = remember(savedWorks, searchQuery) {
         val q = searchQuery.trim()
         if (q.isEmpty()) savedWorks else savedWorks.filter {
@@ -237,30 +226,6 @@ fun MyFoodListsScreen(
                 )
             }
             IconButton(
-                onClick = { draftFolderOpen = true },
-                enabled = !busy,
-                modifier = Modifier.size(38.dp).testTag("my_food_lists_drafts_button"),
-            ) {
-                Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.TopEnd) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = "草稿箱", tint = ink, modifier = Modifier.align(Alignment.BottomStart).size(24.dp))
-                    if (draftOnlyItems.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .background(HomeYellow, RoundedCornerShape(8.dp))
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                                .testTag("my_food_lists_drafts_badge"),
-                        ) {
-                            Text(
-                                draftOnlyItems.size.coerceAtMost(99).toString(),
-                                color = HomeInk,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
-                }
-            }
-            IconButton(
                 onClick = { quickCreateOpen = true },
                 enabled = !busy,
                 modifier = Modifier.size(38.dp).testTag("my_food_lists_create"),
@@ -279,11 +244,10 @@ fun MyFoodListsScreen(
                     expanded = moreMenuOpen,
                     onDismissRequest = { moreMenuOpen = false },
                 ) {
-                    listOfNotNull(
+                    listOf(
                         Triple("已导入与更新", "my_food_lists_menu_imported", onOpenImported),
                         Triple("待处理分享", "my_food_lists_menu_pending", onOpenPending),
                         Triple("我的分享", "my_food_lists_menu_shares", onOpenShares),
-                        onOpenSync?.let { Triple("同步本机商家改动", "my_food_lists_menu_sync", it) },
                         Triple("作者账号", "my_food_lists_menu_account", onOpenAccount),
                         Triple("个人备份与恢复", "my_food_lists_menu_backup", onOpenBackup),
                     ).forEach { (label, tag, action) ->
@@ -391,7 +355,7 @@ fun MyFoodListsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MyListsTab(
-                label = "我创建的 ${items.count { !it.isPublishingDraftItem() }}",
+                label = "我创建的 ${items.size}",
                 selected = !tabSaved,
                 tag = "my_lists_tab_created",
                 ink = ink,
@@ -431,7 +395,7 @@ fun MyFoodListsScreen(
                     )
                     if (searchQuery.isBlank()) {
                         Text(
-                            "可以先新建一份，未发布的私人食单和已发布作品都会留在「我创建的」里；保存草稿不会发布。",
+                            "在这里查看和编辑自己的私人食单与已发布食单。",
                             style = MaterialTheme.typography.bodyMedium,
                             color = muted,
                         )
@@ -506,83 +470,12 @@ fun MyFoodListsScreen(
         }
     }
 
-    if (draftFolderOpen) {
-        AlertDialog(
-            onDismissRequest = { draftFolderOpen = false },
-            title = { Text("草稿箱（${draftOnlyItems.size}）") },
-            text = {
-                if (visibleDraftItems.isEmpty()) {
-                    Text(
-                        if (draftOnlyItems.isEmpty()) "还没有草稿。已发布作品的修订稿或历史版本恢复稿会收纳在这里。"
-                        else "草稿箱里没有匹配当前搜索的食单。",
-                        color = muted,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                } else {
-                    Column(
-                        modifier = Modifier.height(360.dp).verticalScroll(rememberScrollState())
-                            .testTag("my_food_lists_drafts_list"),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        visibleDraftItems.forEach { item ->
-                            val draft = item.draft
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = cream,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, line),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clickable(enabled = !busy) {
-                                                draftFolderOpen = false
-                                                onOpenItem(item)
-                                            }
-                                            .testTag("my_food_list_draft_item_${item.key}"),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        Text(item.title, fontWeight = FontWeight.Bold, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(item.subtitle, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        item.statusNote?.takeIf { it.isNotBlank() }?.let {
-                                            Text(it, style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        }
-                                    }
-                                    if (draft != null && onDeleteDraft != null) {
-                                        IconButton(
-                                            onClick = { pendingDeleteDraft = draft },
-                                            enabled = !busy,
-                                            modifier = Modifier.size(40.dp).testTag("my_food_list_draft_delete_${item.key}"),
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Delete,
-                                                contentDescription = "删除草稿${item.title}",
-                                                tint = muted,
-                                                modifier = Modifier.size(19.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { draftFolderOpen = false }) { Text("关闭") }
-            },
-        )
-    }
     pendingDeleteDraft?.let { draft ->
         val target = items.firstOrNull { it.work == null && it.draft == draft }
-        val privateList = target != null && !target.isPublishingDraftItem()
+        val privateList = draft.restoredFromVersion == null && !draft.isRevisionDraft
         AlertDialog(
             onDismissRequest = { pendingDeleteDraft = null },
-            title = { Text(if (privateList) "删除私人食单？" else "删除草稿？") },
+            title = { Text(if (privateList) "删除私人食单？" else "删除本机副本？") },
             text = { Text("「${draft.name.trim().ifEmpty { "未命名食单" }}」删除后无法恢复，也不会影响已经公开发布的作品。") },
             confirmButton = {
                 TextButton(
@@ -750,7 +643,7 @@ internal fun WorkActions(
     if (takingDown) AlertDialog(
         onDismissRequest = { takingDown = false },
         title = { Text("确认自行下架？") },
-        text = { Text("《${work.content.name}》将从公开目录移除，作者内容和本机草稿保留，可随时重新发布。") },
+        text = { Text("《${work.content.name}》将从公开目录移除，本机内容保留，可随时重新发布。") },
         confirmButton = { Button(onClick = { takingDown = false; request(onTakeDown) }) { Text("确认下架") } },
         dismissButton = { TextButton(onClick = { takingDown = false }) { Text("取消") } },
     )
@@ -765,7 +658,7 @@ internal fun WorkActions(
         }
         AlertDialog(
             onDismissRequest = { close() },
-            title = { Text(if (confirming) "新建待核对修订草稿？" else "历史版本") },
+            title = { Text(if (confirming) "恢复为副本？" else "历史版本") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (selected == null) {
@@ -780,7 +673,7 @@ internal fun WorkActions(
                             }) { Text("第 ${row.version} 版 · $date\n${row.summary}") }
                         }
                     } else if (confirming) {
-                        Text("恢复第 ${selected.snapshot.contentVersion} 版的${parts.joinToString("、") { it.label }}。原草稿和未提交修改保留。核对后可直接发布。")
+                        Text("恢复第 ${selected.snapshot.contentVersion} 版的${parts.joinToString("、") { it.label }}。当前食单不变，可在「我创建的」中编辑副本。")
                     } else {
                         val snapshot = selected.snapshot
                         Text("当前内容 → 第 ${snapshot.contentVersion} 版 · ${snapshot.content.name}")
@@ -841,7 +734,7 @@ internal fun WorkActions(
                             comparison = null
                             history = null
                         }
-                    }) { Text(if (confirming) "确认新建草稿" else "恢复到草稿") }
+                    }) { Text(if (confirming) "确认恢复" else "恢复为副本") }
                 }
             },
             dismissButton = {
@@ -960,7 +853,7 @@ private fun MyFoodListGridCard(
             )
             val removal = item.work?.takedownLabel
             if (removal != null) Text(removal, style = MaterialTheme.typography.labelSmall)
-            else if (item.status != MyFoodListStatus.PRIVATE) StatusPill(status = item.status)
+            else if (item.work != null && item.status != MyFoodListStatus.PRIVATE) StatusPill(status = item.status)
             else if (item.work == null && item.draft != null && onDeletePrivate != null) {
                 IconButton(
                     onClick = { onDeletePrivate(item.draft) },
@@ -1133,7 +1026,7 @@ private fun QuickCreateFoodListDialog(
                         .testTag("my_food_lists_quick_create_name"),
                 )
                 Text(
-                    "无需登录，将先创建为本机私人食单，保存不会自动发布。",
+                    "新食单默认私人可见。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

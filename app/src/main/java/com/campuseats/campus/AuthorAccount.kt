@@ -35,6 +35,12 @@ class AuthorAccount(private val service: CampusListService, private val store: S
         current.value = verified
     }
 
+    internal suspend fun restoreIfNeeded() = session.withLock {
+        if (current.value != null) return@withLock
+        val token = withContext(Dispatchers.IO) { store.read() } ?: return@withLock
+        current.value = authenticated(token, "auth/me", JsonObject(emptyMap())).author()
+    }
+
     suspend fun restore() = session.withLock {
         current.value = null
         val token = withContext(Dispatchers.IO) { store.read() } ?: return@withLock

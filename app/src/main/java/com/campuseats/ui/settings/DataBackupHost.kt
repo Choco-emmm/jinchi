@@ -256,8 +256,8 @@ fun DataBackupHost(
             }.onSuccess { result ->
                 showDraftExportWarning = false
                 draftCount = result.draftCount
-                onMessage("已导出创作者草稿备份（共 ${result.draftCount} 份）")
-            }.onFailure { onMessage(it.message ?: "导出草稿备份失败") }
+                onMessage("已导出创作者食单备份（共 ${result.draftCount} 份）")
+            }.onFailure { onMessage(it.message ?: "导出食单备份失败") }
             draftBackupBusy = false
         }
     }
@@ -287,7 +287,7 @@ fun DataBackupHost(
                     }.onSuccess { (summary, count) ->
                         draftCount = count
                         onMessage(CreatorDraftBackup.formatRestoreSummary(summary))
-                    }.onFailure { onMessage(it.message ?: "恢复草稿备份失败") }
+                    }.onFailure { onMessage(it.message ?: "恢复食单备份失败") }
                     draftBackupBusy = false
                 }
             }
@@ -476,7 +476,7 @@ fun DataBackupHost(
             onDismissRequest = { pendingRestore = null },
             title = { Text("确认清空恢复？") },
             text = {
-                Text("将替换商家、地点、查价、订单、用餐、囤货、追更及备份中的偏好。含食单的备份还会替换私人食单、修订草稿、收藏和口味。先校验文件并保存回滚快照，失败时自动回滚。")
+                Text("将替换商家、地点、查价、订单、用餐、囤货、追更及备份中的偏好。含食单的备份还会替换私人食单、本机修改、收藏和口味。先校验文件并保存回滚快照，失败时自动回滚。")
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -585,7 +585,7 @@ fun DataBackupHost(
         draftCount = draftCount,
         onExportDraftBackup = {
             if (draftCount <= 0) {
-                onMessage("当前本机暂无可导出的食单草稿")
+                onMessage("当前本机暂无可导出的食单")
             } else {
                 showDraftExportWarning = true
             }
@@ -707,5 +707,5 @@ private fun importResultMessage(pending: PendingImport, summary: ImportSummary):
             "跳过 ${summary.skipped} 条，冲突 ${summary.conflicts} 条"
     }
     PendingImport.Personal -> "个人食单已增量合并"
-    PendingImport.CreatorDrafts -> "创作者草稿已恢复"
+    PendingImport.CreatorDrafts -> "创作者食单已恢复"
 }

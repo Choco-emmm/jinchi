@@ -223,7 +223,7 @@ fun ProfileTabBody(
         SectionLabel("食单")
         ProfileEntryCard(
             title = "我的食单",
-            description = "私人食单、草稿与已发布食单",
+            description = "查看和编辑我创建或收藏的食单",
             tag = "profile_creator",
             onClick = onOpenCreator,
         )

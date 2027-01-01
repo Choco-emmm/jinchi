@@ -58,6 +58,8 @@ data class CampusListDraft(
     val entryOrder: List<String> = emptyList(),
     /** 来自历史版本的独立待核对稿，重启后仍走整稿审核。 */
     val restoredFromVersion: Int? = null,
+    /** 食单作者在当前食单里单独改写的字段名，不复制商家库内容。 */
+    val localOverrides: Map<String, Set<String>> = emptyMap(),
 ) {
     val isRevisionDraft: Boolean get() = workId != null
     val isDerivedCopy: Boolean get() = workId == null && sourceWorkId != null
@@ -88,7 +90,7 @@ fun CampusListDraft.displayTitle(): String {
     if (recommendationName != null) {
         return if (recommendations.size > 1) "${recommendationName}等 ${recommendations.size} 项" else recommendationName
     }
-    return "未命名食单草稿"
+    return "未命名食单"
 }
 
 class CampusListDraftStore(private val directory: File) {
@@ -190,6 +192,19 @@ class CampusListDraftStore(private val directory: File) {
                 write(recovered)
             }
         }
+
+    internal suspend fun updateIfPresent(
+        draftId: String,
+        change: (CampusListDraft) -> CampusListDraft?,
+    ): CampusListDraft? = withContext(Dispatchers.IO) {
+        synchronized(lock) {
+            val current = read(draftId) ?: return@synchronized null
+            val updated = change(current) ?: return@synchronized null
+            require(updated.id == current.id)
+            if (updated != current) write(updated)
+            updated
+        }
+    }
 
     suspend fun save(draft: CampusListDraft) = withContext(Dispatchers.IO) {
         synchronized(lock) { write(draft) }

@@ -671,7 +671,7 @@ private fun ManualEntryPane(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            text = "直接写入当前食单草稿，默认不会改动本机商家库。",
+            text = "仅加入当前食单",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

@@ -36,7 +36,7 @@ internal fun AuthorFeedbackSection(
 ) {
     Text("食单反馈", style = MaterialTheme.typography.titleMedium)
     Text(
-        if (onLocate != null) "反馈仅你可见。去修改只定位原条目，不会自动采纳。" else "读者对具体食单商家的纠错或补充只发给你，不会公开展示或变成管理员举报。采纳只写入本机草稿，不自动提交或发布。",
+        if (onLocate != null) "反馈仅你可见。去修改只定位原条目，不会自动采纳。" else "读者对具体食单商家的纠错或补充只发给你，不会公开展示或变成管理员举报。采纳只写入本机食单，不自动提交或发布。",
         style = MaterialTheme.typography.bodySmall,
     )
     if (messageItemId == null && message.isNotBlank()) Text(message)
@@ -72,7 +72,7 @@ internal fun AuthorFeedbackSection(
                 Text(item.message, style = MaterialTheme.typography.bodyMedium)
                 Text(
                     when (item.status) {
-                        "adopted" -> "已采纳到草稿"
+                        "adopted" -> "已采纳到食单"
                         "ignored" -> "已忽略"
                         else -> "待处理"
                     },
@@ -87,7 +87,7 @@ internal fun AuthorFeedbackSection(
                             onClick = { (onLocate ?: onAdopt)(item) },
                             enabled = handlingId == null,
                             modifier = Modifier.testTag(if (onLocate == null) "feedback_adopt_${item.id}" else "feedback_locate_${item.id}"),
-                        ) { Text(if (handlingId == item.id) "处理中…" else if (onLocate != null) "去修改" else "采纳到草稿") }
+                        ) { Text(if (handlingId == item.id) "处理中…" else if (onLocate != null) "去修改" else "采纳到食单") }
                         TextButton(
                             onClick = { onIgnore(item) },
                             enabled = handlingId == null,

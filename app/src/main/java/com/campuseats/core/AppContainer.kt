@@ -212,6 +212,9 @@ open class AppContainer(
             syncStore = campusRuleSyncStore,
         )
     }
+    val linkedListSync by lazy {
+        com.campuseats.campus.LinkedListSync(backupService, campusListDraftStore, authorAccount, campusRuleSyncService)
+    }
     private val injectedNotificationGateway: NotificationGateway = notificationGateway
     private val injectedWakeLockPort: WakeLockPort = wakeLockPort
     private val injectedReconnectPort: NotificationReconnectPort = reconnectPort

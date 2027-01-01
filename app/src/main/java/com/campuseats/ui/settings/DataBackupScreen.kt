@@ -212,15 +212,15 @@ fun DataBackupScreen(
 
             BackupCard(
                 icon = Icons.Default.Backup,
-                title = "创作者草稿备份",
+                title = "创作者食单备份",
                 infoHint = "$CREATOR_DRAFT_BACKUP_PLAINTEXT_WARNING 恢复时自动保留本机较新修改，不触发发布。",
-                exportLabel = "导出草稿备份",
-                importLabel = "增量恢复草稿",
+                exportLabel = "导出食单备份",
+                importLabel = "增量恢复食单",
                 onExport = onExportDraftBackup,
                 onImport = onRestoreDraftBackup,
                 exportTag = "export_draft_backup_button",
                 importTag = "import_draft_backup_button",
-                statusLine = if (draftCount > 0) "本机共 $draftCount 份食单草稿" else "本机暂无食单草稿",
+                statusLine = if (draftCount > 0) "本机共 $draftCount 份食单" else "本机暂无食单",
                 statusTag = "draft_backup_count",
             )
 
@@ -254,7 +254,7 @@ fun DataBackupScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "将清空食单、修订草稿、收藏、追更、商家、查价、开团、订单、用餐、囤货与偏好并恢复引导。清空前会自动留存本地快照，可随时回滚。",
+                        "将清空食单、本机修改、收藏、追更、商家、查价、开团、订单、用餐、囤货与偏好并恢复引导。清空前会自动留存本地快照，可随时回滚。",
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -306,7 +306,7 @@ fun DataBackupScreen(
             title = { Text("回滚到该快照？") },
             text = {
                 Text(
-                    "将用快照“$snapshotName”替换当前商家、查价、记录、追更与偏好，含食单的快照还会替换草稿与收藏。回滚前会自动再留存一份当前数据，之后仍可退回。",
+                    "将用快照“$snapshotName”替换当前商家、查价、记录、追更与偏好，含食单的快照还会替换本机食单与收藏。回滚前会自动再留存一份当前数据，之后仍可退回。",
                 )
             },
             confirmButton = {

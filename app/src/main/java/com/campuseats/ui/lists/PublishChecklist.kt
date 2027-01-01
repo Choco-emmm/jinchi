@@ -185,7 +185,6 @@ fun evaluatePublishChecklist(
     existingWork: AuthorWork? = null,
     pendingFeedback: List<FeedbackItem> = emptyList(),
     contactRestrictions: List<ContactRestriction> = emptyList(),
-    localPendingSyncCount: Int = 0,
     authorNickname: String = "",
 ): PublishChecklistReport {
     val items = mutableListOf<PublishCheckItem>()
@@ -385,7 +384,7 @@ fun evaluatePublishChecklist(
                 id = "local_diff_${existingWork.id}",
                 kind = PublishCheckKind.LOCAL_DIFFS,
                 severity = PublishCheckSeverity.REMINDER,
-                title = "本机草稿较线上第 ${existingWork.contentVersion} 版有 ${diff.totalChangeCount} 处本地改动",
+                title = "相比线上第 ${existingWork.contentVersion} 版有 ${diff.totalChangeCount} 处改动",
                 detail = buildString {
                     val parts = buildList {
                         if (diff.addedCount > 0) add("新增 ${diff.addedCount} 项")
@@ -394,25 +393,13 @@ fun evaluatePublishChecklist(
                         if (diff.metadataChangeCount > 0) add("基本信息 ${diff.metadataChangeCount} 处")
                     }
                     append(parts.joinToString("、"))
-                    append("。本次将按当前草稿内容发布。")
+                    append("。")
                 },
                 jumpTargetId = "diff:${existingWork.id}",
                 actionLabel = "去核对",
             )
         }
     }
-    if (localPendingSyncCount > 0) {
-        items += PublishCheckItem(
-            id = "local_sync_pending",
-            kind = PublishCheckKind.LOCAL_DIFFS,
-            severity = PublishCheckSeverity.REMINDER,
-            title = "本机商家库有 $localPendingSyncCount 处未同步到食单的规则改动",
-            detail = "你可以先回编辑器核对是否同步，也可以按当前草稿直接提交。",
-            jumpTargetId = "diff:local_sync",
-            actionLabel = "去核对",
-        )
-    }
-
     return PublishChecklistReport(items = items)
 }
 
@@ -448,7 +435,7 @@ fun mapWorkToPublishStatus(
             contentVersion = work.contentVersion,
             title = work.content.name.ifBlank { title },
             headline = "已退回，修改后可直接发布",
-            explanation = "返回原草稿修改后发布，将更新同一份食单。",
+            explanation = "返回食单修改后发布，将更新同一份食单。",
             returnReason = work.reason.trim().ifEmpty { "请按提示调整内容后发布。" },
             canResumeReturnEdit = true,
         )

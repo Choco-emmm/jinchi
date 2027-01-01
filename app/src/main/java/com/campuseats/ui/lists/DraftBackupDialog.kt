@@ -22,10 +22,10 @@ import com.campuseats.storage.backup.CREATOR_DRAFT_BACKUP_PLAINTEXT_WARNING
 import com.campuseats.storage.backup.CREATOR_DRAFT_BACKUP_SCOPE_NOTE
 
 /**
- * 创作者草稿备份与恢复弹窗（C06）：
+ * 食单备份与恢复弹窗（C06）：
  * - 在导出前以醒目提示展示明文风险与“非公开/好友分享文件”边界；
- * - 提供「导出草稿备份」与「增量恢复草稿」双入口；
- * - 仅操作本机草稿，不触发投稿或修改线上作品。
+ * - 提供「导出食单备份」与「增量恢复食单」双入口；
+ * - 仅操作本机食单，不触发投稿或修改线上作品。
  */
 @Composable
 fun DraftBackupDialog(
@@ -43,7 +43,7 @@ fun DraftBackupDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = {
             Text(
-                text = "创作者草稿备份与恢复",
+                text = "食单备份与恢复",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -52,9 +52,9 @@ fun DraftBackupDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = if (draftCount > 0) {
-                        "当前本机共 $draftCount 份食单草稿。"
+                        "当前本机共 $draftCount 份食单。"
                     } else {
-                        "当前本机暂无食单草稿，可直接从备份文件增量恢复。"
+                        "当前本机暂无食单，可直接从备份文件增量恢复。"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.testTag("draft_backup_count_text"),
@@ -76,7 +76,7 @@ fun DraftBackupDialog(
                             .fillMaxWidth()
                             .testTag("draft_backup_export_button"),
                     ) {
-                        Text("导出草稿备份（JSON）")
+                        Text("导出食单备份（JSON）")
                     }
                     OutlinedButton(
                         onClick = onRestore,
@@ -85,7 +85,7 @@ fun DraftBackupDialog(
                             .fillMaxWidth()
                             .testTag("draft_backup_restore_button"),
                     ) {
-                        Text("增量恢复草稿")
+                        Text("增量恢复食单")
                     }
                 }
             }
@@ -103,7 +103,7 @@ fun DraftBackupDialog(
 }
 
 /**
- * 导出前明文提醒确认弹窗：供「个人备份与恢复」页直接点导出草稿备份时先确认再选保存位置。
+ * 导出前明文提醒确认弹窗：供「个人备份与恢复」页直接点导出食单备份时先确认再选保存位置。
  */
 @Composable
 fun DraftBackupExportWarningDialog(
@@ -120,7 +120,7 @@ fun DraftBackupExportWarningDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = {
             Text(
-                text = "导出创作者草稿备份",
+                text = "导出食单备份",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -128,7 +128,7 @@ fun DraftBackupExportWarningDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "即将导出当前本机的 $draftCount 份食单草稿。",
+                    text = "即将导出当前本机的 $draftCount 份食单。",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 PlaintextWarningBanner()

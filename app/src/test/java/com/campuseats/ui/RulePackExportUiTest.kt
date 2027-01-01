@@ -75,7 +75,7 @@ class RulePackExportUiTest {
                 draft = draft, onSaveDraft = { saved = it },
             )
         }
-        compose.onNodeWithText("保存草稿").performScrollTo().performClick()
+        compose.onNodeWithText("保存食单").performScrollTo().performClick()
         compose.runOnIdle { assertThat(saved).isEqualTo(draft) }
     }
 

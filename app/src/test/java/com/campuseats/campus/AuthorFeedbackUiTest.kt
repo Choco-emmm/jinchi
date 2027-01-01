@@ -88,20 +88,20 @@ class AuthorFeedbackUiTest {
         compose.onAllNodesWithText("待处理").assertCountEquals(2)
 
         compose.onNodeWithTag("feedback_adopt_f1").performScrollTo().performClick()
-        compose.waitForNode(hasText("已采纳到草稿"))
+        compose.waitForNode(hasText("已采纳到食单"))
         assertThat(adopted!!.first).isEqualTo("1")
         assertThat(adopted!!.second).isEqualTo("work-1")
         assertThat(adopted!!.third.id).isEqualTo("f1")
         assertThat(handles.last().getValue("id").jsonPrimitive.content).isEqualTo("f1")
         assertThat(handles.last().getValue("action").jsonPrimitive.content).isEqualTo("adopt")
-        compose.onNodeWithText("已采纳到草稿；请在草稿中核对后按审核规则提交。").assertExists()
+        compose.onNodeWithText("已采纳到本机食单，请核对后发布。").assertExists()
 
         compose.onNodeWithTag("feedback_ignore_f2").performScrollTo().performClick()
         compose.waitForNode(hasText("已忽略"))
         assertThat(handles.last().getValue("id").jsonPrimitive.content).isEqualTo("f2")
         assertThat(handles.last().getValue("action").jsonPrimitive.content).isEqualTo("ignore")
         compose.onNodeWithText("已忽略这条反馈。").assertExists()
-        compose.onNodeWithText("采纳到草稿").assertDoesNotExist()
+        compose.onNodeWithText("采纳到食单").assertDoesNotExist()
     }
 
     @Test

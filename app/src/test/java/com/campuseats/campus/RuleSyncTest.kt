@@ -636,6 +636,79 @@ class RuleSyncTest {
         assertThat(container.campusListDraftStore.list().single()).isEqualTo(draft)
     }
 
+    @Test
+    fun automaticSyncPublishesOnlyLinkedRulesAndRebasesLocalEdits() = runBlocking {
+        val merchantId = container.merchantRepository.createMerchant(
+            MerchantDraft(name = "测试面馆", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),
+        ).merchant.id
+        val work = publishWorkFromLocal("面食", listOf(merchantId))
+        val second = publishWorkFromLocal("大学城", listOf(merchantId))
+        val revision = work.correction(OWNER_ID).copy(
+            name = "本机标题",
+            note = "未发布介绍",
+            merchants = work.correction(OWNER_ID).merchants.mapValues { (_, merchant) ->
+                merchant.copy(ruleNote = "作者单独修改")
+            },
+        )
+        container.campusListDraftStore.save(revision)
+        container.merchantContactRepository.save(MerchantContact(merchantId = merchantId, wechatId = "private_contact"))
+        container.merchantRepository.updateRuleNote(merchantId, "周末休息")
+        container.watchSourceRepository.save(
+            merchantId, "不公开的来源", WatchSourceType.GROUP_CHAT,
+            keywordList = StoredKeywordList(open = listOf("面条开团"), followsGlobal = emptySet()),
+            triggerAtAll = true, triggerSenders = listOf("不公开的成员"),
+        )
+        val sync = container.campusRuleSyncService
+        assertThat(sync.syncPublished("another-owner")).isEqualTo(0)
+        assertThat(sync.syncPublished(OWNER_ID)).isEqualTo(2)
+        for (base in listOf(work, second)) {
+            val published = fakeService.liveWork(base.id)
+            assertThat(published.contentVersion).isEqualTo(base.contentVersion + 1)
+            assertThat(published.content.name).isEqualTo(base.content.name)
+            assertThat(published.content.note).isEqualTo(base.content.note)
+            val merchant = published.content.merchants.single()
+            assertThat(merchant.ruleNote).isEqualTo("周末休息")
+            assertThat(merchant.contacts).isEmpty()
+            val template = merchant.groupTemplates.single()
+            assertThat(template.triggerAtAll).isTrue()
+            assertThat(template.open).contains("面条开团")
+            assertThat(template.referenceName).doesNotContain("不公开")
+        }
+        val saved = container.campusListDraftStore.list().single()
+        assertThat(saved.id).isEqualTo(revision.id)
+        assertThat(saved.name).isEqualTo(revision.name)
+        assertThat(saved.baseVersion).isEqualTo(work.contentVersion + 1)
+        assertThat(saved.merchants.values.single().ruleNote).isEqualTo("作者单独修改")
+        assertThat(saved.merchants.values.single().groupTemplates.single().triggerAtAll).isTrue()
+        sync.syncWorks(OWNER_ID, listOf(work, second))
+        assertThat(sync.syncPublished(OWNER_ID)).isEqualTo(0)
+        container.merchantContactRepository.save(MerchantContact(merchantId = merchantId, wechatId = "private_changed"))
+        assertThat(sync.syncPublished(OWNER_ID)).isEqualTo(0)
+    }
+
+    @Test
+    fun automaticSyncRetriesFailuresAndDoesNotInferLinksFromNames() = runBlocking {
+        val merchantId = container.merchantRepository.createMerchant(
+            MerchantDraft(name = "同名餐厅", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),
+        ).merchant.id
+        val work = publishWorkFromLocal("本人食单", listOf(merchantId))
+        val sync = container.campusRuleSyncService
+        val sameName = work.copy(id = "other", entryIds = listOf("unlinked"))
+        sync.syncWorks(OWNER_ID, listOf(work, sameName))
+        container.merchantRepository.updateRuleNote(merchantId, "周一营业")
+        assertThat(sync.pendingDiffs(OWNER_ID).map { it.work.id }).containsExactly(work.id)
+        fakeService.rejectSubmit = CampusServiceError(503, "offline")
+        assertThat(sync.syncPublished(OWNER_ID)).isEqualTo(0)
+        assertThat(fakeService.currentVersion(work.id)).isEqualTo(work.contentVersion)
+        fakeService.rejectSubmit = null
+        assertThat(sync.syncPublished(OWNER_ID)).isEqualTo(1)
+        assertThat(fakeService.liveWork(work.id).content.merchants.single().ruleNote).isEqualTo("周一营业")
+        assertThat(sync.syncPublished(OWNER_ID)).isEqualTo(0)
+        container.merchantRepository.updateRuleNote(merchantId, null)
+        assertThat(sync.syncPublished(OWNER_ID)).isEqualTo(1)
+        assertThat(fakeService.liveWork(work.id).content.merchants.single().ruleNote).isNull()
+    }
+
     private suspend fun publishWorkFromLocal(
         name: String,
         merchantIds: List<String>,

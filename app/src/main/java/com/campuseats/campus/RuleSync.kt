@@ -10,12 +10,12 @@ import com.campuseats.storage.backup.CampusListDraftStore
 import com.campuseats.storage.backup.GroupRuleTemplate
 import com.campuseats.storage.backup.MessageAccessAdvice
 import com.campuseats.storage.backup.MessageAccessAdviceOptions
-import com.campuseats.storage.backup.RulePackCatalog
 import com.campuseats.storage.backup.RulePackChoice
 import com.campuseats.storage.backup.RulePackContact
 import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.storage.describeRule
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
@@ -425,7 +425,7 @@ class CampusRuleSyncService(
                     previous.entryToMerchant.getValue(draftKey)
                 previous?.entryToMerchant?.get(entryId) != null ->
                     previous.entryToMerchant.getValue(entryId)
-                else -> findUniqueLocalMatch(submitted.content.merchants.getOrNull(index), catalog)
+                else -> null
             }
             if (resolvedLocalId != null) {
                 nextLinks[entryId] = resolvedLocalId
@@ -438,7 +438,7 @@ class CampusRuleSyncService(
             val localId = nextLinks[entryId] ?: return@forEach
             val localSnapshot = localById[localId] ?: return@forEach
             val workSnapshot = ShareableMerchantSnapshot.fromWorkMerchant(workMerchant)
-            val prevBaseline = previous?.baselineByEntry?.get(entryId)
+            val prevBaseline = previous?.takeIf { it.entryToMerchant[entryId] == localId }?.baselineByEntry?.get(entryId)
             if (prevBaseline == null) {
                 nextBaselines[entryId] = localSnapshot
             } else {
@@ -478,11 +478,11 @@ class CampusRuleSyncService(
         val existingById = syncStore.load(owner).associateBy { it.work.id }
         val nextRecords = works.map { work ->
             val previous = existingById[work.id]
-            val links = linkedMapOf<String, String>()
-            work.entryIds.zip(work.content.merchants).forEach { (entryId, merchant) ->
-                val resolved = previous?.entryToMerchant?.get(entryId)?.takeIf { it in localById }
-                    ?: findUniqueLocalMatch(merchant, catalog)
-                if (resolved != null) links[entryId] = resolved
+            // 并发刷新可能比自动更新更早发出；旧响应不能回退已确认的新版本。
+            if (previous != null && work.status == "published" && previous.work.contentVersion > work.contentVersion) return@map previous
+            // 同名与别名只表示相似，不能作为把本机变更发布到线上的授权。
+            val links = previous?.entryToMerchant.orEmpty().filter { (entry, id) ->
+                entry in work.entryIds && id in localById
             }
             val cleanedSkips = previous?.skippedFingerprints.orEmpty().filterKeys { key ->
                 val entryId = key.substringBefore(':')
@@ -515,6 +515,48 @@ class CampusRuleSyncService(
                 }
             }
         }
+    }
+
+    /** 只提交本人已发布食单中有稳定本机关联的变更。失败不推进基线，下次保存或刷新时重试。 */
+    suspend fun syncPublished(owner: String): Int = lock.withLock {
+        if (authorAccount.author.value?.id != owner) return@withLock 0
+        val records = syncStore.load(owner).toMutableList()
+        if (records.none { it.owner == owner && it.work.status == "published" && it.entryToMerchant.isNotEmpty() }) {
+            return@withLock 0
+        }
+        val local = backupService.rulePackCatalog().choices.filterNot { it.isArchived }
+            .associate { it.id to ShareableMerchantSnapshot.fromLocal(it) }
+        var count = 0
+        for ((index, record) in records.withIndex()) {
+            if (authorAccount.author.value?.id != owner) break
+            val work = record.work
+            if (record.owner != owner || work.status != "published" || work.contentVersion < 1) continue
+            val patch = record.publishedMerchantPatch(local) ?: continue
+            val updated = try {
+                authorAccount.submitPartial(owner, patch.payload)
+            } catch (error: IOException) {
+                if (error is CampusServiceError && error.status in setOf(401, 429)) break
+                continue
+            }
+            if (updated.id != work.id || updated.entryIds != work.entryIds ||
+                updated.content.merchants.size != work.entryIds.size
+            ) continue
+            if (updated.status != "published") {
+                records[index] = record.copy(work = updated)
+                syncStore.save(owner, records)
+                continue
+            }
+            if (updated.contentVersion <= work.contentVersion) continue
+            // 网络往返期间可能已继续编辑或删除。只在原版本上合并未被作者另行改动的字段。
+            for (draft in draftStore.list()) {
+                if (draft.owner != owner || draft.workId != work.id || draft.baseVersion != work.contentVersion) continue
+                draftStore.updateIfPresent(draft.id) { latest -> patch.rebase(latest, owner, work, updated) }
+            }
+            records[index] = record.copy(work = updated, baselineByEntry = patch.baselines)
+            syncStore.save(owner, records)
+            count++
+        }
+        count
     }
 
     suspend fun evaluateLocalChanges(owner: String? = authorAccount.author.value?.id): RuleSyncHint? = lock.withLock {
@@ -874,22 +916,8 @@ class CampusRuleSyncService(
         return null
     }
 
-    private fun findUniqueLocalMatch(merchant: RulePackMerchant?, catalog: RulePackCatalog): String? {
-        merchant ?: return null
-        val targetName = normalizeMerchantKey(merchant.name)
-        if (targetName.isEmpty()) return null
-        val exact = catalog.choices.filter { normalizeMerchantKey(it.merchant.name) == targetName }
-        if (exact.size == 1) return exact.single().id
-        val byAlias = catalog.choices.filter { choice ->
-            choice.merchant.aliases.any { normalizeMerchantKey(it) == targetName } ||
-                merchant.aliases.any { normalizeMerchantKey(it) == normalizeMerchantKey(choice.merchant.name) }
-        }
-        return byAlias.singleOrNull()?.id
-    }
-
     companion object {
         private fun skipKey(entryId: String, field: ShareableField) = "$entryId:${field.name}"
-        private fun normalizeMerchantKey(raw: String) = raw.trim().lowercase().filter(Char::isLetterOrDigit)
     }
 }
 

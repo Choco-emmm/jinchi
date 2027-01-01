@@ -261,9 +261,9 @@ class ListContentModelTest {
             merchants = mapOf("m0" to blankMerchant),
             recommendations = listOf(ListRecommendation(name = "  ")),
         )
-        assertThat(blankAll.displayTitle()).isEqualTo("未命名食单草稿")
+        assertThat(blankAll.displayTitle()).isEqualTo("未命名食单")
         val emptyDraft = CampusListDraft(id = baseId, name = "", author = "", note = "", merchants = emptyMap())
-        assertThat(emptyDraft.displayTitle()).isEqualTo("未命名食单草稿")
+        assertThat(emptyDraft.displayTitle()).isEqualTo("未命名食单")
     }
 
     @Test
@@ -313,7 +313,7 @@ class ListContentModelTest {
         assertThat(byId.getValue(pureItem.id).merchants).isEmpty()
         assertThat(byId.getValue(purePlace.id).displayTitle()).isEqualTo("二食堂")
         assertThat(byId.getValue(purePlace.id).merchants).isEmpty()
-        assertThat(byId.getValue(emptyDraft.id).displayTitle()).isEqualTo("未命名食单草稿")
+        assertThat(byId.getValue(emptyDraft.id).displayTitle()).isEqualTo("未命名食单")
         assertThat(byId.getValue(emptyDraft.id).merchants).isEmpty()
         assertThat(byId.getValue(emptyDraft.id).recommendations).isEmpty()
         assertThat(byId.getValue(legacyMerchant.id).displayTitle()).isEqualTo("柳园早茶")

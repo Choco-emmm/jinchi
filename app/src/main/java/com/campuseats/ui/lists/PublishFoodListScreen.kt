@@ -94,7 +94,6 @@ fun PublishFoodListScreen(
     initialDraft: CampusListDraft,
     account: AuthorAccount,
     initialWork: AuthorWork? = null,
-    localPendingSyncCount: Int = 0,
     onBack: () -> Unit,
     onUpdateDraft: suspend (CampusListDraft) -> Unit,
     onPrivateShare: (CampusListDraft) -> Unit,
@@ -171,7 +170,7 @@ fun PublishFoodListScreen(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                errorMessage = "草稿保存失败，请检查存储空间后重试。"
+                errorMessage = "食单保存失败，请检查存储空间后重试。"
             }
         }
     }
@@ -188,7 +187,6 @@ fun PublishFoodListScreen(
         activeWork,
         feedbackItems,
         restrictions,
-        localPendingSyncCount,
         authorNickname,
     ) {
         evaluatePublishChecklist(
@@ -197,7 +195,6 @@ fun PublishFoodListScreen(
             existingWork = activeWork,
             pendingFeedback = feedbackItems,
             contactRestrictions = restrictions,
-            localPendingSyncCount = localPendingSyncCount,
             authorNickname = authorNickname,
         )
     }
@@ -219,7 +216,7 @@ fun PublishFoodListScreen(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                errorMessage = "草稿保存失败，请检查存储空间后重试。"
+                errorMessage = "食单保存失败，请检查存储空间后重试。"
             }
         }
     }
@@ -278,8 +275,8 @@ fun PublishFoodListScreen(
                 save(linkedDraft)
                 onWorkSubmitted(currentAuthor.id, linkedDraft, submitted)
                 statusMessage = when (submitted.status) {
-                    "published" -> "已发布第 ${submitted.contentVersion} 版，本机草稿已保留。"
-                    else -> "暂未确认发布结果，本机草稿已保留。"
+                    "published" -> "已发布第 ${submitted.contentVersion} 版。"
+                    else -> "暂未确认发布结果，本机修改已保留。"
                 }
                 refreshSignal++
             } catch (cancelled: CancellationException) {
@@ -291,17 +288,17 @@ fun PublishFoodListScreen(
                         error = serviceError,
                         merchants = preview.submission.merchants,
                         recommendations = preview.submission.recommendations,
-                        suffix = "，草稿已保留",
+                        suffix = "，修改已保留",
                     )
                     401 -> {
                         showLoginDialog = true
-                        "登录已失效，请重新登录；草稿已保留。"
+                        "登录已失效，请重新登录；修改已保留。"
                     }
                     409 -> {
                         refreshSignal++
-                        "当前状态已变化，请核对最新版本；草稿已保留。"
+                        "当前状态已变化，请核对最新版本；修改已保留。"
                     }
-                    else -> "当前网络不可用或提交未确认，本机草稿已完整保留，请稍后重试。"
+                    else -> "当前网络不可用或提交未确认，本机修改已保留，请稍后重试。"
                 }
             } finally {
                 busy = false
@@ -322,7 +319,7 @@ fun PublishFoodListScreen(
                     }
                     val handled = account.handleFeedback(owner, item.id, action)
                     feedbackItems = feedbackItems.map { if (it.id == item.id) handled else it }
-                    feedbackMessage = if (action == "adopt") "已采纳到草稿，请核对后再发布。" else "已忽略。"
+                    feedbackMessage = if (action == "adopt") "已采纳到食单，请核对后再发布。" else "已忽略。"
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -358,7 +355,7 @@ fun PublishFoodListScreen(
             account = account,
             onDismissCancel = {
                 showLoginDialog = false
-                statusMessage = "已取消登录，本机草稿已完整保留，可继续私下分享或备份导出。"
+                statusMessage = "已取消登录，本机修改已保留，可继续私下分享或备份导出。"
             },
             onLoginSuccess = {
                 showLoginDialog = false
@@ -533,7 +530,7 @@ fun PublishFoodListScreen(
                                         enabled = !busy,
                                         modifier = Modifier.testTag("publish_resume_return_edit_btn"),
                                     ) {
-                                        Text("返回原草稿修改")
+                                        Text("返回食单修改")
                                     }
                                 }
                             }
@@ -623,7 +620,7 @@ fun PublishFoodListScreen(
                 )
             }
 
-            // 5. 合并的检查提示 + 存草稿 / 立刻发布
+            // 5. 发布前核对
             item(key = "submit_section") {
                 JinchiCard(
                     modifier = Modifier
@@ -690,7 +687,7 @@ fun PublishFoodListScreen(
                         val accountHint = if (author != null) {
                             "将以「${author!!.nickname}」署名公开"
                         } else {
-                            "点发布后再登录，草稿会先保存在本机"
+                            "仅公开发布需要登录"
                         }
                         Text(
                             text = accountHint,
@@ -703,32 +700,17 @@ fun PublishFoodListScreen(
                             activeWork?.removedBy == "admin_takedown" -> "管理员已下架，无法发布"
                             activeWork?.authorTakedown == true -> "重新发布"
                             activeWork?.status == "removed" -> "已下架，暂不可发布"
-                            draft.restoredFromVersion != null -> "确认发布恢复稿"
+                            draft.restoredFromVersion != null -> "确认发布恢复版本"
                             author == null -> "邮箱登录后核对发布"
                             activeWork?.status == "returned" -> "确认发布"
                             draft.baseVersion > 0 -> "确认发布更新"
                             else -> "公开发布"
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    if (!busy) {
-                                        errorMessage = ""
-                                        afterSave(draft) { statusMessage = "草稿已保存" }
-                                    }
-                                },
-                                enabled = !busy,
-                                modifier = Modifier.weight(1f).testTag("publish_save_draft_btn"),
-                            ) { Text("存草稿") }
-                            Button(
-                                onClick = { performPublicSubmit() },
-                                enabled = canSubmit,
-                                modifier = Modifier.weight(1.4f).testTag("publish_submit_btn"),
-                            ) { Text(submitLabel) }
-                        }
+                        Button(
+                            onClick = { performPublicSubmit() },
+                            enabled = canSubmit,
+                            modifier = Modifier.fillMaxWidth().testTag("publish_submit_btn"),
+                        ) { Text(submitLabel) }
                     }
                 }
             }
@@ -1142,7 +1124,7 @@ private fun PublishEmailLoginDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "仅公开发布需要邮箱登录；取消登录或网络失败不会丢失你的本机草稿。",
+                    text = "仅公开发布需要邮箱登录；取消登录或网络失败时会保留本机修改。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1174,7 +1156,7 @@ private fun PublishEmailLoginDialog(
                                 message = when ((failure as? CampusServiceError)?.reason) {
                                     "invalid_email" -> "请检查邮箱格式。"
                                     "wait" -> "请 1 分钟后再重新发送。"
-                                    else -> "暂时无法发送验证码，草稿已保留。"
+                                    else -> "暂时无法发送验证码，修改已保留。"
                                 }
                             } finally {
                                 busy = false
@@ -1220,9 +1202,9 @@ private fun PublishEmailLoginDialog(
                             throw cancelled
                         } catch (failure: Exception) {
                             message = when ((failure as? CampusServiceError)?.reason) {
-                                "invalid_code" -> "验证码错误或已过期，请重试；草稿已保留。"
+                                "invalid_code" -> "验证码错误或已过期，请重试；修改已保留。"
                                 "invalid_email" -> "请检查邮箱格式。"
-                                else -> "登录失败，请检查网络后重试；草稿已保留。"
+                                else -> "登录失败，请检查网络后重试；修改已保留。"
                             }
                         } finally {
                             busy = false

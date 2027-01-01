@@ -13,7 +13,7 @@ import java.util.UUID
 /** 我的食单条目状态标签（仅在需要区分时显示）。 */
 enum class MyFoodListStatus(val label: String) {
     PRIVATE("私人"),
-    UNSUBMITTED_CHANGES("未提交修改"),
+    UNSUBMITTED_CHANGES("有修改"),
     REMOVED("已下架"),
     NEEDS_CHANGES("需要修改"),
     PUBLISHED("已发布"),
@@ -77,14 +77,7 @@ internal suspend fun CampusListDraftStore.createPrivate(
 }
 
 /**
- * 是否属于右上角草稿箱收纳的「发布修订草稿」：仅限已经挂到线上作品下的未完稿修订或历史版本恢复稿。
- * 用户自己新建、还没打算发布的私人食单不属于这里，应留在「我创建的」主列表里可直接查看和继续编辑。
- */
-fun MyFoodListItem.isPublishingDraftItem(): Boolean =
-    work == null && (status == MyFoodListStatus.UNSUBMITTED_CHANGES || draft?.restoredFromVersion != null)
-
-/**
- * 将作者云端作品与本机草稿按 `workId` 合并为单行列表。
+ * 将作者云端作品与本机食单按 `workId` 合并为单行列表。
  *
  * - 同一份已发布作品若存在本机修订草稿，只输出一条合并项，不重复展示。
  * - 同名但不同 `id` 的作品或草稿各自保留，不会误合并。
@@ -124,7 +117,7 @@ fun mergeMyFoodLists(
                 work.reason.trim().ifEmpty { "修改后可直接发布" }
             MyFoodListStatus.UNSUBMITTED_CHANGES ->
                 if (localDraft != null && localDraft.baseVersion > 0 && localDraft.baseVersion < work.contentVersion) {
-                    "草稿基于第 ${localDraft.baseVersion} 版，线上已到第 ${work.contentVersion} 版"
+                    "本机修改基于第 ${localDraft.baseVersion} 版，线上已到第 ${work.contentVersion} 版"
                 } else "已发布第 ${work.contentVersion} 版"
             MyFoodListStatus.PUBLISHED ->
                 "第 ${work.contentVersion} 版"
@@ -184,7 +177,7 @@ fun mergeMyFoodLists(
         )
         val sourceWork = draft.sourceWorkId?.let { catalogById[it] }
         val statusNote = when {
-            draft.restoredFromVersion != null -> "来自第 ${draft.restoredFromVersion} 版 · 待核对修订草稿"
+            draft.restoredFromVersion != null -> "第 ${draft.restoredFromVersion} 版的恢复副本"
             isUnsubmittedRevision -> "基于第 ${draft.baseVersion} 版的本机修订"
             draft.isDerivedCopy -> buildList {
                 add("私人副本")
@@ -213,7 +206,7 @@ fun mergeMyFoodLists(
     val counts = mergedItems.groupingBy { it.title }.eachCount()
     return mergedItems.map { item ->
         if (item.statusNote == null && counts.getValue(item.title) > 1) {
-            item.copy(statusNote = "本机草稿")
+            item.copy(statusNote = "本机食单")
         } else item
     }
 }

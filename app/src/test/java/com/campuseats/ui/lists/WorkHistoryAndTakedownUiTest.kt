@@ -67,10 +67,10 @@ class WorkHistoryAndTakedownUiTest {
         compose.waitForText("移除 · 封面")
         compose.waitForText("修改 · 名称")
         compose.waitForText("受限（不可恢复） · 电话")
-        click("恢复到草稿")
-        compose.waitForText("新建待核对修订草稿？")
+        click("恢复为副本")
+        compose.waitForText("恢复为副本？")
         assertThat(restored).isEmpty()
-        click("确认新建草稿")
+        click("确认恢复")
         compose.runOnIdle { assertThat(restored).isEqualTo(RestorePart.values().toSet()) }
     }
 

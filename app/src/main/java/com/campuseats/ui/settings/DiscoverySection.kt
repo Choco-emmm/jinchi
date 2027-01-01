@@ -824,7 +824,7 @@ internal fun DiscoverLists(
                     val draft = copyPublicWorkToPrivateDraft(
                         delivery, container.campusListDraftStore, container.clock.nowEpochMillis(), activeAuthor?.id,
                     )
-                    onMessage("已复制为你的草稿，保留了原作者和出处")
+                    onMessage("已复制为你的食单，保留了原作者和出处")
                     onOpenDraft(draft)
                 }
             },

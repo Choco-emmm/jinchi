@@ -217,7 +217,7 @@ class CampusEatsUiTest {
         composeRule.waitForTag("pack_merchant_summary_${local.merchant.id}").performScrollTo().performClick()
         composeRule.waitForTag("pack_edit_${local.merchant.id}").performScrollTo().performClick()
         composeRule.waitForTag("pack_rule_note").performScrollTo().performTextReplacement("周三截单")
-        click("保存草稿")
+        click("保存食单")
         composeRule.waitForTag("food_list_editor_back").performClick()
         composeRule.waitForText("早餐合集").performScrollTo().assertIsDisplayed()
         val saved = runBlocking { container.campusListDraftStore.list() }.single()

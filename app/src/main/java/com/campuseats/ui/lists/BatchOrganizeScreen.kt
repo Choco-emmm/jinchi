@@ -52,7 +52,7 @@ private enum class BatchEditor { SECTION, DELIVERY }
 
 /**
  * 长食单批量整理（C08 · #650）：搜索/筛选 + 多选 + 移章节 / 移出本食单 / 分校区配送资料，
- * 写入前必须经过前后对照确认；取消不写任何内容，确认只写入选中字段到本机草稿。
+ * 写入前必须经过前后对照确认；取消不写任何内容，确认只写入选中字段到本机食单。
  */
 @Composable
 fun BatchOrganizeScreen(
@@ -87,7 +87,7 @@ fun BatchOrganizeScreen(
                     TextButton(onClick = onDismiss, modifier = Modifier.testTag("batch_organize_close")) { Text("关闭") }
                 }
                 Text(
-                    "先勾选商家，再移入章节或修改配送资料；只改本机草稿，不会发布，也不会改动微信群绑定或权限。",
+                    "先选商家，再移入章节或修改配送资料。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -400,7 +400,7 @@ private fun DiffConfirmDialog(pending: PendingBatch, onCancel: () -> Unit, onCon
                 onClick = onConfirm,
                 enabled = !diff.isEmpty,
                 modifier = Modifier.testTag("batch_organize_diff_confirm"),
-            ) { Text(if (remove) "确认移除" else "确认写入草稿") }
+            ) { Text(if (remove) "确认移除" else "保存修改") }
         },
         dismissButton = {
             TextButton(onClick = onCancel, modifier = Modifier.testTag("batch_organize_diff_cancel")) { Text("取消") }

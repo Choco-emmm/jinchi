@@ -198,12 +198,12 @@ internal fun PublicationSection(
                     try {
                         val work = works.firstOrNull { it.id == item.workId }
                         if (work == null) {
-                            feedbackMessage = "找不到对应食单，无法采纳到草稿。"
+                            feedbackMessage = "找不到对应食单，无法采纳到食单。"
                         } else {
                             onAdoptFeedback(owner, work, item)
                             val updated = account.handleFeedback(owner, item.id, "adopt")
                             feedbackItems = feedbackItems.map { if (it.id == item.id) updated else it }
-                            feedbackMessage = "已采纳到草稿；请在草稿中核对后按审核规则提交。"
+                            feedbackMessage = "已采纳到本机食单，请核对后发布。"
                         }
                     } catch (e: CancellationException) {
                         throw e

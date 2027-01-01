@@ -110,7 +110,7 @@ fun AuthorAccountSection(
                 if (active == null) {
                     var email by remember { mutableStateOf("") }
                     var code by remember { mutableStateOf("") }
-                    Text("首次验证后自动注册。邮箱仅供登录与通知，公开署名使用昵称。登录不会上传商家库、消费记录或食单草稿。")
+                    Text("首次验证后自动注册。邮箱仅供登录与通知，公开署名使用昵称。登录不会上传商家库、消费记录或食单。")
                     if (restoreFailed) {
                         TextButton(onClick = { scope.launch { restore() } }, enabled = !busy) {
                             Text("重试恢复登录")

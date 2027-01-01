@@ -304,7 +304,7 @@ class FoodListEditorUiTest {
         // 从我的食单打开已发布作品 -> 进入所见即所得编辑器修订。
         compose.waitForTag("my_food_list_item_work:work-pub-1").performClick()
         compose.waitForTag("food_list_editor_screen").assertIsDisplayed()
-        compose.waitForText("已发布作品修订草稿 · 仅本机保存").assertIsDisplayed()
+        compose.waitForText("已发布食单 · 编辑中").assertIsDisplayed()
 
         // 修改简介并返回，仅落盘为本地修订草稿，绝不调用任何线上投稿/发布接口。
         compose.waitForTag("food_list_editor_intro").performClick()
@@ -387,7 +387,7 @@ class FoodListEditorUiTest {
         compose.waitForCondition("share callback triggered") { shareTriggered }
         assertThat(shareTriggered).isTrue()
 
-        // 5. 更多菜单中的草稿备份可用。
+        // 5. 更多菜单中的食单备份可用。
         compose.waitForTag("food_list_editor_more").performClick()
         compose.waitForTag("food_list_editor_menu_backup").performClick()
         compose.waitForCondition("backup callback triggered") { backupTriggered }

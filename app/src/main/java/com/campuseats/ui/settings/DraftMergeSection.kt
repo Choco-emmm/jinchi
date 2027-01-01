@@ -31,7 +31,7 @@ import com.campuseats.campus.DraftMergeSelection
 import com.campuseats.campus.DraftUpdatePreview
 import com.campuseats.campus.ShareableField
 
-/** 原食单更新与“我的草稿”合并对话框。只回传明确勾选的选择，取消不会写入任何内容。 */
+/** 原食单更新与“我的食单”合并对话框。只回传明确勾选的选择，取消不会写入任何内容。 */
 @Composable
 internal fun DraftMergeDialog(
     preview: DraftUpdatePreview,
@@ -93,7 +93,7 @@ internal fun DraftMergeDialog(
                                 Text("${diff.field.label} · 冲突：保留我的修改", color = MaterialTheme.colorScheme.error)
                                 Text("原第${preview.baselineVersion}版：${diff.originText}", style = MaterialTheme.typography.bodySmall)
                                 Text("原食单最新第${preview.latestVersion}版：${diff.latestText}", style = MaterialTheme.typography.bodySmall)
-                                Text("我的草稿：${diff.myText}", style = MaterialTheme.typography.bodySmall)
+                                Text("我的食单：${diff.myText}", style = MaterialTheme.typography.bodySmall)
                             }
                         } else {
                             val checked = diff.field in selectedFields[entry.key].orEmpty()
@@ -129,13 +129,13 @@ internal fun DraftMergeDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Checkbox(checked, null)
-                        Text("原食单移除了商家：${entry.name}（勾选才从我的草稿移除，默认保留）")
+                        Text("原食单移除了商家：${entry.name}（勾选才从我的食单移除，默认保留）")
                     }
                 }
 
                 Text("我的食单变化了什么", style = MaterialTheme.typography.titleMedium)
                 if (!preview.hasMyChanges) {
-                    Text("相对第${preview.baselineVersion}版原食单，我的草稿没有独立改动。")
+                    Text("相对第${preview.baselineVersion}版原食单，我的食单没有独立改动。")
                 }
                 if (preview.myAdded.isNotEmpty()) Text("我新增的商家：${preview.myAdded.joinToString("、")}")
                 if (preview.myRemoved.isNotEmpty()) Text("我已移除的商家：${preview.myRemoved.joinToString("、")}")
@@ -148,7 +148,7 @@ internal fun DraftMergeDialog(
                 }
 
                 Text(
-                    "合并只写入本机草稿，不会改变原食单、已发布作品或关注者的本机资料。明确投稿或修订后仍按已有发布与审核规则处理；联系方式等变化仍需审核。",
+                    "合并后可在我的食单中编辑，原作者的食单保持不变。",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -162,7 +162,7 @@ internal fun DraftMergeDialog(
                         enabled = !busy && !selection.isEmpty,
                         onClick = { onConfirm(selection) },
                         modifier = Modifier.testTag("merge_confirm"),
-                    ) { Text("合并到草稿") }
+                    ) { Text("合并到食单") }
                 }
             }
         }

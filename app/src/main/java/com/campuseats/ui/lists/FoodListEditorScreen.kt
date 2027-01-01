@@ -103,7 +103,7 @@ import kotlinx.coroutines.launch
  * 并预留 Wave 4 扩展插槽：
  * - [onAddRecommendation]：`#645` 批量勾选器入口（缺省使用内置快速添加弹窗）
  * - [coverContent] / [previewContent]：`#646` 插画封面与读者视角预览插槽
- * - [onOpenBackup]：`#648` 草稿备份入口
+ * - [onOpenBackup]：`#648` 食单备份入口
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -266,7 +266,7 @@ fun FoodListEditorScreen(
                             )
                             if (onOpenBackup != null) {
                                 DropdownMenuItem(
-                                    text = { Text("草稿备份") },
+                                    text = { Text("食单备份") },
                                     onClick = {
                                         showMoreMenu = false
                                         scope.launch {
@@ -436,7 +436,7 @@ fun FoodListEditorScreen(
                                 style = MaterialTheme.typography.titleSmall,
                             )
                             Text(
-                                text = "你可以先起好名字慢慢补充，也可以现在添加商家、单品或场所；草稿会自动保存在本机。",
+                                text = "添加商家、单品或场所，内容会自动保存。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -840,9 +840,9 @@ private fun EditorHeaderCard(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             val statusBadge = when {
-                draft.restoredFromVersion != null -> "从第 ${draft.restoredFromVersion} 版恢复 · 待核对修订草稿"
-                draft.isRevisionDraft -> "已发布作品修订草稿 · 仅本机保存"
-                draft.isDerivedCopy -> "派生食单草稿 · 私人"
+                draft.restoredFromVersion != null -> "从第 ${draft.restoredFromVersion} 版恢复 · 本机副本"
+                draft.isRevisionDraft -> "已发布食单 · 编辑中"
+                draft.isDerivedCopy -> "私人副本"
                 else -> "私人食单 · 仅本机可见"
             }
             Text(

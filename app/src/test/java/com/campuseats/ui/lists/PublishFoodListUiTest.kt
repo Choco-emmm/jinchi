@@ -291,7 +291,6 @@ class PublishFoodListUiTest {
             existingWork = baseWork,
             pendingFeedback = feedback,
             contactRestrictions = emptyList(),
-            localPendingSyncCount = 2,
         )
         assertThat(reminderReport.canSubmit).isTrue()
         assertThat(reminderReport.blockers).isEmpty()
@@ -383,6 +382,8 @@ class PublishFoodListUiTest {
 
         // 3. 公开投稿触发邮箱登录门禁；取消登录不丢草稿、不调用提交接口
         scrollToTag("publish_submit_btn")
+        compose.onNodeWithTag("publish_save_draft_btn").assertDoesNotExist()
+        compose.onNodeWithText("存草稿").assertDoesNotExist()
         compose.onNodeWithTag("publish_submit_btn").assertIsEnabled().performClick()
         compose.waitForTag("publish_login_dialog").assertIsDisplayed()
         compose.onNodeWithTag("publish_login_cancel").performClick()
@@ -445,7 +446,7 @@ class PublishFoodListUiTest {
                 onUpdateDraft = {}, onPrivateShare = {}, onBackupExport = {}, onResumeEdit = {})
         }
         scrollToTag("publish_submit_btn")
-        compose.onNodeWithText(if (restoring) "确认发布恢复稿" else "重新发布").performClick()
+        compose.onNodeWithText(if (restoring) "确认发布恢复版本" else "重新发布").performClick()
         compose.waitForText("已发布 · 第 3 版").assertIsDisplayed()
         val request = state.submissions.single()
         assertThat(request.keys).doesNotContain("requireReview")

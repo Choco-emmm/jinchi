@@ -443,13 +443,7 @@ private fun CampusEatsContent(
             if (openPurchaseAdvice) purchaseHost.open()
         }
 
-        val ruleSyncFeedback = rememberRuleSyncFeedback(
-            service = container.campusRuleSyncService,
-            snackbarHostState = snackbarHostState,
-            scope = scope,
-            showMessage = ::showMessage,
-            onOpenCreatorCenter = { navController.navigate(AppRoutes.campusLists(creator = true)) },
-        )
+        val ruleSyncFeedback = rememberRuleSyncFeedback(container.linkedListSync, scope, ::showMessage)
 
         val watchSourceBinding = rememberWatchSourceBindingCoordinator(
             repository = container.watchSourceRepository,

@@ -231,7 +231,7 @@ class PublishedRevisionSubmitUiTest {
             runBlocking { service.live.contentVersion == 4 && store.list().singleOrNull()?.baseVersion == 4 }
         }
         compose.waitForIdle()
-        compose.waitForTag("revision_banner").performScrollTo().assertTextContains("其余 1 项改动保留在草稿中", substring = true)
+        compose.waitForTag("revision_banner").performScrollTo().assertTextContains("其余 1 项改动保留在本机", substring = true)
         assertThat(service.live.contentVersion).isEqualTo(4)
         assertThat(service.live.content.merchants[0].ruleNote).isEqualTo("新规则")
         assertThat(service.live.content.merchants[1].ruleNote).isEqualTo("旧规则")
@@ -244,7 +244,7 @@ class PublishedRevisionSubmitUiTest {
             runBlocking { service.live.contentVersion == 5 && store.list().isEmpty() }
         }
         compose.waitForIdle()
-        compose.waitForTag("revision_banner").performScrollTo().assertTextContains("草稿已清理", substring = true)
+        compose.waitForTag("revision_banner").performScrollTo().assertTextContains("已发布更新", substring = true)
         assertThat(service.live.contentVersion).isEqualTo(5)
         assertThat(service.live.content.merchants[1].ruleNote).isEqualTo("新规则")
         assertThat(runBlocking { store.list() }).isEmpty()
@@ -411,7 +411,7 @@ class PublishedRevisionSubmitUiTest {
         assertThat(service.live.contentVersion).isEqualTo(3)
         scroll("revision_submit")
         compose.onNodeWithTag("revision_submit").performClick()
-        compose.waitForTag("revision_banner").assertTextContains("草稿已清理", substring = true)
+        compose.waitForTag("revision_banner").assertTextContains("已发布更新", substring = true)
         compose.waitForTag("revision_empty").performScrollTo().assertIsDisplayed()
         assertThat(service.live.contentVersion).isEqualTo(4)
         assertThat(service.live.content.merchants.first().ruleNote).isEqualTo("新规则")
@@ -445,7 +445,7 @@ class PublishedRevisionSubmitUiTest {
         }
         compose.waitForTag("revision_stale_card").assertIsDisplayed()
         compose.onNodeWithTag("revision_submit").assertDoesNotExist()
-        compose.onNodeWithTag("revision_abandon_stale").performScrollTo().assertTextContains("放弃旧草稿，从第 3 版重新编辑").performClick()
+        compose.onNodeWithTag("revision_abandon_stale").performScrollTo().assertTextContains("放弃本机修改，从第 3 版重新编辑").performClick()
         compose.waitForTag("revision_abandon_cancel").performClick()
         compose.waitForIdle()
         assertThat(abandoned).isEqualTo(0)

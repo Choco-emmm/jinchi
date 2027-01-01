@@ -1,28 +1,10 @@
 package com.campuseats.ui.merchant
 
 import android.content.Context
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
-import com.campuseats.campus.AuthorWork
 import com.campuseats.campus.CampusListService
-import com.campuseats.campus.FeedbackItem
-import com.campuseats.campus.adoptFeedback
-import com.campuseats.campus.forReview
 import com.campuseats.core.AppContainer
-import com.campuseats.storage.MerchantContact
 import com.campuseats.storage.MerchantDraft
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferencesRepository
@@ -31,9 +13,6 @@ import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeExternalLaunchPort
 import com.campuseats.testutil.FakeSecretStore
 import com.campuseats.testutil.TestFixtures
-import com.campuseats.testutil.waitForNode
-import com.campuseats.ui.settings.PendingRuleSyncSection
-import com.campuseats.ui.theme.CampusEatsTheme
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -104,150 +83,57 @@ class MerchantChangeSyncPromptUiTest {
         }
     }
 
-    private suspend fun link(key: String): AuthorWork {
-        val merchants = app.backupService.rulePackCatalog()
-            .selectedMerchants(setOf(id), emptyMap(), emptyMap(), emptyMap())
-        val draft = CampusListDraft(
-            id = "draft-$key", name = "午餐$key", author = "作者甲", note = "说明",
-            school = "测试大学", campus = "东校区", owner = owner, merchants = merchants,
-        )
-        val work = AuthorWork(key, "published", "", 1, draft.forReview("作者甲"), listOf("entry"))
-        app.campusRuleSyncService.recordSubmittedWork(owner, draft, work)
-        return work
-    }
-
-    private suspend fun save(name: String, notes: String? = null): Int {
-        val before = app.captureMerchantForSync(id)
-        app.merchantRepository.updateMerchant(initial.copy(id = id, name = name, notes = notes))
-        return app.affectedFoodListCount(before)
-    }
-
-    private fun showManagement(count: Int = 0, host: SnackbarHostState = SnackbarHostState()) {
-        val manage = mutableStateOf(count == 0)
-        compose.setContent {
-            CampusEatsTheme {
-                if (manage.value) {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        PendingRuleSyncSection(app.authorAccount, app.campusRuleSyncService, 0, {}, {}, {})
-                    }
-                } else {
-                    SwipeDismissSnackbarHost(host)
-                    LaunchedEffect(host) {
-                        host.showMerchantSyncPrompt(count) { error("关闭不应触发同步") }
-                        manage.value = true
-                    }
-                }
-            }
-        }
-    }
-
-    private fun click(tag: String) {
-        compose.waitForNode(hasTestTag(tag))
-        compose.onNodeWithTag(tag).performScrollTo().performClick()
+    private suspend fun create(key: String, listOwner: String? = null, local: String = id): CampusListDraft {
+        val merchant = app.backupService.rulePackCatalog().choices.single { it.id == id }.merchant
+        return CampusListDraft(
+            id = java.util.UUID.randomUUID().toString(), name = key, author = "作者甲", note = "我的说明",
+            school = "测试大学", campus = "东校区", owner = listOwner,
+            merchants = mapOf(local to merchant.copy(publicIntro = "保留介绍", section = "第一章")),
+        ).also { app.campusListDraftStore.save(it) }
     }
 
     @Test
-    fun onlyNewShareableChangesWhileSignedInPrompt() = runBlocking {
-        link("a")
-        assertThat(save(initial.name, "私人备注")).isEqualTo(0)
-        assertThat(save("新食堂")).isEqualTo(1)
-        assertThat(save("新食堂", "仍有旧差异")).isEqualTo(0)
-        assertThat(save(initial.name)).isEqualTo(0)
+    fun updatesAllLocalLinksButNotNamesakesOrOtherAccounts(): Unit = runBlocking {
+        create("本人", owner)
+        create("本机")
+        val other = create("他人", "author-2")
+        val unlinked = create("同名", local = "different")
+        app.merchantRepository.updateMerchant(initial.copy(id = id, name = "新食堂", notes = "私人备注"))
+        assertThat(app.linkedListSync.syncLocal()).isEqualTo(2)
+        assertThat(app.linkedListSync.syncLocal()).isEqualTo(0)
+        val lists = app.campusListDraftStore.list()
+        assertThat(lists).containsAtLeast(other, unlinked)
+        lists.filter { it.name in setOf("本人", "本机") }.forEach {
+            val shop = it.merchants.getValue(id)
+            assertThat(shop.name).isEqualTo("新食堂")
+            assertThat(shop.publicIntro).isEqualTo("保留介绍")
+            assertThat(shop.section).isEqualTo("第一章")
+            assertThat(shop.toString()).doesNotContain("私人备注")
+        }
+    }
+
+    @Test
+    fun customNoteSurvivesWhileNameAndRulesStillFollowMerchant(): Unit = runBlocking {
+        val list = create("自定义")
+        val entries = list.merchants.mapValues { it.value.copy(ruleNote = "周三截单") }
+        val overrides = com.campuseats.campus.localOverrides(app.backupService.rulePackCatalog(), entries)
+        app.campusListDraftStore.save(list.copy(merchants = entries, localOverrides = overrides))
+        app.merchantRepository.updateMerchant(initial.copy(id = id, name = "改名后"))
+        app.linkedListSync.onMerchantSaved()
+        val saved = app.campusListDraftStore.list().single().merchants.getValue(id)
+        assertThat(saved.name).isEqualTo("改名后")
+        assertThat(saved.ruleNote).isEqualTo("周三截单")
+    }
+
+    @Test
+    fun guestSyncNeedsNoAccountAndDoesNotRecreateDeletedLists(): Unit = runBlocking {
         app.authorAccount.logout()
-        assertThat(save("另一家")).isEqualTo(0)
-    }
-
-    @Test
-    fun dismissedPromptLeavesBothWorksAvailable() = runBlocking {
-        link("a")
-        link("b")
-        val host = SnackbarHostState()
-        showManagement(save("新食堂"), host)
-        compose.waitForNode(hasText("商家资料已保存，涉及 2 份食单"))
-        compose.waitForNode(hasText("同步修改"))
-        compose.runOnIdle {
-            val data = checkNotNull(host.currentSnackbarData)
-            assertThat(data.visuals.withDismissAction).isTrue()
-            data.dismiss()
-        }
-        compose.waitForNode(hasTestTag("sync_work_card_a"))
-        compose.waitForNode(hasTestTag("sync_work_card_b"))
-        assertThat(app.campusListDraftStore.list()).isEmpty()
-    }
-
-    @Test
-    fun syncActionOpensReviewWithoutWritingDrafts() = runBlocking {
-        link("a")
-        val count = save("新食堂")
-        val host = SnackbarHostState()
-        val opened = mutableStateOf(false)
-        compose.setContent {
-            CampusEatsTheme {
-                SwipeDismissSnackbarHost(host)
-                LaunchedEffect(host) { host.showMerchantSyncPrompt(count) { opened.value = true } }
-            }
-        }
-        compose.waitForNode(hasText("同步修改"))
-        compose.onNode(hasText("同步修改")).performClick()
-        compose.runOnIdle { assertThat(opened.value).isTrue() }
-        assertThat(app.campusListDraftStore.list()).isEmpty()
-    }
-
-    @Test
-    fun selectingOneWorkPreservesFeedbackAndOtherDraft(): Unit = runBlocking {
-        val a = link("a").correction(owner).adoptFeedback(FeedbackItem("f", "a", "entry", message = "提前截单"))
-        val b = link("b").correction(owner)
-        app.campusListDraftStore.save(a)
-        app.campusListDraftStore.save(b)
-        assertThat(app.campusRuleSyncService.pendingDiffs(owner)).isEmpty()
-        assertThat(save("新食堂")).isEqualTo(2)
-        showManagement()
-        compose.waitForNode(hasText("本机商家待更新 · 2 份食单 · 2 项", substring = true))
-        click("sync_work_toggle_a")
-        click("sync_stage_drafts")
-        compose.waitForNode(hasText("本机商家待更新 · 1 份食单 · 1 项", substring = true))
-        val drafts = app.campusListDraftStore.list()
-        val expected = a.copy(merchants = a.merchants.mapValues { it.value.copy(name = "新食堂") })
-        assertThat(drafts).containsExactly(expected, b)
-    }
-
-    @Test
-    fun bulkSelectionDoesNotAuthorizeLocalContacts() = runBlocking {
-        link("a")
-        save("新食堂")
-        app.merchantContactRepository.save(MerchantContact(merchantId = id, wechatId = "private_contact"))
-        showManagement()
-        compose.waitForNode(hasTestTag("sync_diff_a_entry_CONTACTS"))
-        click("sync_work_toggle_a")
-        click("sync_stage_drafts")
-        compose.waitForNode(hasText("本机商家待更新 · 1 份食单 · 1 项", substring = true))
-        val merchant = app.campusListDraftStore.list().single().merchants.values.single()
-        assertThat(merchant.name).isEqualTo("新食堂")
-        assertThat(merchant.contacts).isEmpty()
-    }
-
-    @Test
-    fun cancelKeepsDraftAndPendingChange() = runBlocking {
-        val draft = link("a").correction(owner)
-        app.campusListDraftStore.save(draft)
-        save("新食堂")
-        showManagement()
-        click("sync_diff_a_entry_BASIC_INFO")
-        click("sync_cancel_selection")
-        compose.onNodeWithTag("sync_stage_drafts").assertIsNotEnabled()
-        assertThat(app.campusListDraftStore.list()).containsExactly(draft)
-        assertThat(app.campusRuleSyncService.pendingDiffs(owner)).hasSize(1)
-    }
-
-    @Test
-    fun conflictingDraftRequiresManualReview(): Unit = runBlocking {
-        val draft = link("a").correction(owner)
-        val edited = draft.copy(merchants = draft.merchants.mapValues { it.value.copy(name = "草稿名") })
-        app.campusListDraftStore.save(edited)
-        save("新食堂")
-        showManagement()
-        compose.waitForNode(hasText("草稿已有修改：草稿名", substring = true))
-        compose.onNodeWithTag("sync_diff_a_entry_BASIC_INFO").assertIsNotEnabled()
-        assertThat(app.campusListDraftStore.list()).containsExactly(edited)
+        create("本机")
+        val deleted = create("已删除")
+        app.campusListDraftStore.delete(deleted.id)
+        app.merchantRepository.updateMerchant(initial.copy(id = id, name = "食堂二楼"))
+        app.linkedListSync.onMerchantSaved()
+        val list = app.campusListDraftStore.list().single()
+        assertThat(list.merchants.getValue(id).name).isEqualTo("食堂二楼")
     }
 }

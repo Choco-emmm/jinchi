@@ -412,10 +412,12 @@ fun RulePackExportScreen(
                             onClick = {
                                 val merchants = catalog.selectedMerchants(selected, points, edits, contacts, extraContacts)
                                 val existing = draft
+                                val overrides = com.campuseats.campus.localOverrides(catalog, merchants)
                                 onSaveDraft(
                                     if (existing != null) {
                                         existing.copy(
                                             name = name, author = author, note = note, merchants = merchants,
+                                            localOverrides = overrides,
                                             school = existing.school, campus = existing.campus,
                                             themes = themes, cover = cover,
                                             recommendations = normalizeListRecommendations(recommendations),
@@ -423,6 +425,7 @@ fun RulePackExportScreen(
                                     } else {
                                         CampusListDraft(
                                             UUID.randomUUID().toString(), name, author, note, merchants,
+                                            localOverrides = overrides,
                                             themes = themes, cover = cover,
                                             recommendations = normalizeListRecommendations(recommendations),
                                         )
@@ -431,7 +434,7 @@ fun RulePackExportScreen(
                             },
                             enabled = !busy && (draft != null || selected.isNotEmpty() || recommendations.isNotEmpty() || name.isNotBlank()),
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text("保存草稿") }
+                        ) { Text("保存食单") }
                     }
                     TextButton(onClick = back, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("取消") }
                 }

@@ -166,13 +166,10 @@ internal fun CampusListsHost(
         catalogWorks.count { work -> importedVersions[work.id]?.let { it < work.contentVersion } == true }
     }
     var pendingNoticeCount by remember { mutableIntStateOf(0) }
-    var pendingSyncWorks by remember { mutableIntStateOf(0) }
-    var pendingSyncStaged by remember { mutableIntStateOf(0) }
     // 二级页返回目标：从「我的食单」/「已导入与更新」进入对应页面时记录来路。
     var importedReturn by remember { mutableStateOf<Section?>(null) }
     var discoverReturn by remember { mutableStateOf<Section?>(null) }
     var showAccountDialog by remember { mutableStateOf(false) }
-    var showSyncDialog by remember { mutableStateOf(false) }
     val editorMenuItems by container.menuItemRepository.observeAllMenuItems().collectAsState(initial = emptyList())
     val editorPlaces by container.placeRepository.observePlaces().collectAsState(initial = emptyList())
 
@@ -189,9 +186,9 @@ internal fun CampusListsHost(
                 result
             }.onSuccess { result ->
                 showDraftBackupDialog = false
-                onMessage("已导出创作者草稿备份（共 ${result.draftCount} 份）")
+                onMessage("已导出创作者食单备份（共 ${result.draftCount} 份）")
             }.onFailure { error ->
-                onMessage(error.message ?: "导出草稿备份失败，请重试")
+                onMessage(error.message ?: "导出食单备份失败，请重试")
             }
             busy = false
         }
@@ -216,7 +213,7 @@ internal fun CampusListsHost(
                 showDraftBackupDialog = false
                 onMessage(CreatorDraftBackup.formatRestoreSummary(summary))
             }.onFailure { error ->
-                onMessage(error.message ?: "恢复草稿备份失败，请检查文件格式")
+                onMessage(error.message ?: "恢复食单备份失败，请检查文件格式")
             }
             busy = false
         }
@@ -330,7 +327,7 @@ internal fun CampusListsHost(
         edit(existingRevision ?: work.correction(owner))
     }
 
-    /** 用户已确认放弃基线过期的旧修订草稿：覆盖为线上最新版的干净草稿并直接进入编辑页。 */
+    /** 用户已确认放弃基线过期的旧本机修改：覆盖为线上最新版的干净草稿并直接进入编辑页。 */
     fun abandonStaleRevision(owner: String, work: AuthorWork, stale: CampusListDraft) {
         if (busy) return
         busy = true
@@ -349,8 +346,8 @@ internal fun CampusListsHost(
                 editing = fresh
                 catalog = fresh.resume(loaded)
                 editorSessionVersion++
-                onMessage("已放弃旧草稿，正在编辑线上第 ${work.contentVersion} 版")
-            }.onFailure { onMessage("无法保存草稿，请检查存储空间后重试") }
+                onMessage("已放弃旧版内容，正在编辑线上第 ${work.contentVersion} 版")
+            }.onFailure { onMessage("无法保存食单，请检查存储空间后重试") }
             busy = false
         }
     }
@@ -406,14 +403,6 @@ internal fun CampusListsHost(
                 .onSuccess { myPendingCount = it }
             runCatchingUnlessCancelled { container.pendingShareCodes.entries().size }
                 .onSuccess { pendingShareCodeCount = it }
-            val currentOwner = author?.id
-            if (currentOwner != null) {
-                runCatchingUnlessCancelled { container.campusRuleSyncService.pendingDiffs(currentOwner).size }
-                    .onSuccess { pendingSyncWorks = it }
-            } else {
-                pendingSyncWorks = 0
-                pendingSyncStaged = 0
-            }
         }
     }
 
@@ -435,7 +424,7 @@ internal fun CampusListsHost(
         val current = drafts.firstOrNull { it.id == preview.draftId }
         if (current == null) {
             mergePreview = null
-            onMessage("草稿已不存在，请重新打开")
+            onMessage("食单已不存在，请重新打开")
             return
         }
         busy = true
@@ -452,13 +441,13 @@ internal fun CampusListsHost(
                 draftRefresh++
                 syncRefresh++
                 onMessage(when {
-                    result.alreadyApplied -> "原食单这一版已处理过，草稿未重复改动"
-                    skipped -> "已跳过原食单第${preview.latestVersion}版更新，草稿内容未改变"
+                    result.alreadyApplied -> "原食单这一版已处理过，食单未重复改动"
+                    skipped -> "已跳过原食单第${preview.latestVersion}版更新，食单内容未改变"
                     result.added.isEmpty() && result.updated.isEmpty() && result.removed.isEmpty() ->
                         "未合并条目，已记录查看原食单第${preview.latestVersion}版" +
                             if (result.preservedConflicts.isNotEmpty()) "；冲突字段保留你的修改" else ""
                     else -> buildString {
-                        append("已合并到本机草稿：")
+                        append("已合并到本机食单：")
                         val parts = buildList {
                             if (result.added.isNotEmpty()) add("新增 ${result.added.joinToString("、")}")
                             if (result.updated.isNotEmpty()) add("更新 ${result.updated.joinToString("、")}")
@@ -469,7 +458,7 @@ internal fun CampusListsHost(
                         append("。未发布，可在编辑页随时直接发布生效")
                     }
                 })
-            }.onFailure { onMessage("无法保存合并后的草稿，请重试") }
+            }.onFailure { onMessage("无法保存合并后的食单，请重试") }
             busy = false
         }
     }
@@ -499,7 +488,7 @@ internal fun CampusListsHost(
                             draftRefresh++
                             syncRefresh++
                         }
-                        .onFailure { onMessage("无法保存草稿，请检查存储空间后重试") }
+                        .onFailure { onMessage("无法保存食单，请检查存储空间后重试") }
                     busy = false
                 }
             },
@@ -559,7 +548,7 @@ internal fun CampusListsHost(
                             myPublishedWorks = (myPublishedWorks.filterNot { it.id == outcome.updatedWork.id } + outcome.updatedWork)
                             myWorksOwner = revisionOwner
                             publishingWork = outcome.updatedWork
-                            // 发布完返回编辑器时也必须使用新版本，避免下一次编辑又写回旧草稿。
+                            // 发布完返回编辑器时也必须使用新版本，避免下一次编辑又写回旧版内容。
                             val next = outcome.rebase.remainingDraft ?: outcome.updatedWork.correction(revisionOwner)
                             publishingDraft = next
                             if (editing?.id == activePublishingDraft.id) {
@@ -620,7 +609,7 @@ internal fun CampusListsHost(
                         editorSessionVersion++
                         publishingDraft = next
                         draftRefresh++
-                        onMessage("已保留旧稿备份，请核对新版草稿后发布")
+                        onMessage("已保留旧稿备份，请核对新版内容后发布")
                     }
                 } else null,
                 onAbandonStaleDraft = {
@@ -629,17 +618,7 @@ internal fun CampusListsHost(
             )
             return
         }
-        var pendingSyncCount by remember(activePublishingDraft.id) { mutableIntStateOf(0) }
-        LaunchedEffect(activePublishingDraft.workId, author?.id) {
-            val owner = author?.id ?: return@LaunchedEffect
-            val workId = activePublishingDraft.workId ?: return@LaunchedEffect
-            runCatchingUnlessCancelled {
-                container.campusRuleSyncService.pendingDiffs(owner)
-                    .firstOrNull { it.work.id == workId }?.fieldCount ?: 0
-            }.onSuccess { pendingSyncCount = it }
-        }
         PublishFoodListScreen(
-            localPendingSyncCount = pendingSyncCount,
             initialDraft = activePublishingDraft,
             account = container.authorAccount,
             initialWork = publishingWork
@@ -1064,10 +1043,12 @@ internal fun CampusListsHost(
                 }
                 Section.CREATOR -> {
                     var login by remember { mutableStateOf(false) }
-                    LaunchedEffect(store, draftRefresh) {
+                    LaunchedEffect(store, draftRefresh, author?.id) {
+                        runCatchingUnlessCancelled { container.linkedListSync.syncLocal() }
+                            .onFailure { onMessage("本机食单同步失败，稍后重试") }
                         runCatchingUnlessCancelled { store.list() }
                             .onSuccess { drafts = it }
-                            .onFailure { onMessage("无法读取本机草稿，请重试") }
+                            .onFailure { onMessage("无法读取本机食单，请重试") }
                     }
                     val mine = drafts.filter { it.owner == null || it.owner == author?.id }
                     val activeWorks = if (author != null && myWorksOwner == author?.id) {
@@ -1083,7 +1064,11 @@ internal fun CampusListsHost(
                                 myWorksOwner = owner
                                 runCatchingUnlessCancelled {
                                     container.campusRuleSyncService.syncWorks(owner, loaded)
-                                }
+                                    if (container.linkedListSync.syncPublished(owner) > 0) {
+                                        myPublishedWorks = authorAccount.works(owner)
+                                        draftRefresh++
+                                    }
+                                }.onFailure { onMessage("部分商家改动尚未同步，将在下次打开时重试") }
                                 syncRefresh++
                             }
                     }
@@ -1138,7 +1123,6 @@ internal fun CampusListsHost(
                         if (pendingUpdateCount > 0) add("有 $pendingUpdateCount 份食单可更新")
                         if (myPendingCount + pendingShareCodeCount > 0) add("待处理分享 ${myPendingCount + pendingShareCodeCount} 项")
                         if (pendingNoticeCount > 0) add("有 $pendingNoticeCount 条停用提醒")
-                        if (pendingSyncWorks > 0) add("有 $pendingSyncWorks 份食单可同步商家改动")
                     }
                     val todoText = todoParts.joinToString(" · ").takeIf { it.isNotEmpty() }
                     val openTodo: () -> Unit = {
@@ -1147,7 +1131,6 @@ internal fun CampusListsHost(
                                 importedReturn = Section.CREATOR
                                 section = Section.IMPORTED
                             }
-                            pendingSyncWorks > 0 -> showSyncDialog = true
                         }
                     }
 
@@ -1228,9 +1211,9 @@ internal fun CampusListsHost(
                                         drafts = refreshed
                                         draftRefresh++
                                         syncRefresh++
-                                        onMessage("已删除草稿「${draft.name.trim().ifEmpty { "未命名食单" }}」")
+                                        onMessage("已删除食单「${draft.name.trim().ifEmpty { "未命名食单" }}」")
                                     }.onFailure {
-                                        onMessage("删除草稿失败，请重试")
+                                        onMessage("删除食单失败，请重试")
                                     }
                                     busy = false
                                 }
@@ -1265,7 +1248,7 @@ internal fun CampusListsHost(
                                         syncRefresh++
                                         onMessage("已创建私人食单「${draft.displayTitle()}」")
                                     }.onFailure {
-                                        onMessage("无法保存草稿，请检查存储空间后重试")
+                                        onMessage("无法保存食单，请检查存储空间后重试")
                                     }
                                     busy = false
                                 }
@@ -1295,10 +1278,8 @@ internal fun CampusListsHost(
                         onOpenPending = { importedReturn = Section.CREATOR; section = Section.IMPORTED },
                         onOpenUpdates = { importedReturn = Section.CREATOR; section = Section.IMPORTED },
                         onOpenBackup = onOpenBackup,
-                        onOpenDraftBackup = { showDraftBackupDialog = true },
                         onOpenShares = { importedReturn = Section.CREATOR; section = Section.IMPORTED },
                         onOpenAccount = { showAccountDialog = true },
-                        onOpenSync = if (author != null) ({ showSyncDialog = true }) else null,
                         todoBannerText = todoText,
                         onOpenTodo = openTodo,
                         modifier = Modifier.weight(1f),
@@ -1318,27 +1299,7 @@ internal fun CampusListsHost(
                             },
                         )
                     }
-                    if (showSyncDialog && author != null) {
-                        AlertDialog(
-                            onDismissRequest = { showSyncDialog = false },
-                            title = { Text("同步本机商家改动") },
-                            text = {
-                                Column(Modifier.verticalScroll(rememberScrollState())) {
-                                    PendingRuleSyncSection(
-                                        account = container.authorAccount,
-                                        syncService = container.campusRuleSyncService,
-                                        refreshSignal = syncRefresh,
-                                        onDraftsChanged = { draftRefresh++ },
-                                        onWorksChanged = { publicationRefresh++ },
-                                        onMessage = onMessage,
-                                    )
-                                }
-                            },
-                            confirmButton = {
-                                TextButton(onClick = { showSyncDialog = false }) { Text("关闭") }
-                            },
-                        )
-                    }
+
                 }
             }
         }

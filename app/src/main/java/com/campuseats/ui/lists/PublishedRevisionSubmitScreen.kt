@@ -104,8 +104,8 @@ private fun contactText(contacts: List<RulePackContact>): String =
         .joinToString("、")
 
 /**
- * 修改已发布食单后的「部分提交」页：区分线上版本与本机草稿，逐项勾选后提交。
- * 提交失败、冲突或被退回时始终保留本机草稿。
+ * 修改已发布食单后的「部分提交」页：区分线上版本与本机食单，逐项勾选后提交。
+ * 提交失败、冲突或被退回时始终保留本机食单。
  */
 @Composable
 fun PublishedRevisionSubmitScreen(
@@ -115,7 +115,7 @@ fun PublishedRevisionSubmitScreen(
     onBack: () -> Unit,
     onResumeEdit: () -> Unit,
     onViewStatus: () -> Unit,
-    /** 基线过期时，用户确认放弃旧草稿后以线上最新版重新编辑。为空时不提供该入口。 */
+    /** 基线过期时，用户确认放弃本机修改后以线上最新版重新编辑。为空时不提供该入口。 */
     onAbandonStaleDraft: (() -> Unit)? = null,
     onRecover: (suspend (PartialSubmissionSelection) -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -197,18 +197,18 @@ fun PublishedRevisionSubmitScreen(
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
                 Column(Modifier.padding(12.dp).testTag("revision_local_card"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (staleBaseline && !recovering) {
-                        Text("本机草稿 · 基于第 ${draft.baseVersion} 版的旧草稿", style = MaterialTheme.typography.titleSmall)
+                        Text("本机修改基于第 ${draft.baseVersion} 版", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "线上已更新到第 ${baseWork.contentVersion} 版，旧基线草稿不能直接发布，也没有自动合并。",
+                            "线上已更新到第 ${baseWork.contentVersion} 版，请先核对并合并修改。",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     } else if (recovering) {
                         Text("已选 ${selectedCount(diff, selection)} 项 · 共 ${diff.totalChangeCount} 项差异")
                     } else {
-                        Text(if (diff.isEmpty) "本机草稿与线上版本一致" else "本机草稿改动 · 尚未发布", style = MaterialTheme.typography.titleSmall)
+                        Text(if (diff.isEmpty) "本机与线上版本一致" else "尚未发布的修改", style = MaterialTheme.typography.titleSmall)
                         Text(
                             "共 ${diff.totalChangeCount} 项改动（新增 ${diff.addedCount}、修改 ${diff.modifiedCount}、移除 ${diff.removedCount}）。" +
-                                "已勾选 ${selectedCount(diff, selection)} 项；未勾选的改动会继续保留在草稿里。",
+                                "已勾选 ${selectedCount(diff, selection)} 项；其余改动保留在本机。",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Text("涉及商家 ${plan.merchantCount} 家 · 校区：$campusText", style = MaterialTheme.typography.bodySmall)
@@ -222,7 +222,7 @@ fun PublishedRevisionSubmitScreen(
                     Column(Modifier.padding(12.dp).testTag("revision_stale_card"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("线上版本已变化", style = MaterialTheme.typography.titleSmall)
                         if (canRecover && !diff.isEmpty) {
-                            Text("选出要带到新版的修改，旧稿会另存为本机备份。")
+                            Text("选出要带到新版的修改，原内容会另存为本机备份。")
                             Button(
                                 onClick = { recovering = true; banner = null },
                                 modifier = Modifier.fillMaxWidth().testTag("revision_recover"),
@@ -234,21 +234,21 @@ fun PublishedRevisionSubmitScreen(
                             TextButton(
                                 onClick = { showAbandonConfirm = true },
                                 modifier = Modifier.fillMaxWidth().testTag("revision_abandon_stale"),
-                            ) { Text("放弃旧草稿，从第 ${baseWork.contentVersion} 版重新编辑") }
+                            ) { Text("放弃本机修改，从第 ${baseWork.contentVersion} 版重新编辑") }
                         }
                     }
                 }
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                    OutlinedButton(onClick = onResumeEdit, modifier = Modifier.testTag("revision_resume_edit")) { Text("继续编辑草稿") }
+                    OutlinedButton(onClick = onResumeEdit, modifier = Modifier.testTag("revision_resume_edit")) { Text("继续编辑") }
                     OutlinedButton(onClick = onViewStatus, modifier = Modifier.testTag("revision_view_status")) { Text("查看发布状态") }
                 }
             }
         } else {
             if (recovering) {
                 item {
-                    Text("勾选要沿用的旧稿内容。未选项保留线上第 ${baseWork.contentVersion} 版，勾选移除会从新草稿中删去该项。")
+                    Text("勾选要沿用的本机内容。未选项保留线上第 ${baseWork.contentVersion} 版，勾选移除会从新版中删去该项。")
                 }
             }
             banner?.let { text ->
@@ -261,7 +261,7 @@ fun PublishedRevisionSubmitScreen(
                 }
             }
             if (diff.isEmpty) {
-                item { Text("草稿与线上版本一致，没有可提交的改动。", modifier = Modifier.testTag("revision_empty")) }
+                item { Text("与线上版本一致。", modifier = Modifier.testTag("revision_empty")) }
             }
             changeSection("新增", "added", diff.added, selection.addedKeys, draft, baseWork,
                 onToggle = { update(selection.copy(addedKeys = toggle(selection.addedKeys, it))) })
@@ -309,7 +309,7 @@ fun PublishedRevisionSubmitScreen(
                                     bannerIsError = true
                                     banner = when (failure) {
                                         is IllegalArgumentException -> "无法合并，请检查选择，至少保留一条推荐"
-                                        is IllegalStateException -> "草稿已变化或新版已有草稿，请返回我的食单核对"
+                                        is IllegalStateException -> "食单已变化，请返回「我的食单」核对"
                                         else -> "保存失败，请检查存储空间后重试"
                                     }
                                 } finally {
@@ -317,7 +317,7 @@ fun PublishedRevisionSubmitScreen(
                                 }
                             }
                         },
-                    ) { Text("保存为新版草稿") }
+                    ) { Text("保存合并结果") }
                     TextButton(enabled = !busy, onClick = { recovering = false; banner = null }) { Text("取消核对") }
                 }
             } else {
@@ -369,14 +369,14 @@ fun PublishedRevisionSubmitScreen(
                                     is PartialSubmitOutcome.Published -> {
                                         bannerIsError = false
                                         banner = if (outcome.rebase.draftCleared) {
-                                            "已发布更新，草稿已清理。"
+                                            "已发布更新。"
                                         } else {
-                                            "已发布更新；其余 ${outcome.rebase.remainingDiff.totalChangeCount} 项改动保留在草稿中。"
+                                            "已发布更新；其余 ${outcome.rebase.remainingDiff.totalChangeCount} 项改动保留在本机。"
                                         }
                                     }
                                     is PartialSubmitOutcome.PendingReview -> {
                                         bannerIsError = true
-                                        banner = "暂未确认发布结果，本机草稿已保留。"
+                                        banner = "暂未确认发布结果，本机修改已保留。"
                                     }
                                     is PartialSubmitOutcome.Conflict -> {
                                         bannerIsError = true
@@ -393,7 +393,7 @@ fun PublishedRevisionSubmitScreen(
                         modifier = Modifier.fillMaxWidth().testTag("revision_submit"),
                     ) { Text(if (busy) "发布中…" else plan.actionLabel) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                        OutlinedButton(onClick = onResumeEdit, modifier = Modifier.testTag("revision_resume_edit")) { Text("继续编辑草稿") }
+                        OutlinedButton(onClick = onResumeEdit, modifier = Modifier.testTag("revision_resume_edit")) { Text("继续编辑") }
                         OutlinedButton(onClick = onViewStatus, modifier = Modifier.testTag("revision_view_status")) { Text("查看发布状态") }
                     }
                 }
@@ -403,10 +403,10 @@ fun PublishedRevisionSubmitScreen(
     if (showAbandonConfirm && onAbandonStaleDraft != null) {
         AlertDialog(
             onDismissRequest = { showAbandonConfirm = false },
-            title = { Text("放弃旧草稿？") },
+            title = { Text("放弃本机修改？") },
             text = {
                 Text(
-                    "旧草稿基于第 ${draft.baseVersion} 版，里面的未发布改动会被丢弃，无法恢复。" +
+                    "本机修改基于第 ${draft.baseVersion} 版，里面的未发布改动会被丢弃，无法恢复。" +
                         "确认后编辑页会换成线上第 ${baseWork.contentVersion} 版重新开始。",
                 )
             },

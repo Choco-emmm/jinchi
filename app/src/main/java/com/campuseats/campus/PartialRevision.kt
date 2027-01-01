@@ -44,7 +44,7 @@ data class PartialMetadataChange(
 )
 
 /**
- * 同一份公开基线 [AuthorWork] 与本机修订草稿 [CampusListDraft] 之间的确定性差异。
+ * 同一份公开基线 [AuthorWork] 与本机本机修改 [CampusListDraft] 之间的确定性差异。
  * 按新增 / 修改 / 移除拆分为商家与单品推荐条目，并附带可选元数据变更。
  */
 data class PartialRevisionDiff(
@@ -163,7 +163,7 @@ internal fun AuthorWork.recoverRevision(
 }
 
 /**
- * 同一作者、同一作品、同一基线版本共用唯一一份修订草稿；
+ * 同一作者、同一作品、同一基线版本共用唯一一份本机修改；
  * 绝不跨作者、跨作品或跨版本混用。
  */
 fun findRevisionDraft(
@@ -176,7 +176,7 @@ fun findRevisionDraft(
 }
 
 /**
- * 基线已过期的本机修订草稿无法直接提交时，由用户明确确认「放弃旧草稿」后调用：
+ * 基线已过期的本机本机修改无法直接提交时，由用户明确确认「放弃旧草稿」后调用：
  * 沿用原草稿 id 与创建时间，内容、条目与基线版本整体回到线上最新版，旧草稿里的未发布改动不再保留。
  */
 fun AuthorWork.rebuiltRevisionDraftAfterDiscard(
@@ -193,7 +193,7 @@ fun AuthorWork.rebuiltRevisionDraftAfterDiscard(
 }
 
 /**
- * 普通修订入口与批量规则同步共用此入口打开或复用修订草稿。
+ * 普通修订入口与批量规则同步共用此入口打开或复用本机修改。
  */
 suspend fun openOrReuseRevisionDraft(
     draftStore: CampusListDraftStore,
@@ -249,7 +249,7 @@ private fun List<ListRecommendation>.normalizedPublic(): List<ListRecommendation
     normalizeListRecommendations(this).map { it.publicCopy() }
 
 /**
- * 计算公开基线 [baseWork] 与本机修订草稿 [draft] 之间的确定性差异。
+ * 计算公开基线 [baseWork] 与本机本机修改 [draft] 之间的确定性差异。
  */
 fun computePartialRevisionDiff(
     baseWork: AuthorWork,
@@ -408,7 +408,7 @@ fun buildPartialSubmission(
     nickname: String = draft.author,
 ): PartialSubmissionPayload {
     require(draft.workId == baseWork.id) { "草稿与目标作品不匹配" }
-    require(draft.baseVersion == baseWork.contentVersion) { "草稿基线版本已过期，请刷新后再试" }
+    require(draft.baseVersion == baseWork.contentVersion) { "食单版本已过期，请刷新后再试" }
 
     val diff = computePartialRevisionDiff(baseWork, draft, nickname)
     val validAdded = diff.added.map { it.changeKey }.toSet() intersect selection.addedKeys
@@ -718,7 +718,7 @@ suspend fun submitPartialRevision(
     ruleSyncService: CampusRuleSyncService? = null,
 ): PartialSubmitOutcome {
     if (draft.workId != baseWork.id || draft.baseVersion != baseWork.contentVersion) {
-        return PartialSubmitOutcome.Conflict("线上版本已变化，请刷新后再核对草稿", draft)
+        return PartialSubmitOutcome.Conflict("线上版本已变化，请刷新后再核对本机修改", draft)
     }
     if (baseWork.status !in setOf("published", "returned")) {
         return PartialSubmitOutcome.Conflict("当前作品状态不支持提交修订", draft)
@@ -757,17 +757,17 @@ suspend fun submitPartialRevision(
         }
     } catch (error: CampusServiceError) {
         if (error.status == 409) {
-            PartialSubmitOutcome.Conflict("线上版本或状态已变化，请刷新后再核对草稿", draft)
+            PartialSubmitOutcome.Conflict("线上版本或状态已变化，请刷新后再核对本机修改", draft)
         } else {
             val msg = formatCampusValidationError(
                 error = error,
                 merchants = payload.submission.merchants,
                 recommendations = payload.submission.recommendations,
-                suffix = "，本地草稿已保留",
+                suffix = "，已保留本机修改",
             )
             PartialSubmitOutcome.Failed(msg, draft)
         }
     } catch (_: Exception) {
-        PartialSubmitOutcome.Failed("网络异常，本地草稿已保留", draft)
+        PartialSubmitOutcome.Failed("网络异常，已保留本机修改", draft)
     }
 }

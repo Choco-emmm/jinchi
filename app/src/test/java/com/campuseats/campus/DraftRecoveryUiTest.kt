@@ -233,7 +233,7 @@ class DraftRecoveryUiTest {
         // 四类空标题草稿与正常草稿均可见且不崩溃。
         waitAndScrollToText("泰式打抛饭").assertIsDisplayed()
         waitAndScrollToText("二食堂").assertIsDisplayed()
-        waitAndScrollToText("未命名食单草稿").assertIsDisplayed()
+        waitAndScrollToText("未命名食单").assertIsDisplayed()
         waitAndScrollToText("柳园早茶").assertIsDisplayed()
         waitAndScrollToText("正常食单草稿").assertIsDisplayed()
 
@@ -246,7 +246,7 @@ class DraftRecoveryUiTest {
         waitAndScrollToText("单品午餐合集").assertIsDisplayed()
 
         // 2. 重开完全空草稿 -> 重命名 -> 自动保存返回（无需商家或推荐也能保存）。
-        waitAndScrollToText("未命名食单草稿").performClick()
+        waitAndScrollToText("未命名食单").performClick()
         compose.waitForTag("food_list_editor_title").performClick()
         compose.waitForTag("food_list_editor_title_input").performTextReplacement("待补充食单")
         compose.waitForTag("food_list_editor_meta_confirm").performClick()
@@ -306,7 +306,7 @@ class DraftRecoveryUiTest {
         compose.onNodeWithText("投稿与审核").assertDoesNotExist()
         waitAndScrollToText("泰式打抛饭").assertIsDisplayed()
         waitAndScrollToText("二食堂").assertIsDisplayed()
-        waitAndScrollToText("未命名食单草稿").assertIsDisplayed()
+        waitAndScrollToText("未命名食单").assertIsDisplayed()
         waitAndScrollToText("柳园早茶").assertIsDisplayed()
         waitAndScrollToText("正常食单草稿").assertIsDisplayed()
 

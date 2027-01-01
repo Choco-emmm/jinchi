@@ -377,9 +377,9 @@ class MyFoodListsUiTest {
         val revision = local.copy(id = "revision", workId = work.id, baseVersion = 2)
         val items = mergeMyFoodLists(listOf(local, copy, revision), listOf(work), "author-1")
         val notes = items.associate { it.key to it.statusNote }
-        assertThat(notes["work:original"]).isEqualTo("草稿基于第 2 版，线上已到第 3 版")
+        assertThat(notes["work:original"]).isEqualTo("本机修改基于第 2 版，线上已到第 3 版")
         assertThat(notes["draft:copy"]).isEqualTo("私人副本 · 原作第 3 版")
-        assertThat(notes["draft:${local.id}"]).isEqualTo("本机草稿")
+        assertThat(notes["draft:${local.id}"]).isEqualTo("本机食单")
         assertThat(items.single { it.work != null }.draft).isEqualTo(revision)
     }
 
@@ -421,7 +421,7 @@ class MyFoodListsUiTest {
 
         compose.waitForTag("my_food_list_item_work:work-unified").assertIsDisplayed()
         compose.onAllNodesWithText("食堂晚饭合集").assertCountEquals(1)
-        compose.onNodeWithText("未提交修改").assertIsDisplayed()
+        compose.waitForText("有修改").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("my_food_list_item_draft:${localRevision.id}").assertDoesNotExist()
         compose.onNodeWithTag("my_food_list_draft_delete_work:work-unified").assertDoesNotExist()
         compose.onNodeWithTag("my_food_lists_drafts_badge").assertDoesNotExist()
@@ -470,7 +470,7 @@ class MyFoodListsUiTest {
         }
 
         // 未发布私人食单直接在主列表显示，逐个重开并返回确保不崩溃且标题回退正确。
-        compose.waitForText("未命名食单草稿").performScrollTo().assertIsDisplayed()
+        compose.waitForText("未命名食单").performScrollTo().assertIsDisplayed()
         compose.waitForText("三食堂二楼").performScrollTo().assertIsDisplayed()
         compose.waitForText("北门面包房").performScrollTo().assertIsDisplayed()
 
@@ -558,22 +558,19 @@ class MyFoodListsUiTest {
         compose.waitForText("删除私人食单？").assertIsDisplayed()
         compose.onNodeWithText("取消").performClick()
         compose.waitForText("午餐私藏").assertIsDisplayed()
-        compose.onNodeWithText("恢复的旧食单").assertDoesNotExist()
-        compose.waitForTag("my_food_lists_drafts_button").performScrollTo().performClick()
-        compose.waitForText("草稿箱（1）").assertIsDisplayed()
-        compose.waitForText("恢复的旧食单").assertIsDisplayed()
-        compose.onNodeWithText("关闭").performClick()
+        compose.onNodeWithTag("my_food_lists_drafts_button").assertDoesNotExist()
+        compose.waitForText("恢复的旧食单").performScrollTo().assertIsDisplayed()
+        compose.waitForText("第 1 版的恢复副本").performScrollTo().assertIsDisplayed()
         compose.waitForTag(delete).performScrollTo().performClick()
         compose.waitForTag("my_food_list_draft_delete_confirm").performClick()
-        compose.waitForTag("my_food_lists_empty").assertExists()
+        compose.waitForText("我创建的 1").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("午餐私藏").assertDoesNotExist()
         assertThat(runBlocking { container.campusListDraftStore.list() }.map { it.id }).containsExactly(restored.id)
     }
 
     @Test
-    fun draftBoxDeletesDraftAfterConfirmation() {
+    fun offlineRevisionCanBeOpenedAndRemovedWithoutADraftFolder() {
         val container = newContainer()
-        // 草稿箱只收纳已发布作品的修订稿；未发布私人食单留在主列表。
         val draft = newPrivateDraft("待删面包修订").copy(
             workId = "work-published-1",
             baseVersion = 1,
@@ -589,12 +586,14 @@ class MyFoodListsUiTest {
                 onMessage = {},
             )
         }
-        compose.waitForTag("my_food_lists_drafts_button").performClick()
-        compose.waitForText("待删面包修订").assertIsDisplayed()
-        compose.waitForTag("my_food_list_draft_delete_draft:${draft.id}").performClick()
-        compose.waitForText("删除草稿？").assertIsDisplayed()
+        compose.waitForText("待删面包修订").performScrollTo().performClick()
+        compose.waitForTag("food_list_editor_screen").assertIsDisplayed()
+        compose.waitForTag("food_list_editor_back").performClick()
+        waitUntilEnabled("my_food_lists_search_toggle")
+        compose.waitForTag("my_food_list_draft_delete_draft:${draft.id}").performScrollTo().performClick()
+        compose.waitForText("删除本机副本？").assertIsDisplayed()
         compose.waitForTag("my_food_list_draft_delete_confirm").performClick()
-        compose.waitForText("还没有草稿。已发布作品的修订稿或历史版本恢复稿会收纳在这里。").assertIsDisplayed()
+        compose.waitForTag("my_food_lists_empty").assertExists()
         compose.onNodeWithText("待删面包修订").assertDoesNotExist()
         assertThat(runBlocking { container.campusListDraftStore.list() }).isEmpty()
     }

@@ -244,7 +244,7 @@ internal fun FavoriteTargets(
                     merchantFor(item)?.let { link ->
                         store.addLocalMerchant(target.id, link.id, link.merchant, now)
                     }
-                    onMessage("已写入食单草稿")
+                    onMessage("已写入食单")
                 } else {
                     val count = selection.count {
                         store.addFavoriteToDraft(
@@ -287,7 +287,7 @@ internal fun FavoriteTargets(
             )
         if (initialReason != null) {
             OutlinedTextField(reason, { reason = it }, Modifier.fillMaxWidth(), enabled = !busy,
-                label = { Text("推荐语（仅修改草稿）") })
+                label = { Text("推荐语（仅修改这份食单）") })
         }
         val ready = !busy && (initialReason == null || reason.isNotBlank())
         if (creating) {
@@ -308,7 +308,7 @@ internal fun FavoriteTargets(
                         Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                             Text(draft.displayTitle())
                             Text("${draft.merchants.size + draft.recommendations.size} 条推荐" +
-                                if (draft.isRevisionDraft) " · 加入本机修订草稿" else "", style = MaterialTheme.typography.bodySmall)
+                                if (draft.isRevisionDraft) " · 加入本机食单" else "", style = MaterialTheme.typography.bodySmall)
                         }
                         if (included) Text("✓")
                     }
