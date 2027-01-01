@@ -28,6 +28,7 @@ data class ReviewMerchantStat(
     val merchantId: String?,
     val name: String,
     val count: Int,
+    val knownLineTotalCents: Long? = null,
 )
 
 data class ReviewDishStat(
@@ -188,14 +189,16 @@ object MealReviewAggregator {
         val mealSpentCents = if (priced.isEmpty()) null else priced.sumOf { it.paidPriceCents ?: 0L }
         val averageCents = if (priced.isEmpty()) null else (mealSpentCents ?: 0L) / priced.size
 
-        val merchants = eaten
+        val merchants = eaten.flatMap { it.merchantVisits() }
             .groupBy(::merchantIdentityKey)
             .mapNotNull { (_, list) ->
                 val id = list.first().merchantId
                 val name = id?.let { merchantNames[it] }?.takeIf { it.isNotBlank() }
                     ?: list.firstNotNullOfOrNull { it.merchantNameSnapshot?.trim()?.takeIf(String::isNotEmpty) }
                     ?: return@mapNotNull null
-                ReviewMerchantStat(merchantId = id, name = name, count = list.size)
+                ReviewMerchantStat(merchantId = id, name = name, count = list.size,
+                    knownLineTotalCents = list.flatMap { it.items }.mapNotNull { it.paidPriceCents }
+                        .takeIf { it.isNotEmpty() }?.sum())
             }
             .sortedWith(compareByDescending<ReviewMerchantStat> { it.count }.thenBy { it.name })
 
@@ -228,6 +231,7 @@ object MealReviewAggregator {
             .asSequence()
             .filter { costKind(it) != MealRecordCost.GIFTED }
             .filter { Instant.ofEpochMilli(effectiveTime(it)).atZone(zoneId).toLocalDate() < periodStart }
+            .flatMap { it.merchantVisits().asSequence() }
             .mapNotNull(::merchantIdentityKey)
             .toSet()
 

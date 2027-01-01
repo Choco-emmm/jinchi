@@ -181,7 +181,7 @@ internal fun NavGraphBuilder.mealDestinations(
                     placeId = record.placeId, stall = record.stall, itemNames = record.itemNames,
                     items = record.items.map {
                         it.copy(paidPriceCents = null, sentiment = null, reviewNote = null,
-                            consumeId = null, consumeValueCents = null)
+                            consumeId = null, consumeValueCents = null, pantryBatchId = null)
                     },
                 )
                 navController.navigate(record.merchantId?.let { AppRoutes.newMealRecord(it) } ?: AppRoutes.MEAL_NEW_UNBOUND)
@@ -311,7 +311,9 @@ internal fun NavGraphBuilder.mealDestinations(
         )
     }
 
+    val savingMeal = java.util.concurrent.atomic.AtomicBoolean()
     fun saveNewMeal(draft: MealRecordDraft) {
+        if (!savingMeal.compareAndSet(false, true)) return
         scope.launch {
             runCatching { container.mealRecordRepository.upsert(draft) }
                 .onSuccess {
@@ -323,7 +325,7 @@ internal fun NavGraphBuilder.mealDestinations(
                     onMealSaved(draft)
                 }
                 .onFailure { showMessage(it.message ?: "保存失败") }
-        }
+        }.invokeOnCompletion { savingMeal.set(false) }
     }
 
     composable(
@@ -361,6 +363,7 @@ internal fun NavGraphBuilder.mealDestinations(
                 suggestions = mealSuggestions,
                 availableMerchants = currentActiveMerchants(),
                 menuItems = menuItems,
+                loadSources = { rememberMealSources(container, menuItems) },
                 merchantNames = currentMerchantNames(),
                 mealCaptureService = container.mealCaptureService,
                 visionDecision = currentVisionDecision(),
@@ -407,6 +410,7 @@ internal fun NavGraphBuilder.mealDestinations(
             suggestions = emptyList(),
             availableMerchants = currentActiveMerchants(),
             menuItems = menuItems,
+                loadSources = { rememberMealSources(container, menuItems) },
             merchantNames = currentMerchantNames(),
             mealCaptureService = container.mealCaptureService,
             visionDecision = currentVisionDecision(),
@@ -488,6 +492,7 @@ internal fun NavGraphBuilder.mealDestinations(
                 suggestions = mealSuggestions,
                 availableMerchants = currentActiveMerchants(),
                 menuItems = menuItems,
+                loadSources = { rememberMealSources(container, menuItems) },
                 merchantNames = currentMerchantNames(),
                 mealCaptureService = container.mealCaptureService,
                 visionDecision = currentVisionDecision(),
@@ -510,7 +515,7 @@ internal fun NavGraphBuilder.mealDestinations(
                 },
                 onBack = { navController.popBackStack() },
                 onSave = { draft ->
-                    scope.launch {
+                    if (savingMeal.compareAndSet(false, true)) scope.launch {
                         runCatching { container.mealRecordRepository.upsert(draft) }
                             .onSuccess {
                                 dailyHost.markDirty()
@@ -520,11 +525,16 @@ internal fun NavGraphBuilder.mealDestinations(
                                 showMessage("已更新用餐记录")
                             }
                             .onFailure { showMessage(it.message ?: "保存失败") }
-                    }
+                    }.invokeOnCompletion { savingMeal.set(false) }
                 },
                 onDelete = { id ->
                     scope.launch {
-                        container.mealRecordRepository.delete(id)
+                        try {
+                            container.mealRecordRepository.delete(id)
+                        } catch (e: IllegalArgumentException) {
+                            showMessage(e.message ?: "删除失败")
+                            return@launch
+                        }
                         withContext(Dispatchers.Main.immediate) {
                             navController.popBackStack()
                         }

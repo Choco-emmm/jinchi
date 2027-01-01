@@ -41,6 +41,9 @@ class MenuItemRepository(
 
     suspend fun allMenuItems(): List<MenuItem> = itemDao.getAll().map { it.toDomain() }
 
+    fun observeMealVariants(): Flow<List<MenuItemVariant>> =
+        variantObserver().map { rows -> rows.map { it.toDomain() } }
+
     private fun variantObserver(): Flow<List<MenuItemVariantEntity>> =
         variantDao.observeAll()
 

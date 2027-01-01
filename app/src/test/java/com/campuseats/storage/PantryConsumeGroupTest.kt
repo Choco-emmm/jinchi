@@ -76,6 +76,65 @@ class PantryConsumeGroupTest {
     )
 
     @Test
+    fun mixedMealRestoresOnlyItsOwnQuantityAndRetriesOnce() = runTest {
+        val mid = merchant()
+        val batch = pantry.upsert(draft(mid, "贝果", "bread", 4, null).copy(
+            purchasedQuantity = 4, allocatedPaidCents = 1000L,
+        ))
+        val line = MealLine("贝果", merchantId = mid, pantryBatchId = batch.id, quantity = 2)
+        val fresh = MealLine("贝果", merchantId = mid, paidPriceCents = 500L)
+        val purchase = MealRecordDraft(items = listOf(line, fresh), submissionId = "mixed", paidPriceCents = 500L)
+        val saved = meals.upsert(purchase)
+        assertThat(meals.upsert(purchase).id).isEqualTo(saved.id)
+        assertThat(stock(batch.id).quantity).isEqualTo(2)
+        assertThat(saved.items.first().consumeValueCents).isEqualTo(500L)
+        assertThat(saved.items.last().consumeId).isNull()
+        val edit = purchase.copy(id = saved.id, items = listOf(saved.items.first().copy(quantity = 1), fresh))
+        meals.upsert(edit)
+        assertThat(stock(batch.id).quantity).isEqualTo(3)
+        pantry.consumeOne(batch.id)
+        meals.delete(saved.id)
+        assertThat(stock(batch.id).quantity).isEqualTo(3)
+        assertThat(meals.allRecords()).isEmpty()
+    }
+
+    @Test
+    fun secondBatchShortageRollsBackMealAndFirstBatch() = runTest {
+        val mid = merchant()
+        val a = pantry.upsert(draft(mid, "吐司", "toast", 2, null))
+        val b = pantry.upsert(draft(mid, "牛奶", "milk", 1, null))
+        val request = MealRecordDraft(items = listOf(
+            MealLine("吐司", merchantId = mid, pantryBatchId = a.id),
+            MealLine("牛奶", merchantId = mid, pantryBatchId = b.id, quantity = 2),
+        ))
+        assertThat(runCatching { meals.upsert(request) }.exceptionOrNull()?.message).contains("牛奶")
+        assertThat(stock(a.id).quantity).isEqualTo(2)
+        assertThat(stock(b.id).quantity).isEqualTo(1)
+        assertThat(meals.allRecords()).isEmpty()
+    }
+
+    @Test
+    fun discountAndWholeMealReviewAreNotCopiedToStores() = runTest {
+        val first = merchant()
+        val second = merchants.createMerchant(MerchantDraft(
+            name = "茶铺", supplyMode = SupplyMode.ON_SITE, channels = emptyList(),
+        )).merchant.id
+        val saved = meals.upsert(MealRecordDraft(merchantId = first, paidPriceCents = 1500L, reviewNote = "一餐",
+            items = listOf(MealLine("饭", merchantId = first, paidPriceCents = 1200L),
+                MealLine("茶", merchantId = second, paidPriceCents = 600L), MealLine("冰", merchantId = second, paidPriceCents = 0))))
+        val tea = meals.observeRecords(second).first().single()
+        assertThat(tea.itemNames).containsExactly("茶", "冰")
+        assertThat(tea.reviewNote).isNull()
+        assertThat(tea.paidPriceCents).isEqualTo(600L)
+        val review = MealReviewAggregator.summarize(listOf(saved), ReviewPeriod.MONTH, clock.nowEpochMillis(),
+            clock.zoneId(), mapOf(first to "饭店", second to "茶铺"))
+        assertThat(review.merchants.map { it.count }).containsExactly(1, 1)
+        assertThat(review.mealSpentCents).isEqualTo(1500L)
+        assertThat(saved.lineDifferenceCents).isEqualTo(-300L)
+        assertThat(review.merchants.map { it.knownLineTotalCents }).containsExactly(1200L, 600L)
+    }
+
+    @Test
     fun independentPurchaseReceivesOnlyOnceAndRollsBackLastReceipt() = runTest {
         val order = pantry.buy("面包店", listOf(DirectPurchaseLine("贝果", 3), DirectPurchaseLine("可颂", 2)), 5000, false)
         val partial = pantry.receive(order, listOf(2, 2))

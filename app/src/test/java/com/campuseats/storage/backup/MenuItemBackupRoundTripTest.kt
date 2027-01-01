@@ -58,6 +58,32 @@ class MenuItemBackupRoundTripTest {
     }
 
     @Test
+    fun mealBatchSurvivesRestoreAndCanBeReturnedExactlyOnce() = runTest {
+        val mid = MerchantRepository(sourceDb, clock).createMerchant(
+            MerchantDraft(name = "面包店", supplyMode = SupplyMode.ON_SITE, channels = emptyList()),
+        ).merchant.id
+        val batch = com.campuseats.storage.PantryRepository(sourceDb, clock).upsert(
+            com.campuseats.storage.PantryItemDraft(
+                merchantId = mid, itemName = "面包", quantity = 2, unit = "个",
+                storageType = com.campuseats.storage.PantryStorageType.FREEZER,
+            ),
+        )
+        val meal = com.campuseats.storage.MealRecordRepository(sourceDb, clock).upsert(
+            com.campuseats.storage.MealRecordDraft(items = listOf(
+                com.campuseats.storage.MealLine("面包", merchantId = mid, pantryBatchId = batch.id, reviewNote = "松软"),
+                com.campuseats.storage.MealLine("牛奶", paidPriceCents = 500L),
+            )),
+        )
+        val backup = sourceService.decode(sourceService.encode(sourceService.exportFull()))
+        targetService.importFull(backup, FullImportMode.RESTORE, DirectoryBackupFileStore(File(tempFolder.root, "target")))
+        val restored = com.campuseats.storage.MealRecordRepository(targetDb, clock)
+        assertThat(restored.allRecords().single().items).isEqualTo(meal.items)
+        assertThat(targetDb.pantryItemDao().getById(batch.id)?.quantity).isEqualTo(1)
+        restored.delete(meal.id)
+        assertThat(targetDb.pantryItemDao().getById(batch.id)?.quantity).isEqualTo(2)
+    }
+
+    @Test
     fun fullBackup_roundTripsItem_variants_andPriceHistory() = runTest {
         val sourceMerchants = MerchantRepository(sourceDb, clock)
         val sourceItems = com.campuseats.storage.MenuItemRepository(sourceDb, clock)

@@ -886,7 +886,6 @@ class BackupService(
             }
         }
         insertMenuItems(file.menuItems) { merchantIdMap[it] }
-        mergeMeals(file, merchantIdMap, archiveImages, summary, knownPlaceIds)
         mergePlans(file, merchantIdMap, groupIdMap, summary)
         // 父表先于子表：先合并取餐点，再补商家默认取餐点、推测规律与发团来源，最后合并活动 / 订单。
         mergePickupPoints(file, summary)
@@ -895,7 +894,8 @@ class BackupService(
         mergeWatchSources(file, summary)
         val activityIdMap = mergeActivities(file, merchantIdMap, summary)
         mergeOrders(file, activityIdMap, archiveImages, summary)
-        mergePantry(file, merchantIdMap)
+        val addedBatches = mergePantry(file, merchantIdMap)
+        mergeMeals(file, merchantIdMap, archiveImages, summary, knownPlaceIds, addedBatches)
         mergeTracked(file, merchantIdMap, summary)
         mergeCatalogImports(file, merchantIdMap, summary)
         file.personalLists?.let { listStores?.write(it, false) }
@@ -1108,6 +1108,7 @@ class BackupService(
         archiveImages: Map<String, ByteArray>,
         summary: ImportSummary,
         knownPlaceIds: Set<String>,
+        addedBatches: Set<String>,
     ) {
         val existing = mealDao.getAllRecords().map { it.id }.toSet()
         for (dto in file.meals) {
@@ -1139,7 +1140,16 @@ class BackupService(
                 merchantNameSnapshot = dto.merchantNameSnapshot,
                 placeId = dto.placeId?.takeIf { it in knownPlaceIds },
                 stall = dto.stall,
-                items = dto.items,
+                items = dto.items.map { line ->
+                    val shop = line.merchantId?.let { merchantIdMap[it] }
+                    line.copy(
+                        merchantId = shop,
+                        menuItemId = line.menuItemId?.takeIf { menuItemDao.getById(it)?.merchantId == shop && shop != null },
+                        placeId = line.placeId?.takeIf { it in knownPlaceIds },
+                        // 合并时原有批次没有扣减，删除导入记录也不能给它增加库存。
+                        pantryBatchId = line.pantryBatchId?.takeIf { it in addedBatches },
+                    )
+                },
                 gifted = dto.gifted,
                 createdAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
                 updatedAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
@@ -1304,7 +1314,7 @@ class BackupService(
         }
     }
 
-    private suspend fun mergePantry(file: BackupFile, merchantIdMap: Map<String, String>) {
+    private suspend fun mergePantry(file: BackupFile, merchantIdMap: Map<String, String>): Set<String> {
         val localPurchases = database.purchaseDao().all().map { it.id }.toSet()
         file.purchases.filterNot { it.id in localPurchases }.forEach { database.purchaseDao().insert(it.row()) }
         val existingIds = pantryDao.getAll().map { it.id }.toSet()
@@ -1319,6 +1329,7 @@ class BackupService(
         file.pendingPantryConsumes.forEach { dto ->
             if (dto.itemId in importedIds) snapshotDao.insert(dto.toEntity())
         }
+        return importedIds
     }
 
     private suspend fun mergeTracked(

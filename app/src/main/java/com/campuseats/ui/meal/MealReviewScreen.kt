@@ -192,8 +192,7 @@ fun MealReviewScreen(
                 items(summary.records, key = { it.id }) { record ->
                     ReviewRecordRow(
                         record = record,
-                        merchantName = record.merchantId?.let { merchantNames[it] }
-                            ?: record.merchantNameSnapshot
+                        merchantName = record.sourceText(merchantNames)
                             ?: "未绑定商家",
                         zoneId = zoneId,
                         hideAmounts = hideAmounts,
@@ -280,6 +279,12 @@ private fun ReviewSummaryCard(summary: ReviewSummary, hideAmounts: Boolean, week
                     tag = "review_stat_average",
                     modifier = Modifier.weight(1f),
                 )
+            }
+            if (!hideAmounts) {
+                summary.merchants.filter { it.knownLineTotalCents != null }.forEach { shop ->
+                    Text("${shop.name} · 单品小计 ${Money.formatYuan(shop.knownLineTotalCents)}",
+                        style = MaterialTheme.typography.bodySmall)
+                }
             }
             if (!hideAmounts && summary.spentCents != null) {
                 val parts = buildList {
@@ -474,6 +479,10 @@ private fun ReviewRecordRow(
             MealArtwork(record.merchantId, record.itemNames, Modifier.size(40.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(merchantName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                if (!hideAmounts) record.lineDifferenceCents?.takeIf { it != 0L }?.let { difference ->
+                    Text(if (difference < 0) "整餐优惠 ${Money.formatYuan(-difference)}"
+                        else "另付差额 ${Money.formatYuan(difference)}", style = MaterialTheme.typography.bodySmall)
+                }
                 val itemsText = record.itemNames.joinToString("、").take(40)
                 if (itemsText.isNotEmpty()) {
                     Text(itemsText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

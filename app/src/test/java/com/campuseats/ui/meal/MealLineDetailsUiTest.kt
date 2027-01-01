@@ -67,6 +67,7 @@ class MealLineDetailsUiTest {
                 updatedAtEpochMillis = now,
             ),
         ),
+        sources: MealSources = MealSources(),
         onCreateMenuItem: (suspend (String, String) -> MenuItem?)? = null,
     ) {
         composeRule.setContent {
@@ -77,12 +78,57 @@ class MealLineDetailsUiTest {
                 nowEpochMillis = now,
                 zoneId = zone,
                 menuItems = menuItems,
+                loadSources = { sources },
                 merchantNames = mapOf("m-1" to "泰岛蛋"),
                 onCreateMenuItem = onCreateMenuItem,
                 onBack = {},
                 onSave = onSave,
             )
         }
+    }
+
+    @Test
+    fun mixedPickerKeepsInventoryBatchSeparateAndPreservesEnteredTotal() {
+        val item = com.campuseats.storage.PantryItem(
+            "batch-01", null, "原味贝果", 2, "个", com.campuseats.storage.PantryStorageType.FREEZER,
+            null, null, referencePriceCents = 800, sourceOrderId = null, note = null,
+            depletedAtEpochMillis = null, createdAtEpochMillis = now, updatedAtEpochMillis = now,
+        )
+        var saved: MealRecordDraft? = null
+        mount(onSave = { saved = it }, sources = MealSources(stock = listOf(item)))
+        composeRule.onNodeWithTag("meal_price_input").performScrollTo().performTextReplacement("11.50")
+        composeRule.onNodeWithTag("meal_add_products").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_source_search").performTextInput("罗勒饭")
+        composeRule.onNodeWithText("泰式打抛饭").performClick()
+        composeRule.onNodeWithTag("meal_source_囤货").performScrollTo().performClick()
+        composeRule.onNodeWithText("原味贝果").performClick()
+        composeRule.onNodeWithTag("meal_source_add").performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
+        assertThat(saved!!.paidPriceCents).isEqualTo(1150L)
+        assertThat(saved!!.items.map { it.pantryBatchId }).containsExactly(null, "batch-01").inOrder()
+        assertThat(saved!!.items.last().merchantId).isNull()
+        assertThat(saved!!.items.last().consumeId).isNull()
+    }
+
+    @Test
+    fun pickedProductsSurviveSwitchAndCancelDoesNotChangeMeal() {
+        var saved: MealRecordDraft? = null
+        mount(onSave = { saved = it }, menuItems = listOf(
+            MenuItem("a", "m-1", name = "米饭", createdAtEpochMillis = now, updatedAtEpochMillis = now),
+            MenuItem("b", "m-2", name = "果茶", createdAtEpochMillis = now, updatedAtEpochMillis = now),
+        ))
+        fun tap(tag: String) = composeRule.onNodeWithTag(tag).performScrollTo().performClick()
+        tap("meal_add_products")
+        composeRule.onNodeWithText("米饭").performClick()
+        composeRule.onNodeWithTag("meal_source_全部").performClick()
+        composeRule.onNodeWithText("果茶").performClick()
+        composeRule.onNodeWithTag("meal_source_add").performClick()
+        tap("meal_add_stock")
+        composeRule.onNodeWithText("取消").performClick()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
+        assertThat(saved!!.items.map { it.menuItemId }).containsExactly("a", "b")
+        assertThat(saved!!.items.map { it.merchantId }).containsExactly("m-1", "m-2")
+        assertThat(saved!!.paidPriceCents).isNull()
     }
 
     @Test

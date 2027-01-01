@@ -22,6 +22,9 @@ data class MealLine(
     val stall: String? = null,
     val sentiment: MealSentiment? = null,
     val reviewNote: String? = null,
+    val placeId: String? = null,
+    /** 仅由本餐负责扣减的批次。先扣库存后记餐的引用仍仅使用 consumeId。 */
+    val pantryBatchId: String? = null,
 ) {
     val paidPriceText: String get() = Money.formatYuan(paidPriceCents)
 
@@ -248,6 +251,40 @@ data class MealRecord(
 
     /** 是否已绑定商家；未归属餐不进入口味画像、商家统计与复购建议。 */
     val isAssigned: Boolean get() = merchantId != null
+    private fun sourceOf(line: MealLine) = line.merchantId ?: merchantId.takeIf {
+        line.merchantNameSnapshot == null && line.pantryBatchId == null && line.consumeId == null
+    }
+
+    val sourceIds: Set<String> get() = if (items.isEmpty()) setOfNotNull(merchantId)
+        else items.mapNotNull(::sourceOf).toSet()
+
+    fun sourceText(names: Map<String, String>): String? =
+        sourceIds.mapNotNull { id -> items.firstOrNull { it.merchantId == id }?.merchantNameSnapshot ?: names[id] }
+            .joinToString("、").ifBlank { merchantNameSnapshot }
+
+    val lineDifferenceCents: Long? get() {
+        val total = paidPriceCents ?: return null
+        val fresh = items.filter { it.consumeId == null || it.paidPriceCents != null }
+        if (fresh.isEmpty() || fresh.any { it.paidPriceCents == null }) return null
+        return total - fresh.sumOf { requireNotNull(it.paidPriceCents) }
+    }
+
+    /** 仅供按店查询，不能拿来编辑或汇总整餐实付。 */
+    fun merchantVisits(): List<MealRecord> {
+        if (items.isEmpty()) return listOf(this)
+        val groups = items.groupBy(::sourceOf)
+        if (groups.keys == setOf(merchantId)) return listOf(this)
+        return groups.mapNotNull { (id, entries) ->
+            if (id == null) return@mapNotNull null
+            val known = entries.mapNotNull { it.paidPriceCents }
+            copy(merchantId = id, merchantNameSnapshot = entries.firstNotNullOfOrNull { it.merchantNameSnapshot },
+                items = entries, itemNames = entries.map { it.name }.distinct(),
+                paidPriceCents = known.takeIf { it.isNotEmpty() }?.sum(),
+                sentiment = null, reviewNote = null, couponNote = null, channelEntryId = null,
+                placeId = entries.mapNotNull { it.placeId }.distinct().singleOrNull(),
+                stall = entries.mapNotNull { it.stall }.distinct().singleOrNull())
+        }.ifEmpty { listOf(copy(merchantId = null)) }
+    }
 }
 
 data class MealRecordDraft(
@@ -274,10 +311,11 @@ data class MealRecordDraft(
     /** 多单品明细；留空时仓库沿用 [itemNames] 作为旧式纯菜名记录，不补造关联/价格/短评。 */
     val items: List<MealLine> = emptyList(),
     val gifted: Boolean = false,
+    val submissionId: String? = null,
 )
 
 /** 只保留已绑定商家的记录；未归属餐不进入画像、统计与推荐召回。 */
-fun List<MealRecord>.assignedOnly(): List<MealRecord> = filter { it.isAssigned }
+fun List<MealRecord>.assignedOnly(): List<MealRecord> = flatMap { it.merchantVisits() }.filter { it.isAssigned }
 
 /**
  * 商家详情页自动汇总：好评/踩雷品名、历史参考价与最近一餐体感。

@@ -16,7 +16,7 @@ class TasteStatsCalculator(private val clock: Clock) {
         merchantName: (String) -> String?,
     ): TasteStatsSnapshot {
         // 未归属餐不进入口味画像与商家统计（#208）。
-        val valid = records.filter { !it.excludeFromTasteProfile && it.isAssigned }
+        val valid = records.filter { !it.excludeFromTasteProfile && it.sourceIds.isNotEmpty() }
         val now = clock.nowEpochMillis()
         val recentCutoff = now - RECENT_WINDOW_DAYS * DAY_MILLIS
 
@@ -29,6 +29,15 @@ class TasteStatsCalculator(private val clock: Clock) {
             .mapValues { (_, list) -> list.mapNotNull { it.paidPriceCents }.averageCents() }
 
         val recent = valid.filter { effectiveTime(it) >= recentCutoff }
+            .flatMap { meal ->
+                meal.merchantVisits().filter { it.isAssigned }.flatMap { visit ->
+                    val rated = visit.items.filter { it.sentiment != null }
+                    if (rated.isEmpty()) listOf(visit)
+                    else rated.groupBy { it.sentiment }.map { (rating, lines) ->
+                        visit.copy(sentiment = rating, itemNames = lines.map { it.name }.distinct())
+                    }
+                }
+            }
 
         val goodByMerchant = recent
             .filter { it.sentiment == MealSentiment.GOOD }

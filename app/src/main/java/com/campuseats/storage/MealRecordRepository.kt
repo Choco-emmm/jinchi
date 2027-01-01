@@ -28,13 +28,13 @@ class MealRecordRepository(
         mealDao.observeAll().map { rows -> rows.map { it.toDomain() } }
 
     fun observeRecords(merchantId: String): Flow<List<MealRecord>> =
-        mealDao.observeForMerchant(merchantId).map { rows -> rows.map { it.toDomain() } }
+        observeAllRecords().map { rows -> rows.assignedOnly().filter { it.merchantId == merchantId } }
 
     fun observeRecordsForPlace(placeId: String): Flow<List<MealRecord>> =
-        mealDao.observeForPlace(placeId).map { rows -> rows.map { it.toDomain() } }
+        observeAllRecords().map { rows -> rows.filter { it.placeId == placeId || it.items.any { line -> line.placeId == placeId } } }
 
     suspend fun recordsForPlace(placeId: String): List<MealRecord> =
-        mealDao.getForPlace(placeId).map { it.toDomain() }
+        allRecords().filter { it.placeId == placeId || it.items.any { line -> line.placeId == placeId } }
 
     fun observeInsights(merchantId: String): Flow<MealInsights> =
         observeRecords(merchantId).map { records -> MealInsights.from(merchantId, records) }
@@ -69,9 +69,10 @@ class MealRecordRepository(
                         MenuItemMealHistoryEntry(
                             mealId = record.id,
                             eatenAtEpochMillis = record.eatenAtEpochMillis,
-                            recordMerchantId = record.merchantId,
-                            recordMerchantNameSnapshot = record.merchantNameSnapshot,
-                            recordStall = record.stall,
+                            recordMerchantId = line.merchantId ?: record.merchantId,
+                            recordMerchantNameSnapshot = line.merchantNameSnapshot
+                                ?: record.merchantNameSnapshot.takeIf { line.merchantId == null || line.merchantId == record.merchantId },
+                            recordStall = line.stall ?: record.stall.takeIf { line.merchantId == null || line.merchantId == record.merchantId },
                             line = line,
                         )
                     }
@@ -79,15 +80,28 @@ class MealRecordRepository(
             .sortedWith(compareByDescending<MenuItemMealHistoryEntry> { it.eatenAtEpochMillis ?: Long.MIN_VALUE })
 
     suspend fun latestRecord(merchantId: String): MealRecord? =
-        mealDao.getLatestForMerchant(merchantId)?.toDomain()
+        latestRecord(allRecords().assignedOnly().filter { it.merchantId == merchantId })
 
     suspend fun hasRecordInWindow(fromEpochMillis: Long, toEpochMillis: Long): Boolean =
         mealDao.getBetween(fromEpochMillis, toEpochMillis).isNotEmpty()
 
     suspend fun recordsForMerchantSince(merchantId: String, fromEpochMillis: Long): List<MealRecord> =
-        mealDao.getForMerchantSince(merchantId, fromEpochMillis).map { it.toDomain() }
+        allRecords().assignedOnly().filter {
+            it.merchantId == merchantId && (it.eatenAtEpochMillis ?: Long.MIN_VALUE) >= fromEpochMillis
+        }.orderedTimedThenUntimed()
 
     suspend fun upsert(draft: MealRecordDraft): MealRecord {
+        val (record, removed) = database.withTransaction {
+            if (draft.id == null && !draft.submissionId.isNullOrBlank()) {
+                mealDao.getById(draft.submissionId)?.let { return@withTransaction it.toDomain() to emptyList<String>() }
+            }
+            persistMeal(draft)
+        }
+        sweepUnreferenced(removed)
+        return record
+    }
+
+    private suspend fun persistMeal(draft: MealRecordDraft): Pair<MealRecord, List<String>> {
         val boundMerchantId = draft.merchantId?.trim()?.takeIf { it.isNotEmpty() }
         val boundPlaceId = draft.placeId?.trim()?.takeIf { it.isNotEmpty() }
         var snapshot = draft.merchantNameSnapshot?.trim()?.takeIf { it.isNotEmpty() }
@@ -118,7 +132,9 @@ class MealRecordRepository(
         }
         val oldPhotos = existing?.photoPaths.orEmpty()
 
-        val normalizedLines = normalizeLines(draft.items)
+        val normalizedLines = database.reconcileMealBatches(
+            existing?.items.orEmpty(), normalizeLines(draft.items), now,
+        )
         val itemNames = if (normalizedLines.isNotEmpty()) {
             normalizedLines.map { it.name }.distinct()
         } else {
@@ -127,7 +143,7 @@ class MealRecordRepository(
         val items = if (normalizedLines.isNotEmpty()) normalizedLines else emptyList()
 
         val entity = MealRecordEntity(
-            id = existing?.id ?: draft.id?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
+            id = existing?.id ?: draft.submissionId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
             merchantId = boundMerchantId,
             channelEntryId = draft.channelEntryId?.takeIf { boundMerchantId != null && it.isNotBlank() },
             eatenAtEpochMillis = draft.eatenAtEpochMillis ?: existing?.eatenAtEpochMillis,
@@ -147,20 +163,17 @@ class MealRecordRepository(
             createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
             updatedAtEpochMillis = now,
         )
-        database.withTransaction {
-            val ids = entity.items.mapNotNull { it.consumeId }
-            if (ids.isNotEmpty()) {
-                val otherLinks = mealDao.getAllRecords().filter { it.id != entity.id }
-                    .flatMap { it.items }.mapNotNull { it.consumeId }.toSet()
-                val original = mealDao.getById(entity.id)?.items.orEmpty().mapNotNull { it.consumeId }
-                require(ids.distinct().size == ids.size && ids.none { it in otherLinks } &&
-                    ids.all { it in original || database.pantryConsumeSnapshotDao().byGroup(it).isNotEmpty() }
-                ) { "这次扣减已撤销或已关联用餐，请重新核对" }
-            }
-            mealDao.upsert(entity)
+        val ids = entity.items.filter { it.pantryBatchId == null }.mapNotNull { it.consumeId }
+        if (ids.isNotEmpty()) {
+            val otherLinks = mealDao.getAllRecords().filter { it.id != entity.id }
+                .flatMap { it.items }.mapNotNull { it.consumeId }.toSet()
+            val original = mealDao.getById(entity.id)?.items.orEmpty().mapNotNull { it.consumeId }
+            require(ids.distinct().size == ids.size && ids.none { it in otherLinks } &&
+                ids.all { it in original || database.pantryConsumeSnapshotDao().byGroup(it).isNotEmpty() }
+            ) { "这次扣减已撤销或已关联用餐，请重新核对" }
         }
-        sweepUnreferenced(oldPhotos - photos.toSet())
-        return entity.toDomain()
+        mealDao.upsert(entity)
+        return entity.toDomain() to (oldPhotos - photos.toSet())
     }
 
     suspend fun updateSentiment(recordId: String, sentiment: MealSentiment?): MealRecord {
@@ -174,9 +187,13 @@ class MealRecordRepository(
     }
 
     suspend fun delete(recordId: String) {
-        val existing = mealDao.getById(recordId)
-        mealDao.delete(recordId)
-        if (existing != null) sweepUnreferenced(existing.photoPaths)
+        val photos = database.withTransaction {
+            val existing = mealDao.getById(recordId) ?: return@withTransaction emptyList<String>()
+            database.reconcileMealBatches(existing.items, emptyList(), clock.nowEpochMillis())
+            mealDao.delete(recordId)
+            existing.photoPaths
+        }
+        sweepUnreferenced(photos)
     }
 
     /** 删除不再被任何记录引用的本地回看图；仍被其它记录引用的文件一律保留。 */

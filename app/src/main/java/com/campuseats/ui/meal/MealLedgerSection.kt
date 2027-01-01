@@ -77,8 +77,8 @@ fun MealLedgerSection(
 
     val ordered = records.orderedTimedThenUntimed()
     // 未归属餐单独归到「未归属」分组，不按商家日段聚合（#208）。
-    val unassigned = ordered.filter { !it.isAssigned }
-    val assigned = ordered.filter { it.isAssigned }
+    val unassigned = ordered.filter { it.sourceIds.isEmpty() }
+    val assigned = ordered.filter { it.sourceIds.isNotEmpty() }
     val timed = assigned.filter { it.eatenAtEpochMillis != null }
     val timedGroups = timed
         .groupBy { Instant.ofEpochMilli(it.eatenAtEpochMillis!!).atZone(zoneId).toLocalDate() }
@@ -86,7 +86,7 @@ fun MealLedgerSection(
     val untimed = assigned.filter { it.eatenAtEpochMillis == null }
 
     fun displayName(record: MealRecord): String = when {
-        record.isAssigned -> merchantNames[record.merchantId] ?: "商家已删除"
+        record.sourceIds.isNotEmpty() -> record.sourceText(merchantNames) ?: "商家已删除"
         else -> record.merchantNameSnapshot?.takeIf { it.isNotBlank() } ?: "未归属"
     }
 

@@ -511,14 +511,6 @@ class PantryRepository(
         }
     }
 
-    // 每次扣减一份。余分按消费顺序分配，避免整批吃完后出现累计舍入误差。
-    private fun PantryItem.valueForPortion(index: Long): Long? {
-        val paid = allocatedPaidCents ?: return referencePriceCents
-        val count = purchasedQuantity ?: initialStockQuantity ?: return referencePriceCents
-        if (count <= 0 || index !in 0L until count.toLong()) return referencePriceCents
-        return paid / count + if (index < paid % count) 1L else 0L
-    }
-
     suspend fun undoLinkedConsumption(ids: Set<String>): Boolean = database.withTransaction {
         val rows = ids.map { snapshotDao.byGroup(it).singleOrNull() ?: return@withTransaction false }
         if (rows.isEmpty()) return@withTransaction false
@@ -625,4 +617,12 @@ class PantryRepository(
         PantryFreshness.FRESH -> 2
         PantryFreshness.NO_EXPIRY -> 3
     }
+}
+
+// 每次扣减一份。余分按消费顺序分配，避免整批吃完后出现累计舍入误差。
+internal fun PantryItem.valueForPortion(index: Long): Long? {
+    val paid = allocatedPaidCents ?: return referencePriceCents
+    val count = purchasedQuantity ?: initialStockQuantity ?: return referencePriceCents
+    if (count <= 0 || index !in 0L until count.toLong()) return referencePriceCents
+    return paid / count + if (index < paid % count) 1L else 0L
 }

@@ -55,7 +55,7 @@ class TasteProfileService(
         merchantRepository.observeMerchants(),
     ) { profile, records, merchants ->
         val nameById = merchants.associate { it.merchant.id to it.merchant.name }
-        val validCount = records.count { !it.excludeFromTasteProfile && it.isAssigned }
+        val validCount = records.count { !it.excludeFromTasteProfile && it.sourceIds.isNotEmpty() }
         val stats = statsCalculator.compute(records) { nameById[it] }
         val gate = TasteDistillGate.evaluate(validCount, profile.aiInferred, clock.nowEpochMillis())
         TasteDashboard(profile = profile, stats = stats, gate = gate)
@@ -65,7 +65,7 @@ class TasteProfileService(
     suspend fun distill(): DistillOutcome {
         val profile = profileRepository.profile()
         val records = mealRecordRepository.allRecords()
-        val valid = records.filter { !it.excludeFromTasteProfile && it.isAssigned }
+        val valid = records.filter { !it.excludeFromTasteProfile && it.sourceIds.isNotEmpty() }
         val gate = TasteDistillGate.evaluate(valid.size, profile.aiInferred, clock.nowEpochMillis())
         if (gate.coldStart) return DistillOutcome.SkippedColdStart
 
@@ -79,7 +79,7 @@ class TasteProfileService(
         val undistilled = undistilledRecords(valid, profile.aiInferred)
 
         val merchantNotesSection = if (includeNotes) {
-            val referencedIds = valid.mapNotNull { it.merchantId }.toSet()
+            val referencedIds = valid.flatMap { it.sourceIds }.toSet()
             merchants.filter { it.merchant.id in referencedIds }
                 .mapNotNull { m ->
                     val note = m.merchant.notes?.trim()?.replace('\n', ' ')?.takeIf { it.isNotEmpty() }
