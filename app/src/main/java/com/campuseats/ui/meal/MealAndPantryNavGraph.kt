@@ -447,12 +447,11 @@ internal fun NavGraphBuilder.mealDestinations(
             },
         ),
     ) { backStackEntry ->
-        val merchantIdArg = backStackEntry.arguments?.getString("merchantId")
         val recordId = backStackEntry.arguments?.getString("recordId").orEmpty()
         val record by remember(recordId) {
             container.mealRecordRepository.observeRecord(recordId)
         }.collectAsState(initial = null)
-        val boundMerchantId = record?.merchantId ?: merchantIdArg
+        val boundMerchantId = record?.merchantId
         val profile by remember(boundMerchantId) {
             container.merchantRepository.observeMerchant(boundMerchantId ?: "")
         }.collectAsState(initial = null)

@@ -23,6 +23,7 @@ data class MealSources(
     val stock: List<PantryItem> = emptyList(),
     val variants: Map<String, List<MenuItemVariant>> = emptyMap(),
     val places: Map<String, String> = emptyMap(),
+    val merchantPlaces: Map<String, String> = emptyMap(),
     val quick: Map<String, List<MealLine>> = emptyMap(),
 )
 
@@ -49,12 +50,17 @@ internal fun rememberMealSources(container: AppContainer, menu: List<MenuItem>):
         value = mapOf("收藏" to stars, "食单" to lists)
     }
     return remember(stock, variants, places, quick) {
-        MealSources(stock, variants.groupBy { it.itemId }, places.associate { it.id to it.name }, quick)
+        val byId = places.associateBy { it.id }
+        val merchantPlaces = places.groupBy { it.merchantId }.mapNotNull { (id, matches) ->
+            matches.singleOrNull()?.let { place -> id?.let { it to place.id } }
+        }.toMap()
+        MealSources(stock, variants.groupBy { it.itemId },
+            places.associate { it.id to it.mealLabel(byId[it.parentCanteenId]) }, merchantPlaces, quick)
     }
 }
 
 private data class Choice(val line: MealLine, val note: String = "", val limit: Int = 999, val aliases: List<String> = emptyList()) {
-    val key = listOf(line.pantryBatchId, line.merchantId, line.menuItemId, line.variantName,
+    val key = listOf(line.placeId, line.pantryBatchId, line.merchantId, line.menuItemId, line.variantName,
         line.name.takeIf { line.menuItemId == null }, line.merchantNameSnapshot.takeIf { line.merchantId == null })
 }
 
@@ -94,9 +100,10 @@ internal fun MealSourcePicker(
         }
         val recent = history.orderedTimedThenUntimed().flatMap { meal ->
             meal.displayLines.filter { it.consumeId == null }.map { line ->
-                val id = line.merchantId ?: meal.merchantId
+                val id = meal.sourceOf(line)
                 Choice(MealLine(line.name, line.menuItemId, line.variantName, merchantId = id,
-                    merchantNameSnapshot = line.merchantNameSnapshot ?: merchantNames[id], placeId = line.placeId))
+                    merchantNameSnapshot = line.merchantNameSnapshot ?: merchantNames[id], placeId = meal.locationOf(line),
+                    stall = line.stall, placeNameSnapshot = line.placeNameSnapshot))
             }
         }
         val counts = recent.groupingBy { it.key }.eachCount()
@@ -105,11 +112,16 @@ internal fun MealSourcePicker(
             "常吃" to recent.distinctBy { it.key }.sortedByDescending { counts[it.key] }) +
             sources.quick.mapValues { (_, list) -> list.map { Choice(it) }.distinctBy { it.key } }
     }
-    val rows = if (tab == "已选") pickedRows else catalog[tab].orEmpty()
+    val rows = if (tab == "已选") pickedRows else catalog[tab].orEmpty().map { choice ->
+        val line = choice.line
+        val placeId = line.placeId ?: sources.merchantPlaces[line.merchantId]
+        choice.copy(line = line.copy(placeId = placeId,
+            placeNameSnapshot = line.placeNameSnapshot ?: sources.places[placeId]))
+    }
     val visible = rows.filter { choice ->
         val line = choice.line
         listOf(line.name, line.variantName, line.merchantNameSnapshot, merchantNames[line.merchantId],
-            sources.places[line.placeId], choice.note).plus(choice.aliases).any { it?.contains(query.trim(), true) == true }
+            line.placeNameSnapshot ?: line.stall, choice.note).plus(choice.aliases).any { it?.contains(query.trim(), true) == true }
     }
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.88f).padding(horizontal = 16.dp)) {
@@ -140,7 +152,7 @@ internal fun MealSourcePicker(
                             Column(Modifier.weight(1f)) {
                                 Text(listOfNotNull(line.name, line.variantName).joinToString(" · "), fontWeight = FontWeight.Bold)
                                 Text(listOfNotNull(line.merchantNameSnapshot ?: merchantNames[line.merchantId],
-                                    sources.places[line.placeId], choice.note.ifBlank { null }).joinToString(" · "),
+                                    line.placeNameSnapshot ?: line.stall, choice.note.ifBlank { null }).joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall)
                             }
                             if (picked != null) {

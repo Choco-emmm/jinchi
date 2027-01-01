@@ -31,10 +31,10 @@ class MealRecordRepository(
         observeAllRecords().map { rows -> rows.assignedOnly().filter { it.merchantId == merchantId } }
 
     fun observeRecordsForPlace(placeId: String): Flow<List<MealRecord>> =
-        observeAllRecords().map { rows -> rows.filter { it.placeId == placeId || it.items.any { line -> line.placeId == placeId } } }
+        observeAllRecords().map { rows -> rows.mapNotNull { it.forPlaceScope(setOf(placeId)) } }
 
     suspend fun recordsForPlace(placeId: String): List<MealRecord> =
-        allRecords().filter { it.placeId == placeId || it.items.any { line -> line.placeId == placeId } }
+        allRecords().mapNotNull { it.forPlaceScope(setOf(placeId)) }
 
     fun observeInsights(merchantId: String): Flow<MealInsights> =
         observeRecords(merchantId).map { records -> MealInsights.from(merchantId, records) }
@@ -133,7 +133,7 @@ class MealRecordRepository(
         val oldPhotos = existing?.photoPaths.orEmpty()
 
         val normalizedLines = database.reconcileMealBatches(
-            existing?.items.orEmpty(), normalizeLines(draft.items), now,
+            existing?.items.orEmpty(), normalizeLines(draft.items, existing?.items.orEmpty()), now,
         )
         val itemNames = if (normalizedLines.isNotEmpty()) {
             normalizedLines.map { it.name }.distinct()
@@ -207,7 +207,7 @@ class MealRecordRepository(
         }
     }
 
-    private suspend fun normalizeLines(lines: List<MealLine>): List<MealLine> {
+    private suspend fun normalizeLines(lines: List<MealLine>, previous: List<MealLine>): List<MealLine> {
         val menuItemDao = database.menuItemDao()
         return lines.mapNotNull { raw ->
             val name = raw.name.trim()
@@ -215,8 +215,17 @@ class MealRecordRepository(
             val menuItemId = raw.menuItemId?.trim()?.takeIf { it.isNotEmpty() }
             val linked = menuItemId?.let { menuItemDao.getById(it) }
             val merchantId = raw.merchantId?.trim()?.takeIf { it.isNotEmpty() } ?: linked?.merchantId
-            val merchantName = raw.merchantNameSnapshot?.trim()?.takeIf { it.isNotEmpty() }
-                ?: merchantId?.let { merchantDao.getMerchantWithRelations(it)?.merchant?.name }
+            val historical = previous.any {
+                it.menuItemId == menuItemId && it.merchantId == merchantId && it.placeId == raw.placeId &&
+                    it.pantryBatchId == raw.pantryBatchId && it.name == name
+            }
+            val merchant = merchantId?.let { merchantDao.getMerchantWithRelations(it)?.merchant }
+            val merchantName = raw.merchantNameSnapshot?.trim()?.takeIf { it.isNotEmpty() } ?: merchant?.name
+            val placeId = raw.placeId ?: if (historical) null else
+                linked?.takeIf { it.merchantId == merchantId }?.placeId ?: merchant?.placeId
+            val place = if (historical || raw.placeNameSnapshot != null) null else
+                placeId?.let { placeDao.getById(it)?.toDomain() }
+            val parent = place?.parentCanteenId?.let { placeDao.getById(it)?.toDomain() }
             raw.copy(
                 name = name,
                 menuItemId = menuItemId,
@@ -225,7 +234,9 @@ class MealRecordRepository(
                 paidPriceCents = raw.paidPriceCents?.takeIf { it >= 0 },
                 merchantId = merchantId,
                 merchantNameSnapshot = merchantName,
-                stall = raw.stall?.trim()?.takeIf { it.isNotEmpty() },
+                placeId = placeId,
+                placeNameSnapshot = raw.placeNameSnapshot ?: place?.mealLabel(parent),
+                stall = raw.stall?.trim()?.takeIf { it.isNotEmpty() } ?: place?.takeIf { it.isStall }?.name,
                 reviewNote = raw.reviewNote?.trim()?.takeIf { it.isNotEmpty() },
             )
         }

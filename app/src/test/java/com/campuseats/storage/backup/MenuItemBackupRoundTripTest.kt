@@ -70,7 +70,8 @@ class MenuItemBackupRoundTripTest {
         )
         val meal = com.campuseats.storage.MealRecordRepository(sourceDb, clock).upsert(
             com.campuseats.storage.MealRecordDraft(items = listOf(
-                com.campuseats.storage.MealLine("面包", merchantId = mid, pantryBatchId = batch.id, reviewNote = "松软"),
+                com.campuseats.storage.MealLine("面包", merchantId = mid, pantryBatchId = batch.id, reviewNote = "松软",
+                    placeNameSnapshot = "三饭 · 二楼 · 面包店"),
                 com.campuseats.storage.MealLine("牛奶", paidPriceCents = 500L),
             )),
         )

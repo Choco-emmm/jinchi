@@ -34,11 +34,7 @@ data class CanteenSelection(
 ) {
     fun dishesForStall(stallPlaceId: String?): List<CanteenDishOption> {
         if (stallPlaceId == null) return dishes
-        val stall = stalls.firstOrNull { it.placeId == stallPlaceId } ?: return emptyList()
-        return dishes.filter { dish ->
-            dish.placeId == stallPlaceId ||
-                (stall.merchantId != null && dish.merchantId == stall.merchantId)
-        }
+        return dishes.filter { it.placeId == stallPlaceId }
     }
 }
 
@@ -57,28 +53,27 @@ object CanteenSelectionComposer {
         menuItems: List<MenuItem> = emptyList(),
     ): CanteenSelection {
         val relevantPlaceIds = (listOf(canteen.id) + stalls.map { it.id }).toSet()
-        val stallByMerchantId = stalls.mapNotNull { place ->
-            place.merchantId?.let { it to place }
-        }.toMap()
-        val relevantMerchantIds = stallByMerchantId.keys
-
-        // 只保留归属到本食堂场所或其下辖档口场所（含挂靠商家）的记录。
-        val relevantRecords = records.filter { record ->
-            record.placeId in relevantPlaceIds || record.merchantId in relevantMerchantIds
+        val locations = (stalls + canteen).associateBy { it.id }
+        val byMerchant = locations.values.filter { it.merchantId != null }.groupBy { it.merchantId }
+        val relevantMerchantIds = byMerchant.keys.filterNotNull().toSet()
+        fun location(id: String?, merchantId: String?) =
+            if (id != null) locations[id] else byMerchant[merchantId]?.singleOrNull()
+        val relevantRecords = records.mapNotNull {
+            it.forPlaceScope(relevantPlaceIds, relevantMerchantIds)
         }.orderedTimedThenUntimed()
 
         val dishData = LinkedHashMap<String, DishAccumulator>()
 
         // 商家菜单先入表：不同商家同名菜独立，带稳定单品 ID 与参考价。
-        menuItems.filter { it.merchantId in relevantMerchantIds }.forEach { item ->
+        menuItems.forEach { item ->
             val name = item.name.trim()
             if (name.isEmpty()) return@forEach
-            val boundStall = stallByMerchantId[item.merchantId]
-            val key = dishKey(name, item.merchantId, boundStall?.id)
+            val boundStall = location(item.placeId, item.merchantId) ?: return@forEach
+            val key = dishKey(name, item.merchantId, boundStall.id)
             val acc = dishData.getOrPut(key) { DishAccumulator(name) }
             acc.merchantId = item.merchantId
-            acc.placeId = boundStall?.id
-            acc.stall = boundStall?.name
+            acc.placeId = boundStall.id
+            acc.stall = boundStall.name
             if (acc.menuItemId == null) acc.menuItemId = item.id
             if (acc.referencePriceCents == null && item.referencePriceCents != null) {
                 acc.referencePriceCents = item.referencePriceCents
@@ -86,36 +81,35 @@ object CanteenSelectionComposer {
         }
 
         relevantRecords.forEach { record ->
-            val boundStall = record.merchantId?.let(stallByMerchantId::get)
-                ?: record.placeId?.let { placeId -> stalls.firstOrNull { it.id == placeId } }
-            val dishPlaceId = record.placeId?.takeIf { it in relevantPlaceIds } ?: boundStall?.id
-            val effectiveMerchantId = record.merchantId ?: boundStall?.merchantId
-            record.itemNames.forEach { rawName ->
-                val name = rawName.trim()
-                if (name.isEmpty()) return@forEach
-                val key = dishKey(name, effectiveMerchantId, dishPlaceId)
+            val seen = mutableSetOf<String>()
+            record.displayLines.forEach lineLoop@{ line ->
+                val seller = record.sourceOf(line)
+                val bound = location(record.locationOf(line), seller) ?: return@lineLoop
+                val effectiveMerchantId = seller ?: bound.merchantId
+                val name = line.name.trim()
+                if (name.isEmpty()) return@lineLoop
+                val key = dishKey(name, effectiveMerchantId, bound.id)
+                if (!seen.add(key)) return@lineLoop
                 val acc = dishData.getOrPut(key) { DishAccumulator(name) }
                 acc.timesEaten += 1
-                if (acc.merchantId == null) acc.merchantId = effectiveMerchantId
-                if (acc.placeId == null) acc.placeId = dishPlaceId
-                if (acc.stall == null) {
-                    acc.stall = record.stall?.trim()?.takeIf(String::isNotEmpty)
-                        ?: boundStall?.name
-                }
-                if (acc.referencePriceCents == null && record.paidPriceCents != null) {
-                    acc.referencePriceCents = record.paidPriceCents
+                acc.merchantId = effectiveMerchantId
+                acc.placeId = bound.id
+                if (acc.stall == null) acc.stall = line.stall ?: record.stall ?: bound.name
+                if (acc.referencePriceCents == null) {
+                    acc.referencePriceCents = line.paidPriceCents?.div(line.quantity.coerceAtLeast(1))
+                        ?: record.paidPriceCents.takeIf { record.items.isEmpty() }
                 }
             }
         }
         trackedItems.filter { it.merchantId in relevantMerchantIds }.forEach { tracked ->
-            val boundStall = stallByMerchantId[tracked.merchantId]
+            val boundStall = location(null, tracked.merchantId) ?: return@forEach
             val name = tracked.itemName.trim()
             if (name.isEmpty()) return@forEach
-            val key = dishKey(name, tracked.merchantId, boundStall?.id)
+            val key = dishKey(name, tracked.merchantId, boundStall.id)
             val acc = dishData.getOrPut(key) { DishAccumulator(name) }
             if (acc.merchantId == null) acc.merchantId = tracked.merchantId
-            if (acc.placeId == null) acc.placeId = boundStall?.id
-            if (acc.stall == null) acc.stall = boundStall?.name
+            if (acc.placeId == null) acc.placeId = boundStall.id
+            if (acc.stall == null) acc.stall = boundStall.name
         }
 
         val dishes = dishData.values.map { acc ->
@@ -131,28 +125,13 @@ object CanteenSelectionComposer {
         }.sortedWith(compareByDescending<CanteenDishOption> { it.timesEaten }.thenBy { it.name })
 
         val stalls = stalls.map { stall ->
-            val matchingNames = LinkedHashSet<String>()
-            relevantRecords.forEach { record ->
-                val samePlace = record.placeId == stall.id
-                val sameMerchant = stall.merchantId != null && record.merchantId == stall.merchantId
-                if (samePlace || sameMerchant) {
-                    record.itemNames.map { it.trim() }.filter { it.isNotEmpty() }.forEach { matchingNames += it }
-                }
-            }
-            if (stall.merchantId != null) {
-                menuItems.filter { it.merchantId == stall.merchantId }.forEach { item ->
-                    item.name.trim().takeIf { it.isNotEmpty() }?.let { matchingNames += it }
-                }
-                trackedItems.filter { it.merchantId == stall.merchantId }.forEach { tracked ->
-                    tracked.itemName.trim().takeIf { it.isNotEmpty() }?.let { matchingNames += it }
-                }
-            }
+            val matchingNames = dishes.filter { it.placeId == stall.id }.map { it.name }.distinct()
             CanteenStallOption(
                 placeId = stall.id,
                 name = stall.name,
                 merchantId = stall.merchantId,
                 floor = stall.floor,
-                dishNames = matchingNames.toList(),
+                dishNames = matchingNames,
             )
         }
 

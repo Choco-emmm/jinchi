@@ -340,4 +340,33 @@ class MealLineDetailsUiTest {
         assertThat(draft.sentiment).isEqualTo(MealSentiment.GOOD)
         assertThat(draft.reviewNote).isEqualTo("整餐评价")
     }
+
+    @Test
+    fun editingMixedMealDoesNotInheritEntryShop() {
+        var saved: MealRecordDraft? = null
+        val existing = MealRecord(
+            id = "legacy-1",
+            merchantId = null,
+            items = listOf(
+                com.campuseats.storage.MealLine("饭", merchantId = "m-1"),
+                com.campuseats.storage.MealLine("茶", merchantId = "m-2"),
+            ),
+            channelEntryId = null,
+            eatenAtEpochMillis = now - 3_600_000L,
+            mealSlot = null,
+            itemNames = listOf("泰式打抛饭"),
+            paidPriceCents = 1800,
+            couponNote = null,
+            sentiment = MealSentiment.GOOD,
+            reviewNote = "整餐评价",
+            photoPaths = emptyList(),
+            createdAtEpochMillis = now - 3_600_000L,
+            updatedAtEpochMillis = now - 3_600_000L,
+        )
+        mount({ saved = it }, existing = existing)
+
+        composeRule.onNodeWithTag("save_meal_button").performClick()
+        assertThat(requireNotNull(saved).merchantId).isNull()
+        assertThat(requireNotNull(saved).items.map { it.merchantId }).containsExactly("m-1", "m-2")
+    }
 }

@@ -40,7 +40,7 @@ import com.campuseats.core.Money
 import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MenuItem
 import com.campuseats.storage.Place
-import com.campuseats.storage.normalizeMenuItemName
+import com.campuseats.storage.CanteenSelectionComposer
 import com.campuseats.storage.orderedTimedThenUntimed
 import java.time.Instant
 import java.time.ZoneId
@@ -418,57 +418,14 @@ private fun rememberDishes(
     records: List<MealRecord>,
     menuItems: List<MenuItem>,
 ): List<DishSummary> {
-    val stallByMerchantId = stalls.mapNotNull { stall ->
-        stall.merchantId?.takeIf { it.isNotBlank() }?.let { it to stall }
-    }.toMap()
-    val stallById = stalls.associateBy { it.id }
-    val data = LinkedHashMap<String, DishSummary>()
-
-    // 商家菜单先入表：每个商家内名称独立，带稳定单品 ID 与参考价。
-    menuItems.forEach { item ->
-        val boundStall = stallByMerchantId[item.merchantId]
-            ?: if (place.merchantId == item.merchantId) place else null
-        val key = itemKey(item.merchantId, item.name)
-        data[key] = DishSummary(
-            name = item.name,
-            timesEaten = 0,
-            referencePriceCents = item.referencePriceCents,
-            menuItemId = item.id,
-            merchantId = item.merchantId,
-            sourceLabel = boundStall?.name?.takeIf { it != place.name },
+    return CanteenSelectionComposer.compose(place, stalls, records, emptyList(), menuItems).dishes.map {
+        DishSummary(
+            name = it.name, timesEaten = it.timesEaten, referencePriceCents = it.referencePriceCents,
+            menuItemId = it.menuItemId, merchantId = it.merchantId,
+            sourceLabel = it.stall?.takeIf { label -> label != place.name },
         )
     }
-
-    // 用餐记录只补次数，不覆盖菜单单品的稳定身份与参考价。
-    records.forEach { record ->
-        val boundStall = record.merchantId?.let(stallByMerchantId::get)
-            ?: record.placeId?.let(stallById::get)
-            ?: if (record.placeId == place.id || record.merchantId == place.merchantId) place else null
-        val effectiveMerchantId = record.merchantId ?: boundStall?.merchantId
-        record.itemNames.forEach { raw ->
-            val name = raw.trim()
-            if (name.isEmpty()) return@forEach
-            val key = itemKey(effectiveMerchantId, name)
-            val existing = data[key]
-            data[key] = if (existing != null) {
-                existing.copy(timesEaten = existing.timesEaten + 1)
-            } else {
-                DishSummary(
-                    name = name,
-                    timesEaten = 1,
-                    merchantId = effectiveMerchantId,
-                    sourceLabel = boundStall?.name?.takeIf { it != place.name },
-                )
-            }
-        }
-    }
-    return data.values.sortedWith(
-        compareByDescending<DishSummary> { it.timesEaten }.thenBy { it.name },
-    )
 }
-
-private fun itemKey(merchantId: String?, name: String): String =
-    "${merchantId.orEmpty()}|${normalizeMenuItemName(name)}"
 
 @Composable
 private fun PlaceRecordsSection(
@@ -539,14 +496,23 @@ private fun PlaceRecordsSection(
                             )
                         }
                     }
-                    if (record.itemNames.isNotEmpty()) {
+                    val byStall = record.items.groupBy { it.stall ?: it.placeNameSnapshot ?: it.merchantNameSnapshot }
+                    if (byStall.size > 1) {
+                        byStall.forEach { (source, lines) ->
+                            Text(
+                                text = listOfNotNull(source, lines.joinToString("、") { it.name }).joinToString(" · "),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    } else if (record.itemNames.isNotEmpty()) {
                         Text(
                             text = record.itemNames.joinToString("、"),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                         )
                     }
-                    if (!record.stall.isNullOrBlank()) {
+                    if (byStall.size <= 1 && !record.stall.isNullOrBlank()) {
                         Text(
                             text = "档口：${record.stall}",
                             style = MaterialTheme.typography.labelSmall,

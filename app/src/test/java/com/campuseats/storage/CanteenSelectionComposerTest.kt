@@ -161,4 +161,39 @@ class CanteenSelectionComposerTest {
         assertThat(selection.stalls).isEmpty()
         assertThat(selection.dishes).isEmpty()
     }
+
+    @Test
+    fun mixedMealKeepsStallsSeparateAndExcludesOutsideItemsEvenForSameSeller() {
+        val hall = place("c", "三饭", PlaceKind.CANTEEN)
+        val a = place("a", "面馆", PlaceKind.STALL, "c", "m", "二楼").copy(stallNumber = "03")
+        val b = place("b", "饭馆", PlaceKind.STALL, "c", "n")
+        val lines = listOf(
+            MealLine("鸡蛋", merchantId = "m", placeId = "a", paidPriceCents = 200),
+            MealLine("鸡蛋", merchantId = "n", paidPriceCents = 300),
+            MealLine("奶茶", merchantId = "m", placeId = "outside", paidPriceCents = 900),
+            MealLine("面包", consumeId = "stock"),
+        )
+        val meal = record("r", "m", "a", lines.map { it.name }, 1300).copy(items = lines, reviewNote = "好")
+        val local = requireNotNull(meal.forPlaceScope(setOf("c", "a", "b"), setOf("m", "n")))
+        assertThat(local.items.map { it.name }).containsExactly("鸡蛋", "鸡蛋")
+        assertThat(local.paidPriceCents).isEqualTo(500L)
+        assertThat(local.reviewNote).isNull()
+        assertThat(local.merchantId).isNull()
+        val dishes = CanteenSelectionComposer.compose(hall, listOf(a,b), listOf(meal), emptyList())
+        assertThat(dishes.dishesForStall("a").single().referencePriceCents).isEqualTo(200L)
+        assertThat(dishes.dishesForStall("b").single().referencePriceCents).isEqualTo(300L)
+        assertThat(a.mealLabel(hall)).isEqualTo("广工 · 龙洞 · 三饭 · 二楼 · 03号 · 面馆")
+    }
+
+    @Test
+    fun sameSellerAtTwoStallsUsesExplicitLocationAndDoesNotGuessUnknown() {
+        val hall = place("c", "三饭", PlaceKind.CANTEEN)
+        val a = place("a", "一号", PlaceKind.STALL, "c", "m")
+        val b = a.copy(id = "b", name = "二号")
+        val meal = record("r", "m", items = listOf("汤", "粥")).copy(items = listOf(
+            MealLine("汤", placeId = "a"), MealLine("粥")))
+        val selection = CanteenSelectionComposer.compose(hall, listOf(a,b), listOf(meal), emptyList())
+        assertThat(selection.dishesForStall("a").single().name).isEqualTo("汤")
+        assertThat(selection.dishesForStall("b")).isEmpty()
+    }
 }

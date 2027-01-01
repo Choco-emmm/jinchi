@@ -144,6 +144,11 @@ class MerchantPlaceBindingTest {
             ),
         )
         val oldStallId = profile.merchant.placeId!!
+        val meals = MealRecordRepository(database, clock)
+        val rice = MealLine("打抛饭", merchantId = profile.merchant.id, paidPriceCents = 1200)
+        val tea = MealLine("茶", merchantNameSnapshot = "其他店", paidPriceCents = 500)
+        val saved = meals.upsert(MealRecordDraft(items = listOf(rice, tea), paidPriceCents = 1600))
+        assertThat(saved.items.first().placeNameSnapshot).contains("三饭 · 二楼")
 
         val moved = merchants.updateMerchant(
             MerchantDraft(
@@ -155,6 +160,11 @@ class MerchantPlaceBindingTest {
             ),
         )
 
+        meals.upsert(MealRecordDraft(id = saved.id, items = saved.items, reviewNote = "好吃"))
+        val history = meals.recordsForPlace(oldStallId).single()
+        assertThat(history.items.single().placeNameSnapshot).contains("三饭 · 二楼")
+        assertThat(history.paidPriceCents).isEqualTo(1200L)
+        assertThat(meals.recordsForPlace(requireNotNull(moved.merchant.placeId))).isEmpty()
         val oldStall = requireNotNull(places.getPlace(oldStallId))
         assertThat(oldStall.merchantId).isNull()
         val newStall = requireNotNull(places.getPlace(moved.merchant.placeId!!))

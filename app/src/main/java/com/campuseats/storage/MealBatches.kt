@@ -40,14 +40,19 @@ internal suspend fun CampusEatsDatabase.reconcileMealBatches(
         val count = kotlin.math.abs(delta)
         val start = row.consumedQuantity
         val first = item.valueForPortion(start)
-        val value = if (first == null || (old != null && old.consumeValueCents == null)) null else {
+        val value = if (delta < 0 && old != null) {
+            // 保留原记录前几份的金额，后续消费或改价不能改变这餐的尾差。
+            old.consumeValueCents?.let { amount ->
+                amount / old.quantity * line.quantity + minOf(amount % old.quantity, line.quantity.toLong())
+            }
+        } else if (first == null || (old != null && old.consumeValueCents == null)) null else {
             val paid = item.allocatedPaidCents
             val portions = item.purchasedQuantity ?: item.initialStockQuantity
             val amount = if (paid != null && portions != null && portions > 0 && start + count <= portions) {
                 val extra = (paid % portions - start).coerceIn(0L, count.toLong())
                 paid / portions * count + extra
             } else first * count
-            ((old?.consumeValueCents ?: 0L) + if (delta > 0) amount else -amount).coerceAtLeast(0)
+            (old?.consumeValueCents ?: 0L) + amount
         }
         if (delta > 0) {
             val left = row.quantity - delta

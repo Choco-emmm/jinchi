@@ -369,4 +369,18 @@ class PantryConsumeGroupTest {
 
     private suspend fun stock(id: String): PantryItem =
         pantry.observeAll().first().single { it.id == id }
+
+    @Test
+    fun reducingEarlierPortionsKeepsOriginalRounding() = runTest {
+        val mid = merchant()
+        val batch = pantry.upsert(draft(mid, "贝果", "bread", 4, null).copy(
+            purchasedQuantity = 4, allocatedPaidCents = 1001L,
+        ))
+        val line = MealLine("贝果", merchantId = mid, pantryBatchId = batch.id)
+        val saved = meals.upsert(MealRecordDraft(items = listOf(line.copy(quantity = 2))))
+        meals.upsert(MealRecordDraft(items = listOf(line)))
+        val edited = meals.upsert(MealRecordDraft(id = saved.id, items = listOf(saved.items.single().copy(quantity = 1))))
+        assertThat(edited.items.single().consumeValueCents).isEqualTo(251L)
+        assertThat(stock(batch.id).quantity).isEqualTo(2)
+    }
 }

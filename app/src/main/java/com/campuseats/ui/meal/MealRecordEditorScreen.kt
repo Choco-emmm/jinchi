@@ -166,7 +166,7 @@ fun MealRecordEditorScreen(
     var openSources by remember(baseKey) { mutableStateOf<Boolean?>(null) }
     // 已绑定商家 id；null 表示未归属餐，商家线索只保留文本快照（#208）。
     var boundMerchantId by remember(baseKey) {
-        mutableStateOf<String?>(existing?.merchantId ?: prefill?.merchantId ?: merchant?.merchant?.id)
+        mutableStateOf<String?>(if (existing != null) existing.merchantId else prefill?.merchantId ?: merchant?.merchant?.id)
     }
     var snapshotText by remember(baseKey) {
         mutableStateOf(existing?.merchantNameSnapshot ?: prefill?.merchantNameSnapshot.orEmpty())
@@ -654,7 +654,7 @@ fun MealRecordEditorScreen(
                             val linkedItem = line.menuItemId?.let { id -> menuItems.firstOrNull { it.id == id } }
                             val summary = listOfNotNull(
                                 line.merchantNameSnapshot ?: merchantNames[line.merchantId],
-                                line.stall, mealLineSummary(line, linkedItem?.referencePriceCents).ifBlank { null },
+                                line.placeNameSnapshot ?: line.stall, mealLineSummary(line, linkedItem?.referencePriceCents).ifBlank { null },
                             ).joinToString(" · ")
                             if (summary.isNotBlank()) Text(
                                 text = summary,
@@ -1567,7 +1567,9 @@ private fun MealLineLinkDialog(
                             name = initial.name.trim().ifEmpty { item?.name.orEmpty() },
                             menuItemId = item?.id,
                             merchantId = item?.merchantId ?: initial.merchantId,
-                            placeId = item?.placeId ?: initial.placeId.takeIf { item == null },
+                            placeNameSnapshot = initial.placeNameSnapshot.takeIf { item == null || item.id == initial.menuItemId },
+                            stall = initial.stall.takeIf { item == null || item.id == initial.menuItemId },
+                            placeId = if (item == null || item.id == initial.menuItemId) initial.placeId else item.placeId,
                             merchantNameSnapshot = item?.let {
                                 merchantNames[it.merchantId]?.takeIf { name -> name.isNotBlank() }
                                     ?: initial.merchantNameSnapshot
@@ -1742,6 +1744,8 @@ private fun MealLineEditDialog(
                             name = trimmedName,
                             menuItemId = linkedMenuItemId,
                             merchantId = linkedMerchantId,
+                            placeNameSnapshot = initial.placeNameSnapshot.takeIf { linkedMenuItemId == initial.menuItemId },
+                            stall = initial.stall.takeIf { linkedMenuItemId == initial.menuItemId },
                             placeId = if (linkedMenuItemId == initial.menuItemId) initial.placeId
                                 else choices.firstOrNull { it.id == linkedMenuItemId }?.placeId,
                             merchantNameSnapshot = linkedMerchantName?.trim()?.takeIf { it.isNotEmpty() },

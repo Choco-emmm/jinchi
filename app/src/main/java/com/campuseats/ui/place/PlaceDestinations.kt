@@ -1,5 +1,6 @@
 package com.campuseats.ui.place
 
+import com.campuseats.storage.forPlaceScope
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -128,11 +129,9 @@ internal fun NavGraphBuilder.placeDestinations(
                 current.merchantId?.takeIf { it.isNotBlank() }?.let(::add)
                 stalls.mapNotNullTo(this) { it.merchantId?.takeIf(String::isNotBlank) }
             }
-            val records = allRecords.filter { record ->
-                record.placeId in scopePlaceIds || record.merchantId in scopeMerchantIds
-            }
+            val records = allRecords.mapNotNull { it.forPlaceScope(scopePlaceIds, scopeMerchantIds) }
             val menuItems = allMenuItems.filter { item ->
-                item.merchantId in scopeMerchantIds || item.placeId in scopePlaceIds
+                if (item.placeId != null) item.placeId in scopePlaceIds else item.merchantId in scopeMerchantIds
             }
             PlaceDetailScreen(
                 favoriteEntry = {

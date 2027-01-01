@@ -25,6 +25,7 @@ data class MealLine(
     val placeId: String? = null,
     /** 仅由本餐负责扣减的批次。先扣库存后记餐的引用仍仅使用 consumeId。 */
     val pantryBatchId: String? = null,
+    val placeNameSnapshot: String? = null,
 ) {
     val paidPriceText: String get() = Money.formatYuan(paidPriceCents)
 
@@ -251,8 +252,9 @@ data class MealRecord(
 
     /** 是否已绑定商家；未归属餐不进入口味画像、商家统计与复购建议。 */
     val isAssigned: Boolean get() = merchantId != null
-    private fun sourceOf(line: MealLine) = line.merchantId ?: merchantId.takeIf {
-        line.merchantNameSnapshot == null && line.pantryBatchId == null && line.consumeId == null
+    internal fun sourceOf(line: MealLine) = line.merchantId ?: merchantId.takeIf {
+        line.merchantNameSnapshot == null && line.pantryBatchId == null && line.consumeId == null &&
+            (line.placeId == null || line.placeId == placeId)
     }
 
     val sourceIds: Set<String> get() = if (items.isEmpty()) setOfNotNull(merchantId)
