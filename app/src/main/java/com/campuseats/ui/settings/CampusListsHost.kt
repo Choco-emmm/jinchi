@@ -989,6 +989,7 @@ internal fun CampusListsHost(
                         ) {
                             DiscoverLists(
                                 container, onUpdate, onMessage,
+                                onActivityMerchant = onMerchant,
                                 onOpenMyLists = { section = Section.CREATOR },
                                 savedToOpen = savedToOpen,
                                 onSavedConsumed = { savedToOpen = null },

@@ -92,6 +92,46 @@ class PantryConsumeGroupTest {
     }
 
     @Test
+    fun consumedLinesResolveOnlyWithinSourceAndKeepExactBatchValueSeparateFromSpending() = runTest {
+        val mid = merchant()
+        val menu = com.campuseats.storage.db.MenuItemEntity(
+            id = "menu", merchantId = mid, placeId = null, name = "原味贝果", aliases = listOf("贝果"),
+            referencePriceCents = 1900L, createdAtEpochMillis = 1L, updatedAtEpochMillis = 1L,
+        )
+        database.menuItemDao().insert(menu)
+        val batch = pantry.upsert(draft(mid, "贝果", "a", 3, null).copy(
+            purchasedQuantity = 3, allocatedPaidCents = 1000L, referencePriceCents = 333L,
+        ))
+        repeat(3) { pantry.consumeOne(batch.id) }
+        val ids = List(3) { batch.id }
+        val lines = pantry.linesForConsumption(ids)
+        assertThat(lines.map { it.menuItemId }).containsExactly("menu", "menu", "menu")
+        assertThat(lines.map { it.consumeValueCents }).containsExactly(334L, 333L, 333L)
+        assertThat(lines.all { it.paidPriceCents == null }).isTrue()
+        val record = meals.upsert(MealRecordDraft(merchantId = mid, items = lines))
+        assertThat(record.paidPriceCents).isNull()
+        assertThat(pantry.linesForConsumption(ids)).isEmpty()
+        assertThat(stock(batch.id).quantity).isEqualTo(0)
+        val summary = MealReviewAggregator.summarize(
+            listOf(record), ReviewPeriod.MONTH, clock.nowEpochMillis(), clock.zoneId(), emptyMap(),
+            pantry = pantry.observeAll().first(),
+        )
+        assertThat(summary.spentCents).isEqualTo(1000L)
+        assertThat(summary.consumedValueCents).isEqualTo(1000L)
+
+        database.menuItemDao().insert(menu.copy(id = "different", name = "巧克力贝果"))
+        val free = pantry.upsert(draft(mid, "贝果", "b", 1, null).copy(referencePriceCents = 0L))
+        val unknown = pantry.upsert(draft(null, "原味贝果", "c", 1, null).copy(sourceLabel = "家里"))
+        pantry.consumeOne(free.id)
+        pantry.consumeOne(unknown.id)
+        val other = pantry.linesForConsumption(listOf(free.id, unknown.id))
+        assertThat(other).hasSize(2)
+        assertThat(other.all { it.menuItemId == null }).isTrue()
+        assertThat(other.first().consumeValueCents).isEqualTo(0L)
+        assertThat(other.last().consumeValueCents).isNull()
+    }
+
+    @Test
     fun partialMealKeepsReviewAfterUndo() = runTest {
         val mid = merchant()
         val a = pantry.upsert(draft(mid, "贝果", "a", quantity = 5, expiresOn = null))

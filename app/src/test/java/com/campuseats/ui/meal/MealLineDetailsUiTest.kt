@@ -54,6 +54,7 @@ class MealLineDetailsUiTest {
     private fun mount(
         onSave: (MealRecordDraft) -> Unit,
         existing: MealRecord? = null,
+        prefill: MealRecordDraft? = null,
         menuItems: List<MenuItem> = listOf(
             MenuItem(
                 id = "item-1",
@@ -72,6 +73,7 @@ class MealLineDetailsUiTest {
             MealRecordEditorScreen(
                 merchant = profile(),
                 existing = existing,
+                prefill = prefill,
                 nowEpochMillis = now,
                 zoneId = zone,
                 menuItems = menuItems,
@@ -81,6 +83,37 @@ class MealLineDetailsUiTest {
                 onSave = onSave,
             )
         }
+    }
+
+    @Test
+    fun menuPriceOnlyFillsReferenceWhenTheBatchHasNoPrice() {
+        val line = com.campuseats.storage.MealLine(name = "贝果", consumeId = "c1")
+        assertThat(mealLineSummary(line, 1150L)).isEqualTo("商品参考价 ¥11.50")
+        assertThat(mealLineSummary(line.copy(consumeValueCents = 0L), 1150L)).isEqualTo("库存价 ¥0.00")
+        assertThat(mealLineSummary(line.copy(variantName = "大份"), 1150L)).doesNotContain("¥11.50")
+    }
+
+    @Test
+    fun inventorySubtotalTracksRemovalWithoutOverwritingAdditionalPayment() {
+        var saved: MealRecordDraft? = null
+        val stock = com.campuseats.storage.MealLine(
+            name = "罗勒饭", merchantId = "m-1", menuItemId = "item-1",
+            consumeId = "c1", consumeValueCents = 1150L,
+        )
+        mount(
+            onSave = { saved = it },
+            prefill = MealRecordDraft(merchantId = "m-1", items = listOf(
+                stock, stock.copy(name = "汤", menuItemId = null, consumeId = "c2", consumeValueCents = null),
+            )),
+        )
+        composeRule.onNodeWithText("已关联 · 泰式打抛饭").assertExists()
+        composeRule.onNodeWithText("囤货已知小计 ¥11.50").assertExists()
+        composeRule.onNodeWithTag("meal_price_input").performScrollTo().performTextReplacement("3.50")
+        composeRule.onNodeWithTag("meal_item_chip_delete_1").performScrollTo().performClick()
+        composeRule.onNodeWithText("囤货 ¥11.50").assertExists()
+        composeRule.onNodeWithTag("save_meal_button").performClick()
+        assertThat(requireNotNull(saved).paidPriceCents).isEqualTo(350L)
+        assertThat(requireNotNull(saved).items.single().consumeValueCents).isEqualTo(1150L)
     }
 
     @Test

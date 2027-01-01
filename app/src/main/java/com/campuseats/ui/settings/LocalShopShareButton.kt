@@ -95,31 +95,26 @@ internal fun LocalShopShareButton(
     ) {
         if (local != null) {
             val shop = local.postcardSnapshot(contacts)
+            val details = listOfNotNull(
+                "${shop.channels.size} 个渠道".takeIf { shop.channels.isNotEmpty() },
+                "${shop.groupTemplates.size} 组参考规则".takeIf { shop.groupTemplates.isNotEmpty() },
+                "${shop.bookingWindowRules.size} 条规律".takeIf { shop.bookingWindowRules.isNotEmpty() },
+            )
             SharePostcardPreviewCard(
-                shop.name, if (original == null) "我的版本 · 仅此店" else "仅此店 · 最新公开版",
-                days = days.takeIf { original == null }, credit = original?.let { "${it.author} · 《${it.name}》" },
+                target = shop.name,
+                scope = if (original == null) details.joinToString(" · ") else null,
+                days = days.takeIf { original == null },
                 publicValidity = "商家移除、食单下架或撤销后失效",
             )
-            if (sources.isNotEmpty()) {
-                FilterChip(selected = source == null, onClick = { source = null }, enabled = !busy,
-                    label = { Text("我的版本") })
-                sources.forEach { item ->
-                    FilterChip(selected = source == item, onClick = { contacts = emptySet(); source = item }, enabled = !busy,
-                        label = { Text("公开原版 · " + item.author + "《" + item.name + "》") })
-                }
+            ShopShareSource(sources, original, !busy) {
+                if (it != null) contacts = emptySet()
+                source = it
             }
-            if (original != null) {
-                Text("仅分享公开原版，不含本机改动。")
-            } else {
+            if (original == null) {
                 ShareDuration(days, !busy) { days = it }
-                Text(listOfNotNull(
-                    "基本资料",
-                    "${shop.channels.size} 个渠道".takeIf { shop.channels.isNotEmpty() },
-                    "${shop.groupTemplates.size} 组参考规则".takeIf { shop.groupTemplates.isNotEmpty() },
-                    "${shop.bookingWindowRules.size} 条规律".takeIf { shop.bookingWindowRules.isNotEmpty() },
-                ).joinToString(" · "))
                 if (shop.pickupPoints.isNotEmpty()) Text("取餐点 · " + shop.pickupPoints.joinToString("、"))
-                ShopContactChoice(local, contacts, !busy) { contacts = it }
+                ShopContactChoice(local, contacts, !busy, showShopName = false) { contacts = it }
+                if (rows.isNotEmpty()) HorizontalDivider()
                 rows.forEach { row ->
                     val until = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(row.expires * 1000))
                     Text("有效至 $until")
@@ -131,5 +126,24 @@ internal fun LocalShopShareButton(
             }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+@Composable
+internal fun ShopShareSource(
+    sources: List<CatalogImport>,
+    selected: CatalogImport?,
+    enabled: Boolean,
+    select: (CatalogImport?) -> Unit,
+) {
+    if (sources.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("分享来源", style = MaterialTheme.typography.titleSmall)
+        FilterChip(selected = selected == null, onClick = { select(null) }, enabled = enabled,
+            label = { Text("本机资料") })
+        sources.forEach { item ->
+            FilterChip(selected = selected == item, onClick = { select(item) }, enabled = enabled,
+                label = { Text("公开原版 · ${item.author}《${item.name}》") })
+        }
     }
 }

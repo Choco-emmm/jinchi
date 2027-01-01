@@ -53,7 +53,7 @@ internal data class ActivityPreview(
                 return "已截单 · 本机有更新的同场信息"
             }
         }
-        return "分享时的快照，请向商家核实是否仍可预订"
+        return "能否预订，请向商家核实"
     }
 }
 

@@ -127,6 +127,7 @@ internal fun DiscoverLists(
     detailModifier: Modifier = Modifier,
     onCreateList: () -> Unit = {},
     onLocateFeedback: (suspend (String, FeedbackItem) -> Boolean)? = null,
+    onActivityMerchant: (String) -> Unit = {},
     onReportWork: suspend (String, WorkReportReason, String) -> Unit = { id, reason, note ->
         container.campusListService.submitWorkReport(id, reason, note, container.privateShopStore.reportInstallation())
     },
@@ -616,8 +617,7 @@ internal fun DiscoverLists(
         return
     }
     activityShare?.let { (code, preview) ->
-        ReportShare(container, code, onMessage)
-        ActivityPreviewPanel(container, code, preview, { activityShare = null }, onMessage)
+        ActivityPreviewPanel(container, code, preview, { activityShare = null }, onMessage, onActivityMerchant)
         return
     }
     food?.let { (code, preview) ->

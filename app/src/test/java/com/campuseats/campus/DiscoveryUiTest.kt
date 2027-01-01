@@ -539,6 +539,12 @@ class DiscoveryUiTest {
         }
         open()
         compose.onNodeWithTag("share_postcard").assertExists()
+        compose.onNodeWithText("我的版本", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("本机资料").assertDoesNotExist()
+        compose.onNodeWithText("基本资料").assertDoesNotExist()
+        compose.onNodeWithText("仅分享本次内容", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("有效期").assertExists()
+        compose.onNodeWithText("24 小时").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithText("0 个渠道", substring = true).assertDoesNotExist()
         compose.onNodeWithText("0 组参考规则", substring = true).assertDoesNotExist()
         compose.onNodeWithText("取消").performClick()
@@ -600,9 +606,10 @@ class DiscoveryUiTest {
                 else -> error(path)
             }
         })
+        var opened: String? = null
         compose.setThemedContent {
             CampusListsHost(container = container, startInCreator = false,
-                onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+                onMerchant = { opened = it }, onUpdate = {}, onBack = {}, onMessage = {})
         }
         compose.waitForTag("open_shop_code").performScrollTo().performClick()
         compose.waitForTag("shop_code_input").performTextInput(code)
@@ -610,7 +617,8 @@ class DiscoveryUiTest {
         compose.waitForText("已截单").assertExists()
         assertThat(runBlocking { container.merchantRepository.observeAllMerchants().first() }).isEmpty()
         compose.waitForText("保存商家").performScrollTo().performClick()
-        compose.waitForText("本机已有同名商家").assertExists()
+        compose.waitForText("查看商家").performScrollTo().performClick()
+        assertThat(opened).isEqualTo(runBlocking { container.merchantRepository.observeAllMerchants().first().single().merchant.id })
         assertThat(runBlocking { container.merchantRepository.observeAllMerchants().first().single().merchant.name }).isEqualTo("早安早餐")
         assertThat(runBlocking { container.groupBuyRepository.getAllActivities() }).isEmpty()
         assertNoTransactions(container)

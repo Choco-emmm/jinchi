@@ -89,13 +89,28 @@ class SharePostcardPreviewUiTest {
         compose.onNodeWithText("面馆").assertIsDisplayed()
         compose.onNodeWithText("本场开团快照").assertExists()
         compose.onNodeWithText("0 家", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("生成后 7 天 有效").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("有效期").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("7 天").performScrollTo().assertIsSelected()
+        compose.onNodeWithText("生成后", substring = true).assertDoesNotExist()
         compose.onNodeWithText("取消").assertIsDisplayed().performClick()
         compose.runOnIdle {
             assertTrue(closed)
             assertEquals(0, generated)
             assertEquals(0, uploaded)
         }
+    }
+
+    @Test fun localShopOnlyOffersSourceSelectionWhenPublicOriginalExists() {
+        val imported = CatalogImport("w", "entry", "a", 1, "", "", "午饭", "小橘", "")
+        var selected by mutableStateOf<CatalogImport?>(null)
+        render(true) {
+            ShopShareSource(listOf(imported), selected, true) { selected = it }
+        }
+        compose.onNodeWithText("本机资料").assertIsSelected()
+        compose.onNodeWithText("公开原版 · 小橘《午饭》").performClick().assertIsSelected()
+        compose.runOnIdle { assertEquals(imported, selected) }
+        compose.onNodeWithText("本机资料").performClick()
+        compose.runOnIdle { assertNull(selected) }
     }
 
     @Test fun narrowDarkOptInSurvivesRetryAndCopyRetryReusesCode() {

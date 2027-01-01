@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.font.FontWeight
@@ -58,30 +59,35 @@ internal fun PostcardPaper(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 internal fun SharePostcardPreviewCard(
-    target: String, scope: String, count: Int = 0, days: Int? = null,
+    target: String, scope: String?, count: Int = 0, days: Int? = null,
     publicValidity: String = "食单下架或撤销后失效",
     artwork: String = target, picture: String? = null, credit: String? = null,
 ) {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("share_postcard"),
-        shape = MaterialTheme.shapes.large, color = PosterPalette.posterYellow, contentColor = PosterPalette.ink,
+        shape = MaterialTheme.shapes.large,
+        color = if (dark) PosterPalette.miniDarkPaper else PosterPalette.framePaper,
+        contentColor = if (dark) PosterPalette.framePaper else PosterPalette.ink,
+        border = BorderStroke(1.dp, if (dark) PosterPalette.posterDarkRim else PosterPalette.posterRim),
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("今吃 Jinchi", style = MaterialTheme.typography.labelMedium)
-                    Text(target, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        JinchiBowl(Modifier.size(18.dp))
+                        Text("今吃 Jinchi", style = MaterialTheme.typography.labelMedium)
+                    }
+                    Text(target, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold)
                 }
-                FoodArtImage(FoodArtInput(item = artwork, itemChoice = picture), Modifier.size(68.dp))
+                FoodArtImage(FoodArtInput(item = artwork, itemChoice = picture), Modifier.size(60.dp))
             }
             if (!credit.isNullOrBlank()) Text(credit, style = MaterialTheme.typography.bodyMedium)
-            Text(if (count > 0) "$scope · ${count} 家" else scope, style = MaterialTheme.typography.titleSmall)
-            Text(days?.let { "生成后 " + durationLabel(it) + " 有效" } ?: publicValidity,
-                style = MaterialTheme.typography.bodySmall)
+            val summary = listOfNotNull(scope?.takeIf { it.isNotBlank() }, "$count 家".takeIf { count > 0 })
+            if (summary.isNotEmpty()) Text(summary.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+            if (days == null) Text(publicValidity, style = MaterialTheme.typography.bodySmall)
         }
-    }
-    if (days != null) {
-        Text("仅分享本次内容，后续修改不同步。口令可转发，撤销不影响已导入的副本。卸载后可能无法撤销。", style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -89,6 +95,7 @@ private fun durationLabel(days: Int) = if (days == 1) "24 小时" else "$days �
 
 @Composable
 internal fun ShareDuration(days: Int, enabled: Boolean, select: (Int) -> Unit) {
+    Text("有效期", style = MaterialTheme.typography.titleSmall)
     Row(Modifier.fillMaxWidth()) {
         listOf(1, 7, 30).forEach { value ->
             TextButton(

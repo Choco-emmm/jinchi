@@ -484,14 +484,39 @@ class PantryRepository(
 
     suspend fun linesForConsumption(ids: List<String>): List<MealLine> = database.withTransaction {
         val used = database.mealRecordDao().getAllRecords().flatMap { it.items }.mapNotNull { it.consumeId }.toSet()
+        val menus = mutableMapOf<String, List<MenuItem>>()
         ids.groupingBy { it }.eachCount().flatMap { (id, count) ->
             val item = dao.getById(id)?.toDomain() ?: return@flatMap emptyList()
+            val menu = item.merchantId?.let { merchantId ->
+                menus.getOrPut(merchantId) {
+                    database.menuItemDao().getByMerchant(merchantId).map { it.toDomain() }
+                }
+            }.orEmpty()
+            val name = item.itemName.trim()
+            // 只在原商家内匹配，重名或别名冲突时交由用户选择。
+            val linked = menu.singleOrNull { product ->
+                product.name.trim().equals(name, ignoreCase = true) ||
+                    product.aliases.any { it.trim().equals(name, ignoreCase = true) }
+            }
             snapshotDao.forItem(id).filter { it.reason == PantryConsumeReason.EATEN.name && it.groupId !in used }
-                .sortedByDescending { it.createdAtEpochMillis }.take(count).map { row ->
-                    MealLine(name = item.itemName, merchantId = item.merchantId,
-                        consumeId = row.groupId, consumeValueCents = item.referencePriceCents)
+                .sortedWith(compareByDescending<PantryConsumeSnapshotEntity> { it.createdAtEpochMillis }
+                    .thenBy { it.previousQuantity })
+                .take(count).map { row ->
+                    MealLine(
+                        name = item.itemName, merchantId = item.merchantId, menuItemId = linked?.id,
+                        variantName = item.recognizedSpec, consumeId = row.groupId,
+                        consumeValueCents = item.valueForPortion(row.previousConsumedQuantity),
+                    )
                 }
         }
+    }
+
+    // 每次扣减一份。余分按消费顺序分配，避免整批吃完后出现累计舍入误差。
+    private fun PantryItem.valueForPortion(index: Long): Long? {
+        val paid = allocatedPaidCents ?: return referencePriceCents
+        val count = purchasedQuantity ?: initialStockQuantity ?: return referencePriceCents
+        if (count <= 0 || index !in 0L until count.toLong()) return referencePriceCents
+        return paid / count + if (index < paid % count) 1L else 0L
     }
 
     suspend fun undoLinkedConsumption(ids: Set<String>): Boolean = database.withTransaction {

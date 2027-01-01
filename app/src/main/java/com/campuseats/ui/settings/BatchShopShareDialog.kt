@@ -183,13 +183,14 @@ internal fun RulePackChoice.postcardSnapshot(chosen: Set<PostcardContact>) = pri
 
 @Composable
 internal fun ShopContactChoice(
-    shop: RulePackChoice, chosen: Set<PostcardContact>, enabled: Boolean, change: (Set<PostcardContact>) -> Unit,
+    shop: RulePackChoice, chosen: Set<PostcardContact>, enabled: Boolean, showShopName: Boolean = true,
+    change: (Set<PostcardContact>) -> Unit,
 ) {
     val options = shop.contactOptions()
     if (options.isEmpty()) return
     Column {
-        Text("${shop.merchant.name} · 可附带的文字联系方式", style = MaterialTheme.typography.titleSmall)
-        Text("仅勾选的内容会在对方确认导入后提供。", style = MaterialTheme.typography.bodySmall)
+        val title = if (showShopName) "${shop.merchant.name} · 附带联系方式" else "附带联系方式"
+        Text(title, style = MaterialTheme.typography.titleSmall)
         options.forEach { option ->
             ShareCheck("${option.field.label} · ${option.value}", option in chosen, enabled) {
                 change(if (it) chosen + option else chosen - option)

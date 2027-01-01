@@ -20,18 +20,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private fun displayTime(value: Long, zone: ZoneId): String =
+internal fun displayTime(value: Long, zone: ZoneId): String =
     Instant.ofEpochMilli(value).atZone(zone).format(DateTimeFormatter.ofPattern("M月d日 HH:mm"))
-
-@Composable
-private fun ActivityFacts(activity: SharedActivity, zone: ZoneId) {
-    Text(activity.merchant, style = MaterialTheme.typography.titleLarge)
-    Text(listOfNotNull(activity.mode.displayName, activity.mealDay?.let { LocalDate.ofEpochDay(it).toString() },
-        activity.slot?.displayName).joinToString(" · "))
-    Text(activity.cutoff?.let { "截单时间 " + displayTime(it, zone) } ?: "截单时间待核实")
-    if (activity.points.isNotEmpty()) Text("本场取餐点 · " + activity.points.joinToString("、"))
-    if (activity.summary.isNotBlank()) Text(activity.summary)
-}
 
 @Composable
 internal fun ActivityShareButton(
@@ -105,6 +95,7 @@ internal fun ActivityShareButton(
 @Composable
 internal fun ActivityPreviewPanel(
     container: AppContainer, code: String, preview: ActivityPreview, close: () -> Unit, onMessage: (String) -> Unit,
+    onMerchant: (String) -> Unit,
 ) {
     val activity = preview.activity
     val scope = rememberCoroutineScope()
@@ -122,27 +113,38 @@ internal fun ActivityPreviewPanel(
         }
     }
     androidx.activity.compose.BackHandler { if (!busy) close() }
-    if (now >= preview.expires * 1000) {
-        Text("分享已过期。")
-    } else {
-        Text("开团快照 · " + displayTime(preview.created * 1000, container.clock.zoneId()) + " 分享")
-        ActivityFacts(activity, container.clock.zoneId())
-        Text(preview.status(now, matches.singleOrNull()?.merchant?.id, local), color = MaterialTheme.colorScheme.primary)
-        Text("仅保存商家名称和类型，不会创建开团活动或订单。")
-        Button(enabled = !busy && matches.isEmpty(), onClick = {
-            busy = true
-            scope.launch {
-                try {
-                    var receipt = ""
-                    check(container.campusListService.activityPreview(code, true) { receipt = it } == preview)
-                    if (container.saveActivityMerchant(activity)) container.recordShareWrite(receipt)
-                    onMessage("已保存商家")
-                } catch (e: CancellationException) { throw e }
-                catch (e: Exception) { error = shareFailure(e) }
-                finally { busy = false }
+    val zone = container.clock.zoneId()
+    val match = matches.singleOrNull()?.merchant?.id
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (now >= preview.expires * 1000) {
+            Text("分享已过期。")
+        } else {
+            ActivityShareTicket(activity, zone, displayTime(preview.created * 1000, zone),
+                preview.status(now, match, local))
+            when {
+                matches.size > 1 -> Text("有多家同名商家，请到商家页核对。")
+                match != null -> Button(onClick = { onMerchant(match) }, enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()) { Text("查看商家") }
+                else -> Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            var receipt = ""
+                            check(container.campusListService.activityPreview(code, true) { receipt = it } == preview)
+                            if (container.saveActivityMerchant(activity)) container.recordShareWrite(receipt)
+                            onMessage("已保存商家")
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { error = shareFailure(e) }
+                        finally { busy = false }
+                    }
+                }) { Text("保存商家") }
             }
-        }) { Text(if (matches.isEmpty()) "保存商家" else "本机已有同名商家") }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(enabled = !busy, onClick = close) { Text("返回目录") }
+            ReportShare(container, code, onMessage)
+        }
     }
-    TextButton(enabled = !busy, onClick = close) { Text("返回目录") }
 }

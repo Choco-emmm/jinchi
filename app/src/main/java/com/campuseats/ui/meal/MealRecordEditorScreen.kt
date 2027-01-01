@@ -253,7 +253,7 @@ fun MealRecordEditorScreen(
         if (merchantId == null) return
         for (i in lines.indices) {
             val current = lines[i]
-            if (current.menuItemId != null) continue
+            if (current.menuItemId != null || current.consumeId != null) continue
             val linked = matchMenuItem(current.name, merchantId) ?: continue
             lines[i] = current.copy(
                 menuItemId = linked.id,
@@ -660,8 +660,18 @@ fun MealRecordEditorScreen(
                     .fillMaxWidth()
                     .testTag("meal_items_input"),
             )
-            if (existing == null && lines.any { it.consumeId != null }) {
-                Text("已扣减库存。移除不计入这餐的项目，保存时不会再次扣减。")
+            val stockLines = lines.filter { it.consumeId != null }
+            if (stockLines.isNotEmpty()) {
+                val known = stockLines.mapNotNull { it.consumeValueCents }
+                val value = when {
+                    known.isEmpty() -> "囤货"
+                    known.size < stockLines.size -> "囤货已知小计 ${Money.formatYuan(known.sum())}"
+                    else -> "囤货 ${Money.formatYuan(known.sum())}"
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(value, style = MaterialTheme.typography.labelLarge, color = Paper.green, modifier = Modifier.weight(1f))
+                    Text("已扣库存", style = MaterialTheme.typography.labelMedium, color = Paper.muted)
+                }
             }
             val linked = existing?.items.orEmpty().mapNotNull { it.consumeId }.toSet()
             if (linked.isNotEmpty() && onUndoConsumption != null) {
@@ -675,13 +685,14 @@ fun MealRecordEditorScreen(
                         ) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(line.name, Modifier.testTag("meal_item_chip_$index"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                val summary = mealLineSummary(line)
+                                val linkedItem = line.menuItemId?.let { id -> menuItems.firstOrNull { it.id == id } }
+                                val summary = mealLineSummary(line, linkedItem?.referencePriceCents)
                                 if (summary.isNotBlank()) Text(
                                     text = summary,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                val linkedName = line.menuItemId?.let { id -> menuItems.firstOrNull { it.id == id }?.name }
+                                val linkedName = linkedItem?.name
                                 Text(
                                     text = if (linkedName != null) "已关联 · $linkedName" else "关联商品 ›",
                                     style = MaterialTheme.typography.labelSmall,
@@ -712,7 +723,7 @@ fun MealRecordEditorScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("实付价 (元)", style = MaterialTheme.typography.labelMedium, color = Paper.muted)
+                    Text(if (stockLines.isEmpty()) "实付价 (元)" else "本次另付 (元)", style = MaterialTheme.typography.labelMedium, color = Paper.muted)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("¥", color = Paper.hot, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                         BasicTextField(
@@ -741,7 +752,7 @@ fun MealRecordEditorScreen(
                     priceError?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
-                    val last = history.filter { it.id != existing?.id && it.paidPriceCents != null &&
+                    val last = if (stockLines.isNotEmpty()) null else history.filter { it.id != existing?.id && it.paidPriceCents != null &&
                         it.merchantId == boundMerchantId && (boundMerchantId != null || lines.any { line -> line.name in it.itemNames })
                     }.maxByOrNull { it.eatenAtEpochMillis ?: Long.MIN_VALUE }
                     last?.paidPriceCents?.let { cents ->
@@ -1337,10 +1348,17 @@ fun MealRecordEditorScreen(
 
 private enum class MealPickerStep { DATE, TIME }
 
-internal fun mealLineSummary(line: MealLine): String {
+internal fun mealLineSummary(line: MealLine, menuPriceCents: Long? = null): String {
     val extras = buildList {
         if (!line.variantName.isNullOrBlank()) add(line.variantName)
         if (line.quantity > 1) add("×${line.quantity}")
+        if (line.consumeId != null) {
+            when {
+                line.consumeValueCents != null -> add("库存价 ${Money.formatYuan(line.consumeValueCents)}")
+                menuPriceCents != null && line.variantName.isNullOrBlank() -> add("商品参考价 ${Money.formatYuan(menuPriceCents)}")
+                else -> add("库存价未知")
+            }
+        }
         if (line.paidPriceCents != null) add(line.paidPriceText)
         line.sentiment?.let { add(it.displayName) }
         if (!line.reviewNote.isNullOrBlank()) add("已写单品短评")
@@ -1567,11 +1585,14 @@ private fun MealLineEditDialog(
                             priceText = it
                             errorText = null
                         },
-                        label = { Text("单品实付（元）") },
+                        label = { Text(if (initial.consumeId == null) "单品实付（元）" else "本次另付（元）") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1.8f).testTag("meal_line_price_input"),
                     )
+                }
+                initial.consumeValueCents?.let {
+                    Text("库存价 ${Money.formatYuan(it)}", style = MaterialTheme.typography.bodySmall, color = Paper.green)
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MealSentiment.entries.forEach { item ->
