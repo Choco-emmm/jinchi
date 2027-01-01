@@ -497,7 +497,9 @@ class ImportedListPartialUpdateUiTest {
         compose.waitForTag("my_food_lists_more").performClick()
         compose.waitForTag("my_food_lists_menu_imported").performClick()
 
-        compose.waitForText("《午餐合集》 · 作者甲 · 第2版 · 整份食单")
+        compose.waitForText("作者甲 · 整份食单")
+        compose.onNodeWithText("第 2 版").assertExists()
+        compose.onAllNodesWithText("午餐合集")[0].assertExists()
         compose.waitForNode(hasText("查看变化") and isEnabled())
         compose.onNodeWithText("查看变化").performScrollTo().performClick()
         compose.waitForText("《午餐合集》· 作者甲 · 第1版 → 第2版")
@@ -594,8 +596,10 @@ class ImportedListPartialUpdateUiTest {
         mountLists(container, startSection = "imported")
 
         compose.waitForText("已导入食单")
-        compose.waitForText("已下架合集 · 甲")
-        compose.waitForText("仅导入合集 · 乙")
+        compose.waitForText("已下架合集")
+        compose.waitForText("甲 · 大学 东区")
+        compose.waitForText("仅导入合集")
+        compose.waitForText("乙 · 大学 东区")
         compose.onNodeWithText("原作已下架或不可见 · 本机已导入资料仍保留").performScrollTo().assertExists()
         compose.onNodeWithText("仅导入 · 不提醒更新").performScrollTo().assertExists()
         compose.onNodeWithText("本机老店 · 第1版").performScrollTo().assertIsDisplayed()

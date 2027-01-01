@@ -78,12 +78,12 @@ internal data class SimulatedGroupBuySample(
 
 internal val DefaultGroupBuySimulationSample = SimulatedGroupBuySample(
     merchantName = "老王黄焖鸡",
-    groupName = "三饭老王黄焖鸡 ② 群",
+    groupName = "老王黄焖鸡 ② 群",
     mealLabel = "今天午餐",
-    rawMessage = "@所有人 中午黄焖鸡开团啦！广工三饭南门或北门取餐，11:30 截单，预计 12:15 送到，微辣或不辣备注一下。",
-    cutoffText = "11:30 截单",
+    rawMessage = "@所有人 中午黄焖鸡开团啦！第三食堂南门或北门取餐，11:30 截单，预计 12:15 送到，微辣或不辣备注一下。",
+    cutoffText = "11:30",
     pickupTimeText = "预计 12:15 到餐",
-    pickupPoints = listOf("广工三饭南门", "广工三饭北门"),
+    pickupPoints = listOf("第三食堂南门", "第三食堂北门"),
     summary = "黄焖鸡饭 · 微辣 / 不辣可选",
 )
 
@@ -393,7 +393,7 @@ private fun SimulationFollowStep(
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = "${sample.merchantName} · ${sample.cutoffText}",
+                text = "${sample.merchantName} · ${sample.cutoffText} 截单",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )

@@ -203,7 +203,8 @@ class CatalogDeliveryUiTest {
         compose.waitForTag("catalog_import_success_guide")
         compose.waitForText("收好 2 家新店啦").assertIsDisplayed()
         compose.onNodeWithTag("catalog_import_skip_later").performClick()
-        compose.waitForText("午餐合集 · 甲")
+        compose.waitForText("午餐合集")
+        compose.waitForText("甲 · 大学 东区")
         compose.waitForText("团餐老板 · 第2版")
         compose.waitForText("新店 · 第2版")
         assertThat(deliverCalls).isEqualTo(1)
@@ -351,6 +352,7 @@ class CatalogDeliveryUiTest {
         compose.onNodeWithText("查看本机商家").performScrollTo().performClick()
         assertThat(opened).containsExactly(localId)
         val beforeRefresh = noticeBodies.size
+        compose.onNodeWithText("更新设置").performScrollTo().performClick()
         compose.onNodeWithText("刷新已导入与停用提醒").performScrollTo().performClick()
         compose.waitForCondition("刷新已重新请求停用提醒") { noticeBodies.size > beforeRefresh }
         compose.waitForText("联系方式停用提醒")

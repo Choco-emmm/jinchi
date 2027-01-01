@@ -190,9 +190,11 @@ internal fun FoodPreviewPanel(
         }
     }
     androidx.activity.compose.BackHandler { if (!busy) close() }
-    Text("朋友分享", style = MaterialTheme.typography.headlineSmall)
-    Text("今吃 v${preview.senderAppVersion.name} · 有效至 " +
-        java.text.DateFormat.getDateTimeInstance().format(java.util.Date(preview.expires * 1000)))
+    LibrarySurface {
+        ShareCover("朋友分享", preview.items.singleOrNull()?.name ?: "${preview.items.size} 项美食",
+            "有效至 " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(preview.expires * 1000)),
+            FoodArtInput(item = preview.items.firstOrNull()?.name.orEmpty()))
+    }
     preview.items.forEach { item ->
         HorizontalDivider()
         Row(verticalAlignment = Alignment.CenterVertically) {

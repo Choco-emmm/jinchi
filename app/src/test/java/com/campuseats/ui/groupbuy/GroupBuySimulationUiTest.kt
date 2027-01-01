@@ -47,8 +47,8 @@ class GroupBuySimulationUiTest {
         composeRule.onNodeWithText("模拟开团 · 1/3").assertIsDisplayed()
         composeRule.onNodeWithTag("sim_step_message").assertExists()
         composeRule.onNodeWithText("老王黄焖鸡").assertExists()
-        composeRule.onNodeWithText("11:30 截单").assertExists()
-        composeRule.onNodeWithText("广工三饭南门 / 广工三饭北门").assertExists()
+        composeRule.onNodeWithText("11:30").assertExists()
+        composeRule.onNodeWithText("第三食堂南门 / 第三食堂北门").assertExists()
         composeRule.onNodeWithTag("sim_next_follow").performScrollTo().performClick()
 
         // Step 2: choose pickup point and simulate following
@@ -60,7 +60,7 @@ class GroupBuySimulationUiTest {
         // Step 3: pickup receipt reflects selected point and completes in memory
         composeRule.onNodeWithText("模拟开团 · 3/3").assertIsDisplayed()
         composeRule.onNodeWithTag("sim_step_pickup").assertExists()
-        composeRule.onNodeWithText("广工三饭北门").assertExists()
+        composeRule.onNodeWithText("第三食堂北门").assertExists()
         composeRule.onNodeWithTag("sim_confirm_pickup").performScrollTo().performClick()
         composeRule.onNodeWithTag("sim_completed_state").assertExists()
         composeRule.onNodeWithText("已取餐").assertExists()
@@ -93,7 +93,7 @@ class GroupBuySimulationUiTest {
         composeRule.onNodeWithTag("sim_next_follow").performScrollTo().performClick()
         composeRule.onNodeWithTag("sim_confirm_follow").performScrollTo().performClick()
         // Default first pickup point should be selected again, not the previous exit's choice
-        composeRule.onNodeWithText("广工三饭南门").assertExists()
+        composeRule.onNodeWithText("第三食堂南门").assertExists()
     }
 
     @Test
