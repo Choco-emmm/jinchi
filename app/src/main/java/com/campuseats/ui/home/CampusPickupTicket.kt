@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.campuseats.delivery.DeliveryStage
 import com.campuseats.storage.ActivityChangeKind
+import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyTimes
 import com.campuseats.storage.PendingPickupEntry
 import com.campuseats.ui.theme.PosterPalette
@@ -56,15 +57,16 @@ internal fun rememberPickupTicketState(receipts: List<PickupReceipt>): PickupTic
     PickupTicketState(receipts, rememberSaveable { mutableStateOf(emptyList<String>()) })
 
 @Composable
-internal fun CampusPickupTicket(
+internal fun PickupTicket(
     receipt: PickupReceipt,
-    entry: PendingPickupEntry.CampusActivityEntry,
     zoneId: ZoneId,
     today: Long,
-    onDetails: () -> Unit,
-    onComplete: () -> Unit,
+    onDetails: (GroupBuyActivity) -> Unit,
+    onComplete: (String) -> Unit,
     onCollapse: () -> Unit,
+    otherStub: @Composable () -> Unit,
 ) {
+    val entry = receipt.entry as? PendingPickupEntry.CampusActivityEntry
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val ink = if (dark) PosterPalette.cream else PosterPalette.ink
     val accent = if (dark) PosterPalette.ticketDarkLink else PosterPalette.ticketLink
@@ -75,11 +77,13 @@ internal fun CampusPickupTicket(
     val delayed = receipt.stage == DeliveryStage.DELAYED || receipt.changes.any { it.kind == ActivityChangeKind.DELIVERY_DELAYED }
     val status = when {
         cancelled -> "取消或退款待核对"
+        receipt.order != null -> if (receipt.arrived) "待取餐" else "待送达"
         receipt.arrived -> "已送达"
         moved -> "取餐点有变"
         delayed -> "配送延迟"
         receipt.stage == DeliveryStage.NEAR -> "即将送达"
         receipt.stage == DeliveryStage.EN_ROUTE || receipt.timeline.any { it.stage == DeliveryStage.ARRIVED && !it.ownPoint } -> "配送中"
+        entry == null -> "取餐安排"
         else -> "已跟团"
     }
     val bar = when {
@@ -92,7 +96,10 @@ internal fun CampusPickupTicket(
         val full = GroupBuyTimes.instantText(time, zoneId)
         return if (Instant.ofEpochMilli(time).atZone(zoneId).toLocalDate().toEpochDay() == today) full.substringAfter(' ') else full
     }
-    val update = listOfNotNull(receipt.timeline.firstOrNull()?.time, receipt.changes.firstOrNull()?.recordedAtEpochMillis).maxOrNull()
+    val update = listOfNotNull(
+        receipt.timeline.firstOrNull()?.time, receipt.changes.firstOrNull()?.recordedAtEpochMillis,
+        receipt.order?.droppedAtEpochMillis ?: receipt.order?.acceptedAtEpochMillis,
+    ).maxOrNull()
     val header = Modifier.fillMaxWidth().background(bar).then(
         if (receipt.compact) Modifier.testTag("pickup_toggle_${receipt.key}")
             .clickable(onClickLabel = "收起", onClick = onCollapse).heightIn(min = 48.dp)
@@ -110,7 +117,8 @@ internal fun CampusPickupTicket(
                 Row(header.padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Outlined.LocationOn, null, Modifier.size(18.dp))
-                    Text(listOfNotNull(entry.activity.mealSlot?.displayName, status).joinToString(" · "),
+                    val source = receipt.order?.platform?.displayName ?: receipt.entry?.activity?.mealSlot?.displayName
+                    Text(listOfNotNull(source, status).joinToString(" · "),
                         Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     if (update != null) Text("${clock(update)} 更新", style = MaterialTheme.typography.labelSmall)
                     if (receipt.compact) Icon(Icons.Default.KeyboardArrowUp, null, Modifier.size(20.dp))
@@ -118,18 +126,21 @@ internal fun CampusPickupTicket(
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("取餐点：${receipt.pointName ?: "待确认"}", Modifier.weight(1f),
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val title = if (receipt.order != null && receipt.pointName == null) receipt.merchant
+                        else "取餐点：${receipt.pointName ?: "待确认"}"
+                    Text(title, Modifier.weight(1f),
                         style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
                     if (!cancelled && !receipt.arrived && receipt.eta != null) {
                         Column(horizontalAlignment = Alignment.End) {
                             Text(if (delayed && receipt.previousEta == null) "原预计取餐" else "预计取餐",
                                 style = MaterialTheme.typography.labelSmall)
-                            Text(clock(receipt.eta), style = MaterialTheme.typography.titleLarge,
+                            Text(clock(receipt.eta), style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Black, color = if (delayed) accent else ink)
                         }
                     }
-                    if (!cancelled && !receipt.arrived && androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.15f) {
+                    if (entry != null && !cancelled && !receipt.arrived && androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.15f) {
                         val art = com.campuseats.foodart.FoodArtInput(
                             merchantId = entry.activity.merchantId, dish = entry.activity.summary,
                         )
@@ -158,21 +169,25 @@ internal fun CampusPickupTicket(
             }
             val cut = ink.copy(alpha = 0.3f)
             val background = MaterialTheme.colorScheme.background
-            Canvas(Modifier.fillMaxWidth().height(1.dp)) {
-                drawLine(cut, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx(),
+            Canvas(Modifier.fillMaxWidth().height(2.dp)) {
+                drawLine(cut, Offset.Zero, Offset(size.width, 0f), 1.5.dp.toPx(),
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())))
-                drawCircle(background, 7.dp.toPx(), Offset.Zero)
-                drawCircle(background, 7.dp.toPx(), Offset(size.width, 0f))
+                for (x in listOf(0f, size.width)) {
+                    drawCircle(cut, 8.dp.toPx(), Offset(x, 0f))
+                    drawCircle(background, 7.dp.toPx(), Offset(x, 0f))
+                }
             }
-            Column(Modifier.padding(horizontal = 13.dp)) {
+            if (entry == null) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 13.dp)) { otherStub() }
+            } else Column(Modifier.padding(horizontal = 13.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.weight(1f).heightIn(min = 48.dp).testTag("home_pending_pickup_${entry.activity.id}")
-                        .clickable(onClickLabel = "查看活动", onClick = onDetails), verticalAlignment = Alignment.CenterVertically) {
+                        .clickable(onClickLabel = "查看活动") { onDetails(entry.activity) }, verticalAlignment = Alignment.CenterVertically) {
                         Text(entry.merchantName, Modifier.weight(1f), fontWeight = FontWeight.Bold)
                         Text("活动详情 ›", color = accent, style = MaterialTheme.typography.labelLarge)
                     }
                     if (!receipt.arrived && !cancelled) {
-                        TextButton(onClick = onComplete, modifier = Modifier.testTag("home_pending_complete_${entry.activity.id}")) {
+                        TextButton(onClick = { onComplete(entry.activity.id) }, modifier = Modifier.testTag("home_pending_complete_${entry.activity.id}")) {
                             Text("我拿到了")
                         }
                     }
@@ -183,7 +198,7 @@ internal fun CampusPickupTicket(
                 }
                 if (receipt.arrived || cancelled) {
                     Button(
-                        onClick = if (cancelled) onCollapse else onComplete,
+                        onClick = { if (cancelled) onCollapse() else onComplete(entry.activity.id) },
                         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).heightIn(min = 48.dp)
                             .testTag(if (cancelled) "pickup_cancel_collapse" else "home_pending_complete_${entry.activity.id}"),
                         shape = RectangleShape, border = BorderStroke(1.dp, PosterPalette.ink),

@@ -686,7 +686,9 @@ private fun TodayActionHomeBody(
         pendingPickupEntries, takeoutOrders, daily, nowEpochMillis, slots.pickupEvidence, zoneId, pickupPointName,
     )
     val ticketState = rememberPickupTicketState(todayReceipts)
-    val smallPoster = todayReceipts.any { it.entry is PendingPickupEntry.CampusActivityEntry && ticketState.isOpen(it) }
+    val smallPoster = todayReceipts.any {
+        (it.entry is PendingPickupEntry.CampusActivityEntry || it.arrived) && ticketState.isOpen(it)
+    }
 
     @Composable
     fun Receipts(entries: List<PendingPickupEntry>, orders: List<TakeoutOrder>, state: PickupTicketState? = null) {

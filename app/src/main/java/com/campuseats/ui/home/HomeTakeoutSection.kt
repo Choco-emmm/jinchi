@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.campuseats.ui.theme.PosterPalette
 import com.campuseats.core.SystemClock
 import com.campuseats.storage.MealSlot
 import com.campuseats.takeout.TakeoutOrder
@@ -119,6 +120,7 @@ internal fun TakeoutOrderRow(
     todayEpochDay: Long? = null,
     nowEpochMillis: Long? = null,
     zoneId: ZoneId = ZoneId.systemDefault(),
+    inTicket: Boolean = false,
 ) {
     val statusLabel = when (order.status) {
         TakeoutOrderStatus.PENDING_DELIVERY -> if (order.droppedAtEpochMillis != null) "待取餐" else "待送达"
@@ -131,31 +133,33 @@ internal fun TakeoutOrderRow(
     val mealLabel = order.mealSlot?.let { "${order.role.displayName} · ${it.displayName}" }
     val isActive = order.status == TakeoutOrderStatus.PENDING_DELIVERY ||
         order.status == TakeoutOrderStatus.AWAITING_PICKUP
-    val stackActionBelow = LocalDensity.current.fontScale >= 1.2f ||
+    val stackActionBelow = inTicket || LocalDensity.current.fontScale >= 1.2f ||
         LocalConfiguration.current.screenWidthDp <= 360
     var showMealPicker by rememberSaveable(order.id) { mutableStateOf(false) }
 
     @Composable
     fun InfoColumn(modifier: Modifier = Modifier) {
         Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            FlowRow(
+            if (!inTicket || mealLabel != null) FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(order.platform.displayName, style = MaterialTheme.typography.labelMedium)
-                Text(statusLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                if (!inTicket) {
+                    Text(order.platform.displayName, style = MaterialTheme.typography.labelMedium)
+                    Text(statusLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                }
                 mealLabel?.let { label ->
                     Text(label, style = MaterialTheme.typography.labelMedium)
                 }
             }
-            order.pickupPointRaw?.takeIf { it.isNotBlank() }?.let { point ->
+            order.pickupPointRaw?.takeIf { !inTicket && it.isNotBlank() }?.let { point ->
                 Text(
                     text = "取餐点：$point",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Text(
+            if (!inTicket || !order.pickupPointRaw.isNullOrBlank()) Text(
                 order.merchantName ?: "外卖订单",
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Bold,
@@ -179,6 +183,7 @@ internal fun TakeoutOrderRow(
             .testTag("home_takeout_${order.id}"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        val hasInfo = !inTicket || !order.pickupPointRaw.isNullOrBlank() || mealLabel != null || itemSummary.isNotBlank()
         if (isActive && !stackActionBelow) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -194,15 +199,28 @@ internal fun TakeoutOrderRow(
                     Text("我拿到了")
                 }
             }
-        } else {
+        } else if (hasInfo) {
             InfoColumn(Modifier.fillMaxWidth())
         }
-        if (isActive && (!classified || stackActionBelow)) {
+        if (isActive && inTicket) {
+            Button(
+                onClick = { onMarkedPickedUp(order.id) },
+                modifier = Modifier.fillMaxWidth().testTag("home_takeout_picked_up_${order.id}"),
+                shape = androidx.compose.ui.graphics.RectangleShape,
+                border = androidx.compose.foundation.BorderStroke(1.dp, PosterPalette.ink),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (order.status == TakeoutOrderStatus.AWAITING_PICKUP ||
+                        order.droppedAtEpochMillis != null) PosterPalette.frameOrange else PosterPalette.ticketPaper,
+                    contentColor = PosterPalette.ink,
+                ),
+            ) { Text("我拿到了", fontWeight = FontWeight.Bold) }
+        }
+        if (isActive && (!classified || (stackActionBelow && !inTicket))) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (stackActionBelow) {
+                if (stackActionBelow && !inTicket) {
                     Button(
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         onClick = { onMarkedPickedUp(order.id) },
