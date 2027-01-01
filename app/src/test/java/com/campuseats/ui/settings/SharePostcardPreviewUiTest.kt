@@ -58,6 +58,8 @@ class SharePostcardPreviewUiTest {
                 ShareCheck("分享整份食单", whole, true) { whole = it }
             }
         }
+        compose.onNodeWithText("今吃 Jinchi").assertExists()
+        compose.onNodeWithText("同学推荐").assertDoesNotExist()
         compose.onNodeWithText("云吞面").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("手工鲜虾馅").assertExists()
         compose.onNodeWithText("可颂").assertDoesNotExist()

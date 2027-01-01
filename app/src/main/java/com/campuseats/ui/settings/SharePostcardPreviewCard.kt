@@ -6,9 +6,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -52,11 +49,6 @@ internal fun PostcardPaper(content: @Composable ColumnScope.() -> Unit) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     JinchiBowl(Modifier.size(24.dp))
                     Text("今吃 Jinchi", Modifier.weight(1f).padding(start = 6.dp), fontWeight = FontWeight.Bold)
-                    Text("同学推荐", Modifier.drawBehind {
-                        val dash = 3.dp.toPx()
-                        drawRect(PosterPalette.listAction,
-                            style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash))))
-                    }.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium)
                 }
                 content()
             }
