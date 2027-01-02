@@ -600,7 +600,7 @@ class ImportedListPartialUpdateUiTest {
         compose.waitForText("甲 · 大学 东区")
         compose.waitForText("仅导入合集")
         compose.waitForText("乙 · 大学 东区")
-        compose.onNodeWithText("原作已下架或不可见 · 本机已导入资料仍保留").performScrollTo().assertExists()
+        compose.waitForText("原作已下架或不可见 · 本机已导入资料仍保留").performScrollTo().assertExists()
         compose.onNodeWithText("仅导入 · 不提醒更新").performScrollTo().assertExists()
         compose.onNodeWithText("本机老店 · 第1版").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("本机二店 · 第2版").performScrollTo().assertIsDisplayed()

@@ -107,8 +107,10 @@ class ListsMyListsUiTest {
 
         compose.waitForText("已导入食单").assertIsDisplayed()
         compose.waitForText("仅关注食单").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("已落地合集 · 甲").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("仅关注合集 · 乙").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("已落地合集").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("甲 · 大学 东区").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("仅关注合集").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("乙 · 大学 东区").performScrollTo().assertIsDisplayed()
         // 仅关注条目提供追更预览与取消关注；已导入条目可回到本机商家。
         compose.onAllNodesWithText("取消关注").assertCountEquals(1)
         compose.onNodeWithText("本机老店 · 第2版").performScrollTo().assertIsDisplayed()
@@ -237,8 +239,10 @@ class ListsMyListsUiTest {
         }
         compose.waitForText("待处理")
         // 待处理条目先于导入及关注列表加载，自动核对期间清理按钮也暂不可用。
-        compose.waitForText("已落地合集 · 甲")
-        compose.waitForText("仅关注合集 · 乙")
+        compose.waitForText("已落地合集")
+        compose.waitForText("甲 · 大学 东区")
+        compose.waitForText("仅关注合集")
+        compose.waitForText("乙 · 大学 东区")
         compose.waitForNode(hasText("清理失效项") and isEnabled())
         compose.onNodeWithText("待处理").performScrollTo().assertIsDisplayed()
         compose.onAllNodesWithText("清理失效项").assertCountEquals(1)
@@ -248,8 +252,10 @@ class ListsMyListsUiTest {
             runCatching { compose.onNodeWithText("失效的食单").assertDoesNotExist() }.isSuccess
         }
         compose.onNodeWithText("继续导入 rules.json").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("已落地合集 · 甲").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("仅关注合集 · 乙").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("已落地合集").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("甲 · 大学 东区").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("仅关注合集").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("乙 · 大学 东区").performScrollTo().assertIsDisplayed()
         assertThat(runBlocking { container.database.catalogImportDao().all() }).hasSize(1)
         assertThat(runBlocking { container.campusFollowStore.list() }).hasSize(1)
         assertThat(runBlocking { container.pendingListImports.entries().single().name }).isEqualTo("rules.json")
